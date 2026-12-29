@@ -251,7 +251,8 @@ private fun Instruments(s: Screen, cockpit: Cockpit) {
             ) {
                 val car = s.garage.main
                 val showCar = tall && car != null && s.catalog != null
-                if (showCar) HomeVehicle(car!!, s.catalog!!, Modifier.weight(1f))
+                if (showCar) HomeVehicle(car!!, s.catalog!!, Modifier.weight(1f),
+                    live = s.parkedHome && !s.layout.reducedMotion && !s.listening && !s.audioBusy)
                 else Text("MEDIA", color = c.primary, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                 PlayingTrack(cockpit.music, s.audioBusy, s.playing, tall)
                 LinearProgressIndicator(

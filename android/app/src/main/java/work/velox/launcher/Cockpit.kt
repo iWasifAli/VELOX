@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import work.velox.launcher.garage.Catalog
 import work.velox.launcher.garage.Garage
+import work.velox.launcher.garage.parkedPreview
 import work.velox.launcher.audio.SoundTuning
 import work.velox.launcher.calls.*
 import work.velox.launcher.voice.OpenAiVoice
@@ -53,7 +54,8 @@ data class Screen(
     val applications: List<AppLink> = emptyList(),
     val status: String? = null,
     val phone: PhoneState = PhoneState(),
-    val callIndicator: Boolean = false
+    val callIndicator: Boolean = false,
+    val parkedHome: Boolean = false
 ) {
     val preferredMaps get() = applications.singleOrNull {
         it.navigator && !it.home && it.component == layout.navigator
@@ -206,6 +208,7 @@ class Cockpit internal constructor(
         scenes.tick()
         now = now.copy(
             motion = motion, preciseLocation = panel.locationGranted,
+            parkedHome = now.page == Page.Drive && now.parkedHome && previewAllowed(motion, busy),
             playing = if (music.screen.value.local) music.screen.value.playRequested else panel.playing,
             audioBusy = busy, phone = phone, volume = panel.volume, maximum = panel.maximum, muted = panel.muted
         )
@@ -220,14 +223,21 @@ class Cockpit internal constructor(
         }
     }
 
+    private fun previewAllowed(motion: Motion, busy: Boolean) = parkedPreview(
+        confirmed || now.parkedHome, foreground && panel.locationGranted && drivers.cockpit === this,
+        unlocked(), motion, busy, now.listening, navigation.active != null, now.layout.reducedMotion
+    )
+
     fun drive() {
         if (navigation.active == null) navigation.pause()
         scenes.cancelRequests()
         if (now.page == Page.Sound) tuning.cancelPreview()
+        // Closing Settings always revokes editing rights. Only the parked display may survive.
+        val showVehicle = confirmed && previewAllowed(window.current(nowMs()), panel.busy)
         confirmed = false
         trips.clearPosition()
         stopListening()
-        now = now.copy(page = Page.Drive)
+        now = now.copy(page = Page.Drive, parkedHome = showVehicle)
     }
 
     private fun canEdit() = foreground && panel.locationGranted &&
@@ -321,7 +331,7 @@ class Cockpit internal constructor(
         }
         if (next == Page.Parking) pending = page
         if (next == Page.Location) confirmed = false
-        now = now.copy(page = next)
+        now = now.copy(page = next, parkedHome = false)
     }
 
     fun requestLocation(launchPermission: () -> Unit) {

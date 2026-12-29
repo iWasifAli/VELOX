@@ -52,12 +52,23 @@ private fun Poster(model: Preview, modifier: Modifier, small: Boolean = false) {
 }
 
 @Composable
-fun HomeVehicle(car: Choice, catalog: Catalog, modifier: Modifier) {
+fun HomeVehicle(car: Choice, catalog: Catalog, modifier: Modifier, live: Boolean = false) {
     val model = remember(car, catalog) { catalog.preview(car) }
     Column(modifier.fillMaxWidth()) {
-        Text("${car.title} · ${car.paint}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-        Poster(model, Modifier.weight(1f).fillMaxWidth(), small = true)
-        Text(model.label, maxLines = 1, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(car.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+            Box(Modifier.size(14.dp).background(Color(0xFF000000 or car.paint.rgb.toLong()), CircleShape))
+            Text(" ${car.paint}", maxLines = 1, fontSize = 12.sp)
+        }
+        key(model.asset, car.paint) {
+            var ready by remember(live) { mutableStateOf(false) }
+            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(18.dp))) {
+                if (live) HomeStudio(model, car.paint) { ready = it }
+                if (!ready) Poster(model, Modifier.fillMaxSize(), small = true)
+            }
+            Text(model.label + if (ready) " · 3D" else " · Reference image",
+                maxLines = 1, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

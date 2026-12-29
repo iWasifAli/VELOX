@@ -1,8 +1,11 @@
 package work.velox.launcher.garage
 
+import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.SurfaceTexture
+import android.os.Build
+import android.os.PowerManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
@@ -13,7 +16,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.android.filament.*
 import com.google.android.filament.gltfio.*
@@ -60,15 +72,56 @@ fun Studio(model: Preview, paint: Paint, modifier: Modifier, still: () -> Unit) 
     }
 }
 
+private fun Context.homeResourcesAvailable(): Boolean = try {
+    val manager = getSystemService(ActivityManager::class.java)
+    val power = getSystemService(PowerManager::class.java)
+    val info = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
+    val thermal = if (Build.VERSION.SDK_INT >= 29) power.currentThermalStatus else 0
+    permitRendering(info.lowMemory, power.isPowerSaveMode, thermal, ValueAnimator.areAnimatorsEnabled())
+} catch (_: RuntimeException) { false }
+
+// Home has no gesture layer. Show the reference until a frame has reached the texture.
+@Composable
+internal fun HomeStudio(model: Preview, paint: Paint, ready: (Boolean) -> Unit) {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    if (lifecycle != Lifecycle.State.RESUMED || !LocalWindowInfo.current.isWindowFocused) return
+    val app = LocalContext.current.applicationContext
+    var failed by remember { mutableStateOf(false) }
+    if (failed) return
+    val allowed by produceState(false, app) {
+        delay(350) // Let the editor release its renderer before opening a new surface.
+        while (isActive) {
+            value = withContext(Dispatchers.IO) { app.homeResourcesAvailable() }
+            delay(if (value) 1000L else 5000L)
+        }
+    }
+    if (!allowed) return
+    DisposableEffect(Unit) { onDispose { ready(false) } }
+    AndroidView(
+        factory = { context ->
+            StudioTexture(context, model.asset, presented = { ready(true) }) { failed = true }.apply {
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                isFocusable = false
+                isClickable = false
+                isLongClickable = false
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+        update = { it.update(Frame(paint)) }
+    )
+}
+
 // One worker owns the engine and surface. Coalesce touch input and never redraw an unchanged car.
 // Constructed only by AndroidView. The XML layout editor never inflates this texture.
 @android.annotation.SuppressLint("ViewConstructor")
 private class StudioTexture(
-    context: Context, private val asset: String, private val unavailable: () -> Unit
+    context: Context, private val asset: String, private val presented: (() -> Unit)? = null,
+    private val unavailable: () -> Unit
 ) : TextureView(context), TextureView.SurfaceTextureListener {
     private val manager = context.getSystemService(ActivityManager::class.java)
-    private val compact = manager.isLowRamDevice ||
-        ActivityManager.MemoryInfo().also(manager::getMemoryInfo).totalMem <= 2300L * 1024 * 1024
+    private val tier = renderTier(manager.isLowRamDevice,
+        ActivityManager.MemoryInfo().also(manager::getMemoryInfo).totalMem / (1024 * 1024))
+    private var shown = false
     private var session: Session? = null
     private var frame = Frame(Paint.White)
 
@@ -92,7 +145,12 @@ private class StudioTexture(
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
         session?.resize(width, height)
     }
-    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
+        if (!shown && session != null) {
+            shown = true
+            presented?.invoke()
+        }
+    }
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
         val active = session ?: return true
         session = null
@@ -106,6 +164,7 @@ private class StudioTexture(
         private var studio: RendererSession? = null
         private val scheduled = AtomicBoolean(false)
         private var skipped = 0
+        private var step = 0
         @Volatile private var closed = false
         @Volatile private var latest = frame
         @Volatile private var dimensions = 1 to 1
@@ -125,9 +184,17 @@ private class StudioTexture(
                         studio = RendererSession()
                         studio!!.load(texture, bytes)
                     }
-                    if (!closed && !studio!!.render(w, h, latest)) {
+                    if (closed) return
+                    val next = if (presented == null) latest else latest.copy(yaw = tier.yaw(step))
+                    if (!studio!!.render(w, h, next)) {
                         if (++skipped < 5) requestFrame() else fail()
-                    } else skipped = 0
+                    } else {
+                        skipped = 0
+                        if (presented != null && step < tier.steps) {
+                            step++
+                            requestFrame()
+                        }
+                    }
                 } catch (_: Exception) {
                     fail()
                 } catch (_: LinkageError) {
@@ -139,7 +206,7 @@ private class StudioTexture(
         }
 
         fun resize(w: Int, h: Int) {
-            val scale = min(1f, (if (compact) 640f else 1280f) / max(w, h).coerceAtLeast(1))
+            val scale = min(1f, tier.longEdge.toFloat() / max(w, h).coerceAtLeast(1))
             dimensions = max(1, (w * scale).toInt()) to max(1, (h * scale).toInt())
             texture.setDefaultBufferSize(dimensions.first, dimensions.second)
             request()
@@ -149,7 +216,8 @@ private class StudioTexture(
             requestFrame()
         }
         private fun requestFrame() {
-            if (!closed && scheduled.compareAndSet(false, true)) handler.postDelayed(draw, if (compact) 50L else 24L)
+            val delay = if (presented != null) tier.intervalMs else if (tier == RenderTier.Compact) 50L else 24L
+            if (!closed && scheduled.compareAndSet(false, true)) handler.postDelayed(draw, delay)
         }
         private fun fail() {
             post { if (session === this) unavailable() }
