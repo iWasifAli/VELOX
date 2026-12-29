@@ -30,11 +30,13 @@ data class Journal(
     val parking: Spot? = null,
     val guest: Boolean = false,
     val places: List<SavedPlace> = emptyList(),
-    val tracks: List<TrackPart> = emptyList()
+    val tracks: List<TrackPart> = emptyList(),
+    val routes: List<FavoriteRoute> = emptyList()
 ) {
     init {
         require(places.size <= MAX_PLACES && tracks.size <= MAX_PARTS)
-        require(!guest || tracks.isEmpty())
+        require(routes.size <= MAX_ROUTES)
+        require(!guest || tracks.isEmpty() && routes.isEmpty())
     }
 
     val totalMeters get() = history.sumOf { it.meters }

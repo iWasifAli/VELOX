@@ -97,6 +97,9 @@ internal fun readJournal(stored: Map<String, String>): Journal {
     return Journal(save, stored["open"]?.takeIf { save }?.let(Summary::decode),
         entries.sortedByDescending { it.startedAt }, stored["spot"]?.let(Spot::decode),
         places = PortableSettings.restorePlaces(emptyList(), records("place/")).sortedByDescending { it.point.at },
+        routes = stored.filterKeys { it.startsWith("route/") }.map { (slot, text) ->
+            FavoriteRoute.decode(slot.removePrefix("route/"), text)
+        }.sortedBy { it.name.lowercase() },
         tracks = tracks.sortedByDescending { it.chunk.points.first().at })
 }
 
@@ -106,6 +109,7 @@ internal fun Journal.slots(): Map<String, String> {
         put("save", if (save) "on" else "off")
         if (save) interrupted?.let { put("open", it.encode()) }
         parking?.let { put("spot", it.encode()) }
+        for (route in routes) put("route/" + route.id, route.encode())
         for (entry in history) put("entry/" + entry.id, entry.encode())
         for (place in PortableSettings.places(places)) put("place/" + place.id, place.value!!.toString())
         for (part in tracks) put("track/" + part.chunk.id, part.encoded)

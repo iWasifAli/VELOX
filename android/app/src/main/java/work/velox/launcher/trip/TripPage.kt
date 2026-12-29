@@ -113,6 +113,20 @@ fun TripPage(miles: Boolean, cockpit: Cockpit) {
             }
         }
         if (journal.guest) return@LazyColumn
+        if (journal.routes.isNotEmpty()) {
+            item {
+                Text("Favorite routes", style = MaterialTheme.typography.titleLarge)
+                Text("Choose a region in Plan an offline route to use these stops from your current position.")
+            }
+            items(journal.routes, key = { "route/" + it.id }) { route ->
+                Text(route.name, style = MaterialTheme.typography.titleMedium)
+                Text(route.waypoints.joinToString(" → ") { it.name })
+                if (deleting == "route/" + route.id) {
+                    Button(onClick = { act { trips.removeRoute(route.id); deleting = null } }) { Text("Confirm removal") }
+                    TextButton(onClick = { deleting = null }) { Text("Cancel") }
+                } else TextButton(onClick = { act { deleting = "route/" + route.id } }) { Text("Remove favorite route") }
+            }
+        }
         item {
             HorizontalDivider()
             Text("Parking spot", style = MaterialTheme.typography.titleLarge)
@@ -139,12 +153,14 @@ fun TripPage(miles: Boolean, cockpit: Cockpit) {
             HorizontalDivider()
             Text("Local journal", style = MaterialTheme.typography.titleLarge)
             Text("${journal.history.size} trips · ${distance(journal.totalMeters, miles)} measured")
+            val milestones = remember(journal.history, miles) { journal.milestones(miles) }
+            if (milestones.isNotEmpty()) Text("Milestones · " + milestones.joinToString(" · "))
             if (journal.history.isNotEmpty()) {
                 FilterChip(selected = favorites, onClick = { act { favorites = !favorites } }, label = { Text("Favorites only") })
                 TextButton(onClick = { act { deleting = "all"; sharing = null } }) { Text("Delete history") }
                 if (deleting == "all") {
                     Text("Remove completed trips, favorites and all recorded segments except an active or interrupted drive? " +
-                        "Parking, saved places and cloud copies stay saved.")
+                        "Parking, saved places, favorite routes and cloud copies stay saved.")
                     Button(onClick = { act { trips.remove(null); deleting = null } }) { Text("Delete all trips") }
                     TextButton(onClick = { deleting = null }) { Text("Cancel") }
                 }

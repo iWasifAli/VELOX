@@ -28,6 +28,14 @@ For a personal drive, keep summaries enabled, start a trip, then choose **Record
 
 An exact track, a saved destination and a summary need separate backup choices. The share card contains none of the recorded positions. **Saved places** backup includes the name, position and time. **Exact tracks** backup contains timestamped coordinates, without the local trip association. On another panel, restored segments appear independently of trip summaries. Review all points and endpoints before sending.
 
+## Favorite routes and milestones
+
+After comparing offline routes, choose **Add to favorite routes**, name the plan and confirm. A favorite stores the chosen stops and destination (including exact coordinates) and your avoidances. It leaves out the starting point, driven path and previous road selection. A personal journal holds up to 32 named favorites. Guests cannot store them. They stay on this panel, separate from cloud backups, recorded tracks and share cards.
+
+Open the route planner in a region that covers all the chosen points. **Choose a favorite route** replaces the current draft. Review the ordered stops, recalculate from your current position and confirm before changing active guidance. Remove a route from **Trips and parking → Favorite routes**. Deleting trip history leaves the saved plans intact.
+
+The journal shows the highest trip count and distance milestones reached by retained summaries, starting at five trips and 50 km or miles. Deleting summaries or switching units refreshes the displayed achievements.
+
 ## Verification
 
 The release unit suite covers GPS gaps, timing, restart, stale parking samples, temporary trips, favorites, deletion, share-card privacy, encrypted record binding, write failure, track consent and interruption, chunk boundaries and independent backup categories. Verify Room recovery after abrupt power loss, Android Keystore availability, signal quality, share cancellation and screen re-locking on real stationary hardware before support. Verify recording indicators, lock interruptions and consent on a stationary panel before testing with real journeys.

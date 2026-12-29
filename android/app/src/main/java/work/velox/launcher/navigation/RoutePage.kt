@@ -20,6 +20,7 @@ import work.velox.launcher.Cockpit
 import work.velox.launcher.Page
 import work.velox.launcher.Screen
 import work.velox.launcher.trip.distance
+import work.velox.launcher.trip.FavoriteRoute
 
 private fun NavigationProblem.message() = when (this) {
     NavigationProblem.Coverage -> "Outside this region. Choose points within the same installed area."
@@ -155,6 +156,31 @@ private fun ItineraryEditor(cockpit: Cockpit, session: MapSession, miles: Boolea
         }
     }
     Text("Start · " + if (position == null) "Waiting for GPS" else "Current GPS position")
+    if (journal != null && journal.routes.isNotEmpty()) {
+        var choosing by remember { mutableStateOf(false) }
+        OutlinedButton(enabled = !busy, onClick = { choosing = !choosing }) {
+            Text(if (choosing) "Hide favorite routes" else "Choose a favorite route")
+        }
+        if (choosing) {
+            Text("Load replaces your draft stops and avoidances. Active guidance stays unchanged.")
+            for (favorite in journal.routes) {
+                val covered = favorite.inside(session.planner.region.bounds)
+                OutlinedButton(enabled = covered && !busy, onClick = {
+                    if (cockpit.routeEditorAllowed()) {
+                        reset()
+                        query = ""
+                        results = emptyList()
+                        stops = favorite.waypoints.dropLast(1)
+                        destination = favorite.waypoints.last()
+                        avoid = favorite.avoid
+                        choosing = false
+                    }
+                }) {
+                    Text(if (covered) "Load · " + favorite.name else favorite.name + " · Outside this region")
+                }
+            }
+        }
+    }
     OutlinedTextField(value = query, onValueChange = { query = it.take(160); results = emptyList(); reset() },
         singleLine = true, enabled = !busy, label = { Text("Address or place in this region") },
         modifier = Modifier.fillMaxWidth())
@@ -250,6 +276,30 @@ private fun ItineraryEditor(cockpit: Cockpit, session: MapSession, miles: Boolea
         }
         val route = plans[selection]
         RegionMap(session, route, position, false, Modifier.fillMaxWidth().height(216.dp))
+        if (journal != null && !journal.guest) {
+            var namingRoute by remember(route) { mutableStateOf(false) }
+            if (!namingRoute) {
+                OutlinedButton(onClick = { namingRoute = true }) { Text("Add to favorite routes") }
+            } else {
+                var name by remember(route) { mutableStateOf("") }
+                Text("Save the chosen stops, destination coordinates and avoidances on this panel. " +
+                    "Your starting point and driven path stay out of this favorite.")
+                OutlinedTextField(value = name, singleLine = true, label = { Text("Route name") },
+                    onValueChange = { name = it.take(48) })
+                Button(enabled = !trip.pending && trip.error == null && name.isNotBlank(), onClick = {
+                    if (cockpit.routeEditorAllowed()) {
+                        val end = destination ?: return@Button
+                        val favorite = try { FavoriteRoute.create(name, stops, end, avoid) }
+                            catch (_: IllegalArgumentException) { null }
+                        if (favorite != null && trips.favoriteRoute(favorite)) {
+                            namingRoute = false
+                            message = "Added to favorite routes"
+                        } else message = "Use a unique name or remove an old favorite. Limit 32 routes."
+                    }
+                }) { Text("Confirm favorite") }
+                TextButton(onClick = { namingRoute = false }) { Text("Cancel") }
+            }
+        }
         val canStartTrip = journal != null && journal.interrupted == null && trip.active == null
         if (canStartTrip) {
             FilterChip(selected = startTrip, onClick = { startTrip = !startTrip },

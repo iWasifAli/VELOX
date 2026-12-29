@@ -199,6 +199,19 @@ class Trips internal constructor(
         return true
     }
 
+    fun favoriteRoute(route: FavoriteRoute): Boolean {
+        val journal = current.journal ?: return false
+        if (journal.guest || journal.routes.size >= MAX_ROUTES ||
+            journal.routes.any { it.name.equals(route.name, ignoreCase = true) }) return false
+        save(journal.copy(routes = (journal.routes + route).sortedBy { it.name.lowercase() }))
+        return true
+    }
+
+    fun removeRoute(id: String) {
+        val journal = current.journal ?: return
+        save(journal.copy(routes = journal.routes.filterNot { it.id == id }))
+    }
+
     fun removePlace(id: String) {
         val journal = current.journal ?: return
         save(journal.copy(places = journal.places.filterNot { it.id == id }))
