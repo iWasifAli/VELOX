@@ -14,6 +14,14 @@ The player accepts Android's local external-storage document provider, including
 
 Android shares persistent folder permissions across the app. When a driver forgets a folder or deletes a profile, VELOX checks every saved library before releasing access. On restart it also drops abandoned grants from interrupted imports. An unreadable library defers automatic cleanup to protect other drivers’ access. Removing the selected driver can still finish. The player retries the permission check on startup and reports failures in Music.
 
+## After a phone call
+
+When the dashboard detects a call or communication audio, it pauses VELOX music. Press **Pause** during the interruption to keep music paused. The dock keeps this control available while an automatic return is pending, even though the track is silent. A headset Pause or a system media command also cancels that return.
+
+On Android 13 and newer, VELOX can make **one** attempt to resume music it paused for a verified Android-managed call. This requires [phone status](CALLING.md) enabled for the current driver, an unlocked dashboard in front throughout the call, and the same available song, queue position, local audio session and identifiable panel or wired output. It waits for a full second of clear call status and quiet guidance. It abandons the attempt after five seconds without a safe opportunity or if Media3 cannot start immediately with audio focus.
+
+Manual controls, reported focus loss, an output change or disconnect, storage removal, leaving the dashboard, switching drivers, Guest mode and uncertain call state cancel the return. Audio hints alone cannot authorize it. Older Android versions, Bluetooth outputs, multiple or unrecognized routes and factory music require manual playback. VELOX sends no automatic media key or command to another app. The pending decision stays in memory only. No caller information or Bluetooth identifier is needed.
+
 ## Verification
 
 Run `./gradlew --max-workers=1 :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease` from this directory. JVM tests check saved library relationships, removal, reconnect, search and reordering. They do not exercise an Android audio device or physical storage.
@@ -21,3 +29,5 @@ Run `./gradlew --max-workers=1 :app:testReleaseUnitTest :app:lintRelease :app:as
 On a stationary test rig, grant and revoke folder access, deny the picker, remove a USB drive during playback, reconnect it, skip an unreadable item, switch sources, change output devices, pause during an interruption, and restart the panel. Confirm that no file is deleted and no unrelated player starts. Verify manufacturer-specific buttons, service notification behavior and actual audio focus handling before declaring a panel supported.
 
 Test two drivers with one shared folder and one private folder each. Switch to Guest during playback and while importing a new folder. Inspect system media controls for stale titles and check the grants after restart. Delete one driver and confirm that only the surviving driver’s library and folder grants remain.
+
+Run `CallRecoveryTest` and `PhonePolicyTest` with the release unit suite. On a stationary panel, compare a verified call ending remotely with a rejected ring, overlapping voice guidance, a manual pause while silent, another app taking focus, a USB disconnect and a Bluetooth transition. Verify a single return only on the unchanged supported local route. Verify no delayed restart after a refused focus request, an unanswered permission prompt, a foreground change or a manual pause.

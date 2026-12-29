@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.first
 import java.util.UUID
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.IOException
+import work.velox.launcher.calls.PhoneState
 
 data class MusicState(
     val book: MusicBook = MusicBook(), val cursor: Cursor = Cursor(), val picture: ByteArray? = null,
@@ -110,6 +111,7 @@ class Music private constructor(private val app: Application, private val owner:
 
     private val volumes = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            cancelResume()
             val volume = intent.data?.lastPathSegment
             if (intent.action == Intent.ACTION_MEDIA_MOUNTED) {
                 if (current.book.folders.any { it.volume.equals(volume, true) }) refresh()
@@ -200,6 +202,21 @@ class Music private constructor(private val app: Application, private val owner:
 
     private fun message(text: String) { current = current.copy(message = text) }
     fun cancelPendingPlay() { connectionEpoch++ }
+
+    internal val resumePending get() = instance === this && PlaybackService.resumePending
+
+    internal fun cancelResume() {
+        if (instance === this) PlaybackService.cancelResume()
+    }
+
+    internal fun callState(phone: PhoneState, driver: String?, quiet: Boolean, now: Long) {
+        if (instance !== this) return
+        val source = current
+        val song = source.song?.takeIf { owner != null && driver == owner && player != null &&
+            source.local && !source.connecting && it.available }?.id
+        PlaybackService.callState(phone, song, quiet, now)
+    }
+
     fun requestingFolder() { waitingForPicker = current.ready }
     fun receivedFolder(uri: Uri?) {
         if (!waitingForPicker) return
@@ -283,6 +300,7 @@ class Music private constructor(private val app: Application, private val owner:
         val id = current.cursor.track
         if (current.local && (editedIndex == -1 ||
                 id != null && (id !in book.queue || book.tracks[id]?.available != true))) {
+            cancelResume()
             player?.pause()
             player?.clearMediaItems()
             current = current.copy(playing = false, playRequested = false, duration = 0)
@@ -340,6 +358,7 @@ class Music private constructor(private val app: Application, private val owner:
 
     fun play(track: Track, queue: List<String>, resume: Boolean = false, occurrence: Int = 0, allowed: () -> Boolean) {
         if (!current.ready || current.connecting || current.book.tracks[track.id] != track || !track.available || !allowed()) return
+        cancelResume()
         val epoch = ++connectionEpoch
         fun start(controller: MediaController) {
             if (!allowed()) return
@@ -364,6 +383,7 @@ class Music private constructor(private val app: Application, private val owner:
         val connection = MediaController.Builder(app, token).setListener(object : MediaController.Listener {
             override fun onDisconnected(controller: MediaController) {
                 if (controller === player) {
+                    cancelResume()
                     player = null
                     ticker?.cancel()
                     current = current.copy(playing = false, playRequested = false, message = "Player disconnected.")
@@ -384,6 +404,7 @@ class Music private constructor(private val app: Application, private val owner:
     }
 
     fun panelSource() {
+        cancelResume()
         cancelPendingPlay()
         val local = player
         if (local != null) {
@@ -399,6 +420,7 @@ class Music private constructor(private val app: Application, private val owner:
     }
 
     fun transport(command: Transport, busy: Boolean): String? {
+        cancelResume()
         val controller = player ?: return "Choose a track while parked"
         val pause = command.shouldPause(busy, controller.playWhenReady && controller.playbackState != Player.STATE_ENDED)
         if (pause) { controller.pause(); return null }
@@ -426,7 +448,10 @@ class Music private constructor(private val app: Application, private val owner:
         }
         return null
     }
-    fun seek(position: Long) { player?.seekTo(position.coerceAtLeast(0)) }
+    fun seek(position: Long) {
+        cancelResume()
+        player?.seekTo(position.coerceAtLeast(0))
+    }
     fun shuffle() {
         current = current.copy(cursor = current.cursor.copy(shuffle = !current.cursor.shuffle))
         player?.shuffleModeEnabled = current.cursor.shuffle

@@ -51,6 +51,7 @@ class GuidanceSpeaker(context: Context) : Closeable {
     private var tts: TextToSpeech? = null
     private var offline: Voice? = null
     private var focus: AudioFocusRequest? = null
+    internal val speaking get() = focus != null
     private var closed = false
     private var fuelDone: ((Boolean) -> Unit)? = null
     private var serial = 0L

@@ -1,5 +1,6 @@
 package work.velox.launcher.media
 
+import android.content.Intent
 import android.os.Process
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -12,8 +13,11 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommands
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import work.velox.launcher.audio.SoundTuning
 import work.velox.launcher.audio.localSessionId
+import work.velox.launcher.calls.PhoneState
 
 // Library browsing is local to the parked screen. The system receives transport access only.
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -21,6 +25,12 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         // Main thread, same process. Also shut down disconnected or system-held sessions.
         private var running: PlaybackService? = null
+        internal fun callState(phone: PhoneState, song: String?, quiet: Boolean, now: Long) {
+            running?.calls?.sample(phone, song, quiet, now)
+        }
+        internal val resumePending get() = running?.calls?.pending == true
+        internal fun cancelResume() { running?.calls?.discard() }
+
         internal fun stopPlayback() = running?.run {
             closeSession()
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -30,6 +40,7 @@ class PlaybackService : MediaLibraryService() {
 
     private var session: MediaLibrarySession? = null
     private var tuning: SoundTuning? = null
+    private var calls: CallPlayback? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -43,6 +54,8 @@ class PlaybackService : MediaLibraryService() {
             setAudioAttributes(audio, true)
             setHandleAudioBecomingNoisy(true)
         }
+        val interruptions = CallPlayback(this, localPlayer, driver)
+        calls = interruptions
         tuning = SoundTuning.active(driver)
         localPlayer.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
@@ -52,6 +65,27 @@ class PlaybackService : MediaLibraryService() {
             }
         })
         return MediaLibrarySession.Builder(this, localPlayer, object : MediaLibrarySession.Callback {
+            // Already paused does not mean no user input. A headset or the
+            // notification can issue Pause without changing a Player flag.
+            @Suppress("OVERRIDE_DEPRECATION")
+            override fun onPlayerCommandRequest(
+                session: MediaSession, controller: MediaSession.ControllerInfo, playerCommand: Int
+            ): Int {
+                if (playerCommand == Player.COMMAND_PLAY_PAUSE || playerCommand == Player.COMMAND_STOP ||
+                    playerCommand == Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM ||
+                    playerCommand == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) interruptions.discard()
+                if (playerCommand == Player.COMMAND_PLAY_PAUSE && interruptions.blocked &&
+                    !localPlayer.playWhenReady) return SessionError.ERROR_INVALID_STATE
+                return SessionResult.RESULT_SUCCESS
+            }
+
+            override fun onMediaButtonEvent(
+                session: MediaSession, controllerInfo: MediaSession.ControllerInfo, intent: Intent
+            ): Boolean {
+                interruptions.discard()
+                return false
+            }
+
             override fun onConnect(
                 session: MediaSession, controller: MediaSession.ControllerInfo
             ): MediaSession.ConnectionResult {
@@ -79,6 +113,8 @@ class PlaybackService : MediaLibraryService() {
     private fun closeSession() {
         val old = session ?: return
         session = null
+        calls?.close()
+        calls = null
         val player = old.player
         tuning?.bind(player, null)
         tuning = null

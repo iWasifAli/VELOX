@@ -39,6 +39,7 @@ internal class Navigation(
         private set
     private var guidance: Guidance? = null
     private var speaker: GuidanceSpeaker? = null
+    val speaking get() = speaker?.speaking == true
     private var arrival: Job? = null
     private var reroute: Job? = null
     var muted by mutableStateOf(false)

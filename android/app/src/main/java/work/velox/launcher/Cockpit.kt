@@ -163,6 +163,7 @@ class Cockpit internal constructor(
 
     fun pause() {
         foreground = false
+        music.cancelResume()
         launch = null
         refresh?.cancel()
         stopGps?.invoke()
@@ -182,7 +183,8 @@ class Cockpit internal constructor(
             window.reset()
             trips.fix(nowMs(), null, nowMs())
         }
-        val phone = calls.sample(panel.audioMode, phoneAccess())
+        val access = phoneAccess()
+        val phone = calls.sample(panel.audioMode, access)
         panel.managedCall = phone.managed
         if (trips.recording && !canTrack()) trips.record(false)
         trips.tick(nowMs())
@@ -196,11 +198,12 @@ class Cockpit internal constructor(
         if (phone.startsAfter(now.phone)) {
             navigation.silence()
             stopListening()
-            music.cancelPendingPlay()
             message?.cancel()
             now = now.copy(status = null)
-            if (music.screen.value.local) music.transport(Transport.Pause, true)
         }
+        if (phone.busy && music.screen.value.connecting) music.cancelPendingPlay()
+        music.callState(phone, access.driver?.takeIf { access.observe && drivers.cockpit === this },
+            !now.listening && !assistant.state.value.active && !navigation.speaking, nowMs())
         if (now.page == Page.Phone && !phoneAllowed()) drive()
         if (now.page == Page.Welcome && !welcomeAllowed()) drive()
         if ((now.page == Page.Assistant || now.page == Page.Backups || now.page == Page.Apps ||
@@ -216,7 +219,10 @@ class Cockpit internal constructor(
         now = now.copy(
             motion = motion, preciseLocation = panel.locationGranted,
             parkedHome = now.page == Page.Drive && now.parkedHome && previewAllowed(motion, busy),
-            playing = if (music.screen.value.local) music.screen.value.playRequested else panel.playing,
+            // Keep Pause accessible for cancelling a pending return. The track
+            // strip separately reports whether any music is actually playing.
+            playing = if (music.screen.value.local) music.screen.value.playRequested || music.resumePending
+                else panel.playing,
             audioBusy = busy, phone = phone, volume = panel.volume, maximum = panel.maximum, muted = panel.muted
         )
     }
@@ -285,7 +291,10 @@ class Cockpit internal constructor(
     fun transport(command: Transport) {
         if (!foreground) return
         if (music.screen.value.local) {
-            music.transport(command, panel.busy)?.let(::notify)
+            val cancel = music.resumePending && (command == Transport.Pause || command == Transport.Toggle)
+            val pause = cancel || command == Transport.Toggle && now.playing
+            val result = music.transport(if (pause) Transport.Pause else command, panel.busy)
+            if (result != null) notify(result) else if (cancel) notify("Music will stay paused")
         } else if (panel.busy) notify("Use call or factory controls")
         else notify(panel.sendMedia(when (command) {
             Transport.Toggle -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE

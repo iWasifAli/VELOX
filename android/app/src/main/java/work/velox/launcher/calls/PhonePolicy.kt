@@ -15,7 +15,11 @@ internal data class PhoneAccess(
 
 enum class AudioHint { Normal, Ringtone, Call, Communication, Unavailable }
 
-data class PhoneState(val hint: AudioHint = AudioHint.Normal, val managed: Boolean = false) {
+data class PhoneState(
+    val hint: AudioHint = AudioHint.Normal, val managed: Boolean = false,
+    // False on unsupported panels, missing consent or permission, and failed Telecom reads.
+    val observed: Boolean = false
+) {
     val busy get() = managed || hint != AudioHint.Normal
     val interruption get() = managed || hint == AudioHint.Ringtone ||
         hint == AudioHint.Call || hint == AudioHint.Communication

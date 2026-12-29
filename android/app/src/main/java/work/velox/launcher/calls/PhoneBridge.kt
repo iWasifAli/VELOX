@@ -43,8 +43,8 @@ internal class PhoneBridge(private val context: Context) {
     )
 
     @SuppressLint("MissingPermission")
-    private fun managed(access: PhoneAccess): Boolean =
-        access.observe && available { telecom?.isInManagedCall } == true
+    private fun managed(access: PhoneAccess): Boolean? =
+        if (access.observe) available { telecom?.isInManagedCall } else null
 
     fun sample(mode: Int?, access: PhoneAccess): PhoneState {
         val hint = when {
@@ -59,14 +59,15 @@ internal class PhoneBridge(private val context: Context) {
                 else -> AudioHint.Unavailable
             }
         }
-        return PhoneState(hint, managed(access))
+        val managed = managed(access)
+        return PhoneState(hint, managed == true, observed = managed != null)
     }
 
     // The system dialer owns the controls. A return from this call confirms only the request.
     @SuppressLint("MissingPermission")
     fun handoff(access: PhoneAccess, visible: Boolean): Boolean {
         val service = telecom ?: return false
-        if (!visible || !access.openCall(managed(access), visible)) return false
+        if (!visible || !access.openCall(managed(access) == true, visible)) return false
         return available { service.showInCallScreen(false) } != null
     }
 }
