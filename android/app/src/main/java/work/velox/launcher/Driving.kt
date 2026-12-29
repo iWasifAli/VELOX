@@ -15,7 +15,8 @@ data class Layout(
     val rightDriver: Boolean = false,
     val miles: Boolean = false,
     val order: List<Dock> = Dock.entries,
-    val pins: List<String> = emptyList()
+    val pins: List<String> = emptyList(),
+    val navigator: String? = null
 ) {
     fun displayedDock(rows: Int = 1): List<Dock> =
         if (rightDriver) order.chunked(order.size / rows).flatMap { it.reversed() } else order
@@ -114,7 +115,7 @@ class MotionWindow {
 }
 
 enum class Page {
-    Drive, Apps, Settings, PanelCheck, Account, Appearance, Layout, Garage, Updates, Library, Trips, Sound, Parking, Location;
+    Drive, Apps, Settings, PanelCheck, Account, Appearance, Layout, Garage, Updates, Library, Trips, Sound, Navigator, Parking, Location;
 
     val showDock get() = this == Drive || this == Parking || this == Location
 

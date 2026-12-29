@@ -24,7 +24,8 @@ import androidx.annotation.RequiresApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class AppLink(val component: String, val title: String, val home: Boolean, val system: Boolean)
+data class AppLink(val component: String, val title: String, val home: Boolean, val system: Boolean,
+    val navigator: Boolean = false)
 
 class Panel(private val context: Application) {
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -73,6 +74,7 @@ class Panel(private val context: Application) {
 
     suspend fun applications(): List<AppLink> = withContext(Dispatchers.IO) {
         val pm = context.packageManager
+        val navigation = navigationPackages()
         listOf(Intent.CATEGORY_HOME, Intent.CATEGORY_LAUNCHER).flatMap { category ->
             val query = Intent(Intent.ACTION_MAIN).addCategory(category)
             @Suppress("DEPRECATION")
@@ -83,13 +85,25 @@ class Panel(private val context: Application) {
                     ComponentName(a.packageName, a.name).flattenToString(),
                     info.loadLabel(pm).toString(),
                     category == Intent.CATEGORY_HOME,
-                    a.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0
+                    a.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+                    category == Intent.CATEGORY_LAUNCHER && a.packageName in navigation
                 )
             }
         }.distinctBy { it.component }.sortedWith(
             compareByDescending<AppLink> { it.home }.thenBy { it.title.lowercase() }
         )
     }
+
+    @Suppress("DEPRECATION")
+    private fun navigationPackages(): Set<String> = try {
+        val category = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MAPS)
+        val geo = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0"))
+        listOf(category, geo).flatMap { query ->
+            context.packageManager.queryIntentActivities(query, 0).mapNotNull {
+                it.activityInfo.takeIf { a -> a.exported && a.enabled }?.packageName
+            }
+        }.toSet()
+    } catch (_: RuntimeException) { emptySet() }
 
     fun maps(): Intent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MAPS)
 

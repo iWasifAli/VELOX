@@ -45,6 +45,9 @@ data class Screen(
     val applications: List<AppLink> = emptyList(),
     val status: String? = null
 ) {
+    val preferredMaps get() = applications.singleOrNull {
+        it.navigator && !it.home && it.component == layout.navigator
+    }
     val systemHome get() = applications.singleOrNull { it.home && it.system }
 }
 
@@ -299,7 +302,13 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
         if (!foreground) return
         if (key == Dock.Home) return drive()
         if (key == Dock.Maps) {
-            launch?.invoke(panel.maps())
+            if (now.layout.navigator == null) launch?.invoke(panel.maps())
+            else {
+                val selected = now.preferredMaps
+                val intent = selected?.let(panel::app)
+                if (intent == null) notify("Map app unavailable. Choose one while parked")
+                else launch?.invoke(intent)
+            }
             return
         }
         if (key == Dock.Play) return transport(Transport.Toggle)

@@ -27,6 +27,7 @@ class PreferencesTest {
             listOf<(Layout) -> Layout>(
                 { it.copy(rightDriver = true) },
                 { it.copy(miles = true) },
+                { it.copy(navigator = "maps/Main") },
                 { it.pin("a", true) },
                 { it.pin("b", true) },
                 { it.move(Dock.Voice, 1) },
@@ -35,6 +36,9 @@ class PreferencesTest {
             val saved = prefs.layouts.first()
             assertTrue(saved.rightDriver)
             assertTrue(saved.miles)
+            assertEquals("maps/Main", saved.navigator)
+            prefs.save { it.copy(navigator = null) }
+            assertNull(prefs.layouts.first().navigator)
             assertEquals(setOf("a", "b"), saved.pins.toSet())
             assertEquals(Dock.Voice, saved.order[2])
         } finally {

@@ -67,6 +67,8 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                 item { Choice("Sound presets") { cockpit.open(Page.Sound) } }
                 item { Choice("Panel check and paired devices") { cockpit.open(Page.PanelCheck) } }
                 item { Choice("My garage") { cockpit.open(Page.Garage) } }
+                item { Choice("Map app  ·  " + (s.preferredMaps?.title ?:
+                    if (layout.navigator == null) "Android default" else "Unavailable")) { cockpit.open(Page.Navigator) } }
                 item { Choice("Android Home selection") { cockpit.settings(true) } }
                 item { Choice("Installed apps and factory launchers") { cockpit.open(Page.Apps) } }
                 item { Choice("Appearance  ·  ${layout.theme.name}") { cockpit.open(Page.Appearance) } }
@@ -89,6 +91,28 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                     item { Choice("Allow microphone for local commands", requestVoice) }
                 }
                 item { Choice("App updates") { cockpit.open(Page.Updates) } }
+            }
+            Page.Navigator -> {
+                item {
+                    Text("Choose an external map app", style = MaterialTheme.typography.titleLarge)
+                    Text("Maps and the “open maps” voice command open that app without sending a destination. " +
+                        "It handles directions and audio. Use Home to return to your launcher.")
+                    if (layout.navigator != null && s.preferredMaps == null)
+                        Text("The previous selection is unavailable. Choose a replacement or Android default.")
+                }
+                item {
+                    Choice(if (layout.navigator == null) "✓  Android default" else "Android default") {
+                        cockpit.save { it.copy(navigator = null) }
+                    }
+                }
+                val maps = s.applications.filter { it.navigator && !it.home }
+                if (maps.isEmpty()) item { Text("No compatible navigation apps were detected.") }
+                items(maps, key = { it.component }) { app ->
+                    Choice((if (app == s.preferredMaps) "✓  " else "") + app.title +
+                        "  ·  " + app.component.substringBefore('/')) {
+                        cockpit.save { it.copy(navigator = app.component) }
+                    }
+                }
             }
             Page.Apps -> {
                 item { Choice("Change Android Home") { cockpit.settings(true) } }

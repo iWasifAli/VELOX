@@ -90,6 +90,17 @@ class DrivingTest {
         assertFalse(Page.Settings.mustReturnToDrive(stationary = true, audioBusy = false))
     }
 
+    @Test fun externalNavigationRequiresTheSelectedInstalledNavigationComponent() {
+        val maps = AppLink("maps/Start", "Maps", false, false, navigator = true)
+        val preferred = Screen(Layout(navigator = maps.component), applications = listOf(maps))
+        assertEquals(maps, preferred.preferredMaps)
+        assertNull(preferred.copy(applications = listOf(maps.copy(navigator = false))).preferredMaps)
+        assertNull(preferred.copy(applications = listOf(maps.copy(home = true))).preferredMaps)
+        assertNull(preferred.copy(applications = listOf(maps.copy(component = "other/Start"))).preferredMaps)
+        assertNull(preferred.copy(applications = emptyList()).preferredMaps)
+        assertNull(preferred.copy(layout = Layout()).preferredMaps)
+    }
+
     @Test fun factoryShortcutNeedsExactlyOneSystemHomeWithoutGps() {
         val factory = AppLink("factory/Home", "Factory", home = true, system = true)
         val other = factory.copy(component = "third/Home", system = false)

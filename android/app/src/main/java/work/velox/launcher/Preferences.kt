@@ -26,6 +26,7 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
         store.edit { it[vehicles] = change(catalog.restore(it[vehicles])).encode() }
     }
 
+    private val navigator = stringPreferencesKey("external-navigation")
     private val theme = stringPreferencesKey("theme")
     private val light = stringPreferencesKey("light")
     private val side = stringPreferencesKey("driver")
@@ -33,6 +34,7 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
     private val order = stringPreferencesKey("order")
     private val pins = stringPreferencesKey("pins")
     private fun decode(data: StoredPreferences) = Layout(
+        navigator = data[navigator]?.takeIf { it.isNotBlank() },
         theme = Theme.entries.firstOrNull { it.name == data[theme] } ?: Theme.Modern,
         light = LightMode.entries.firstOrNull { it.name == data[light] } ?: LightMode.System,
         rightDriver = data[side] == "right",
@@ -50,6 +52,8 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
     suspend fun save(update: (Layout) -> Layout) {
         store.edit {
             val layout = update(decode(it))
+            val maps = layout.navigator
+            if (maps == null) it.remove(navigator) else it[navigator] = maps
             it[theme] = layout.theme.name
             it[light] = layout.light.name
             it[side] = if (layout.rightDriver) "right" else "left"
