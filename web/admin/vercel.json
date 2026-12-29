@@ -1,0 +1,24 @@
+{
+  "framework": "vite",
+  "rewrites": [
+    { "source": "/admin/assets/:file*", "destination": "/assets/:file*" },
+    { "source": "/admin/licenses.txt", "destination": "/licenses.txt" },
+    { "source": "/admin/mark.svg", "destination": "/mark.svg" },
+    { "source": "/admin/:path*", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "private, no-store" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
+        }
+      ]
+    }
+  ]
+}
