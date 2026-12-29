@@ -82,6 +82,8 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    testOptions.unitTests.isIncludeAndroidResources = true
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -121,6 +123,8 @@ dependencies {
     // The newer 1.77 renderer requires compile SDK 37. Keep the Java bindings paired on SDK 35.
     implementation("com.google.android.filament:filament-android:1.70.0")
     implementation("com.google.android.filament:gltfio-android:1.70.0")
+    testDebugImplementation("org.robolectric:robolectric:4.14.1")
+    testDebugImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }
