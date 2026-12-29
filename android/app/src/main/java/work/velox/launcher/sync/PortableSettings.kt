@@ -39,14 +39,8 @@ internal fun JSONObject.count(key: String, limit: Long = Long.MAX_VALUE): Long {
     return (n as Number).toLong().also { require(it in 0..limit) }
 }
 
-private fun JSONObject.named(max: Int) {
-    val name = text("name")
-    require(name == name.trim() && name.codePointCount(0, name.length) in 1..max && name.any { it.isLetter() })
-    require(name.all { it.isLetterOrDigit() || it in " -'(),.#" })
-    val lower = name.lowercase()
-    require(listOf("sk-", "bearer ", "eyj", "api key", "token ", "password ", "pin ").none { it in lower })
-    require(!Regex("[0-9]{7}").containsMatchIn(name))
-    require(name.split(' ').none { it.length >= 24 && it.all { c -> c.code < 128 } && it.any(Char::isDigit) })
+private fun JSONObject.named(max: Int, scene: Boolean = false) {
+    require(portableName(text("name"), max, scene))
 }
 
 private fun JSONObject.fields(vararg names: String) {
@@ -91,7 +85,7 @@ internal fun validate(category: Category, id: String, value: JSONObject?) {
             }
             Category.Scenes -> {
                 fields("name", "startTrip", "theme", "light", "brightness", "suggestHour")
-                named(36)
+                named(36, scene = true)
                 require(flag("startTrip") || has("theme") || has("light") || has("brightness"))
                 if (has("theme")) Theme.valueOf(text("theme"))
                 if (has("light")) LightMode.valueOf(text("light"))

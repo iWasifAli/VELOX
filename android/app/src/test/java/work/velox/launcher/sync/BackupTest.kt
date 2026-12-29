@@ -272,6 +272,58 @@ class BackupTest {
         assertEquals(2, remote.changes.size)
     }
 
+    @Test fun retryRecoversFromClockRollbackForEditsAndWithdrawal() = runBlocking {
+        val remote = Panel()
+        val sync = remote.connected()
+        remote.clock = 1_000_000
+        remote.offline = true
+        assertEquals(1, sync.upload(target, listOf(appearance())).category().pending)
+        remote.offline = false
+        remote.clock = 1_000
+        assertEquals(0, sync.retry(target).category().pending)
+        remote.clock = 1_000_000
+        remote.offline = true
+        assertNotNull(sync.consent(target, false, true).category().pendingConsent)
+        remote.clock = 1_000
+        remote.offline = false
+        assertNull(sync.retry(target).category().pendingConsent)
+        assertTrue(remote.consents.last().getBoolean("erase"))
+    }
+
+    @Test fun resolutionGetsAheadOfAnUnrelatedBlockedChange() = runBlocking {
+        val category = Category.Scenes
+        val remote = Panel(category)
+        val sync = remote.connected()
+        val first = DriveScene("First", theme = Theme.Clean)
+        val second = DriveScene("Second", theme = Theme.Sport)
+        val records = PortableSettings.scenes(SceneBook(custom = listOf(first, second)))
+        remote.mutation = { if (it.getBoolean("resolve")) ack(11) else SyncReply(409) }
+        remote.pull = { page(RemoteRecord(second.id, 10, records.last().value, listOf(null))) }
+        sync.upload(category, records)
+        val firstMutation = remote.changes.first().getString("mutationId")
+        val result = sync.resolve(category, second.id, 0, 10)
+        assertEquals(second.id, remote.changes[1].getString("recordId"))
+        assertTrue(remote.changes[1].getBoolean("resolve"))
+        assertEquals(first.id, result.categories.getValue(category).localPending.single().id)
+        assertEquals(firstMutation, remote.changes.last().getString("mutationId"))
+    }
+
+    @Test fun editorAndBackupAgreeOnSceneNamesAndKeepOldNamesEditable() {
+        for (name in listOf("Spin Class", "Aspin Hill", "Task-1", "Heyjude", "Work & Home/50%_mix")) {
+            val book = SceneBook().save(DriveScene(name, theme = Theme.Clean))
+            assertEquals(name, PortableSettings.scenes(book).single().value!!.getString("name"))
+        }
+        for (name in listOf("sk-Example", "Vpx_secret", "API key", "Only 1234567", "🔑")) {
+            val scene = DriveScene(name, theme = Theme.Clean)
+            assertThrows(IllegalArgumentException::class.java) { SceneBook().save(scene) }
+            val legacy = SceneBook.decode(SceneBook(listOf(scene)).encode())
+            assertEquals(scene, legacy.custom.single())
+            assertThrows(IllegalArgumentException::class.java) { PortableSettings.scenes(legacy) }
+            assertEquals("Travel", legacy.save(scene.copy(name = "Travel")).custom.single().name)
+        }
+        assertFalse(portableName("A/B", 80))
+    }
+
     @Test fun aRemoteWinnerDoesNotDiscardUnrelatedPendingScenes() = runBlocking {
         val category = Category.Scenes
         val remote = Panel(category)

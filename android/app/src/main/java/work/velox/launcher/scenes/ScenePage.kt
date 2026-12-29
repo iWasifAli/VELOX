@@ -222,6 +222,8 @@ fun ScenePage(cockpit: Cockpit) {
                             enabled = ready, singleLine = true, modifier = Modifier.fillMaxWidth(),
                             label = { Text("Scene name") }
                         )
+                        if (!work.velox.launcher.sync.portableName(scene.name.trim(), 36, scene = true))
+                            Text("Use a name with letters. Leave out secrets, long numbers and unusual symbols.")
                         Text(scene.summary(screen, tuning, music).joinToString(" · ").ifBlank { "Choose actions below." })
                     }
                     items(Field.entries) { option ->
@@ -244,7 +246,8 @@ fun ScenePage(cockpit: Cockpit) {
                         Text("Uses only fresh weather you check in the parked departure brief. " +
                             "Applies appearance, sound or favorites after your tap. No extra requests.")
                         FlowRow(horizontalArrangement = spacing) {
-                            Button(enabled = ready && scene.hasActions && scene.name.isNotBlank(),
+                            Button(enabled = ready && scene.hasActions &&
+                                work.velox.launcher.sync.portableName(scene.name.trim(), 36, scene = true),
                                 onClick = { scenes.edit { it.save(scene) } }) { Text("Save") }
                             OutlinedButton(enabled = scene.hasActions, onClick = { preview = true }) { Text("Preview") }
                             TextButton(enabled = ready, onClick = { draft = DriveScene(scene.name, scene.id) }) {

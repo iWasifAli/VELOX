@@ -52,6 +52,12 @@ data class SceneBook(
     val all get() = DriveScene.examples + custom
 
     fun save(scene: DriveScene): SceneBook {
+        require(work.velox.launcher.sync.portableName(scene.name.trim(), 36, scene = true))
+        return store(scene)
+    }
+
+    // Preserve old local names for editing. Unsafe names cannot be uploaded.
+    private fun store(scene: DriveScene): SceneBook {
         val clean = scene.copy(name = scene.name.trim())
         require(!clean.builtIn && clean.hasActions && clean.id.isNotBlank())
         require(clean.name.length in 1..36 && clean.name.none(Char::isISOControl))
@@ -88,7 +94,7 @@ data class SceneBook(
                     if (row.isNull("hour")) null else row.getInt("hour"),
                     row.opt("suggestRain") == true)
                 require(result.custom.none { it.id == scene.id })
-                result = result.save(scene)
+                result = result.store(scene)
             }
             return result.copy(scenePin = json.text("scenePin")?.takeIf { id -> result.all.any { it.id == id } })
         }

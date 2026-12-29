@@ -235,6 +235,9 @@ internal fun BackupPage(cockpit: Cockpit) {
         }
         item {
             Text(selected.disclosure())
+            if (selected == Category.Scenes && scenes.book?.custom.orEmpty().any {
+                    !portableName(it.name, 36, scene = true)
+                }) Text("Rename older scenes with unsupported names in Drive scenes before backup.")
             if (!localReady) Text("Finish interrupted or active trips and check local storage before transferring.")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = !busy, onClick = {

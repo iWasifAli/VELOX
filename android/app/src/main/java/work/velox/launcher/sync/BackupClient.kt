@@ -218,13 +218,19 @@ class BackupClient internal constructor(
                     .put("baseRevision", previous?.revision ?: 0L)
                     .put("value", value ?: JSONObject.NULL).put("resolve", resolve)
             }
-            save(s, category, cache.copy(mutations = pending.values.toList(), blocked = false))
+            // A blocked edit for another record must not starve the chosen resolution.
+            // Keep its mutation ID stable on retry, including after process restart.
+            val queue = if (resolve) {
+                val winner = pending.remove(changes.single().id)
+                listOf(requireNotNull(winner)) + pending.values
+            } else pending.values.toList()
+            save(s, category, cache.copy(mutations = queue, blocked = false))
         }
 
         suspend fun flush(s: Session, category: Category): String {
             val cache = selected(s, category)
             if (cache.mutations.isEmpty()) return "No pending changes."
-            if (clock() < cache.retryAt) return "Retry later. Changes remain pending."
+            if (cache.retryAt - clock() in 1L..128_000L) return "Retry later. Changes remain pending."
             discover(s.binding.device, s)
             while (true) {
                 val current = selected(s, category)
@@ -342,7 +348,7 @@ class BackupClient internal constructor(
     suspend fun retry(category: Category) = run(category) { s ->
         if (s == null) return@run "Link this driver first."
         val cache = s.cache.getValue(category)
-        if (clock() < cache.retryAt) return@run "Retry later. Changes remain pending."
+        if (cache.retryAt - clock() in 1L..128_000L) return@run "Retry later. Changes remain pending."
         val change = cache.pendingConsent
         if (change != null) choose(s, category, change.enabled, change.erase) else flush(s, category)
     }
