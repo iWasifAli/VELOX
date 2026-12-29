@@ -75,13 +75,14 @@ internal class HttpsTransport(private val endpoint: String, private val authKey:
             }
             val code = connection.responseCode
             if (code !in 200..203) return Reply(code)
+            val maxBytes = if (path == "conditions") 64 * 1024 else 256 * 1024
             val output = ByteArrayOutputStream()
             connection.inputStream.use { input ->
                 val buffer = ByteArray(8192)
                 while (true) {
                     val n = input.read(buffer)
                     if (n == -1) break
-                    validate(n > 0 && output.size() + n <= 256 * 1024)
+                    validate(n > 0 && output.size() + n <= maxBytes)
                     output.write(buffer, 0, n)
                 }
             }

@@ -13,6 +13,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import work.velox.launcher.navigation.ConditionService
+import work.velox.launcher.navigation.CatalogEntry
 
 class PanelLinkTest {
     private val site = "https://account.velox.test"
@@ -56,6 +58,59 @@ class PanelLinkTest {
 
     private fun reply(status: Int, vararg data: Pair<String, Any>) {
         responses.add(Reply(status, JSONObject(data.toMap())))
+    }
+
+    private val region = CatalogEntry("sample", 3, "a".repeat(64))
+
+    @Test fun explicitBriefChecksSendOnlyOneSelectedServiceAndBroadRegion() = runBlocking {
+        saved = Credential(panel, bearer)
+        expect(LinkProblem.NotLinked) { client.conditions(UUID.randomUUID(), ConditionService.Weather, region) { true } }
+        expect(LinkProblem.Denied) { client.conditions(device, ConditionService.Traffic, region) { false } }
+        assertTrue(calls.isEmpty())
+        val ids = mutableSetOf<String>()
+        for (kind in ConditionService.entries) {
+            reply(200)
+            client.conditions(device, kind, region) { true }
+            val call = calls.last()
+            assertEquals("POST conditions", call.path)
+            assertEquals(bearer, call.auth)
+            val body = requireNotNull(call.body)
+            assertEquals(5, body.length())
+            assertEquals(kind.key, body.getString("service"))
+            assertEquals(region.region, body.getString("region"))
+            assertEquals(region.digest, body.getString("editionDigest"))
+            assertTrue(body.getBoolean("consent"))
+            val id = body.getString("requestId")
+            assertTrue(ids.add(id))
+            assertEquals(4, UUID.fromString(id).version())
+        }
+    }
+
+    @Test fun staleRevokedAndDuplicateRequestsNeverPublishABrief() = runBlocking {
+        saved = Credential(panel, bearer)
+        reply(200)
+        expect(LinkProblem.Denied) { client.conditions(device, ConditionService.Weather, region) { calls.isEmpty() } }
+        reply(409)
+        expect(LinkProblem.Conflict) { client.conditions(device, ConditionService.Weather, region) { true } }
+        reply(401)
+        expect(LinkProblem.NotLinked) { client.conditions(device, ConditionService.Weather, region) { true } }
+        assertNull(saved)
+        assertEquals(3, calls.size)
+    }
+
+    @Test fun exhaustedBriefShowsTheAccountResetWithoutRetryingTheRequest() = runBlocking {
+        saved = Credential(panel, bearer)
+        reply(429)
+        reply(200, "services" to JSONObject().put("traffic", JSONObject()
+            .put("status", "exhausted").put("resetAt", expiry.toString())))
+        try {
+            client.conditions(device, ConditionService.Traffic, region) { true }
+            org.junit.Assert.fail("Expected a quota wait")
+        } catch (limit: ConditionLimit) {
+            assertEquals(expiry, limit.reset)
+            assertFalse(limit.paused)
+        }
+        assertEquals(listOf("POST conditions", "GET usage"), calls.map { it.path })
     }
 
     private suspend fun begin(): Pairing {

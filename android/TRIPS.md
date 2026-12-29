@@ -32,6 +32,8 @@ An exact track, a saved destination and a summary need separate backup choices. 
 
 After comparing offline routes, choose **Add to favorite routes**, name the plan and confirm. A favorite stores the chosen stops and destination (including exact coordinates) and your avoidances. It leaves out the starting point, driven path and previous road selection. A personal journal holds up to 32 named favorites. Guests cannot store them. They stay on this panel, separate from cloud backups, recorded tracks and share cards.
 
+Review [departure estimates and optional regional checks](MAPS.md#check-conditions-before-departure) before starting. Reports are temporary and are never saved to the journal or favorites.
+
 Open the route planner in a region that covers all the chosen points. **Choose a favorite route** replaces the current draft. Review the ordered stops, recalculate from your current position and confirm before changing active guidance. Remove a route from **Trips and parking → Favorite routes**. Deleting trip history leaves the saved plans intact.
 
 The journal shows the highest trip count and distance milestones reached by retained summaries, starting at five trips and 50 km or miles. Deleting summaries or switching units refreshes the displayed achievements.

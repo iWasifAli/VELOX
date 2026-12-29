@@ -268,7 +268,7 @@ private fun ItineraryEditor(cockpit: Cockpit, session: MapSession, miles: Boolea
     if (plans.isNotEmpty()) {
         if (plans.size == 1) Text(if (stops.isEmpty()) "No alternate route available." else
             "One continuous route through all stops. Separate leg alternatives unavailable.")
-        Text("Offline estimates · Live traffic and weather unavailable")
+        Text("Offline estimates · Traffic excluded")
         plans.forEachIndexed { index, route ->
             OutlinedButton(onClick = { selection = index }) {
                 Text((if (selection == index) "Selected · " else "") + estimate(route.meters, route.seconds, miles))
@@ -307,10 +307,12 @@ private fun ItineraryEditor(cockpit: Cockpit, session: MapSession, miles: Boolea
             if (startTrip) Text("Exact GPS recording stays off. Finish the trip separately while parked.")
         }
         if (nav.active != null) Text("This replaces the current destination and all remaining stops.")
-        Button(onClick = {
-            if (!nav.start(session, route)) message = "Position changed. Recalculate before starting."
-            else if (canStartTrip && startTrip) trips.start()
-        }) { Text(if (nav.active == null) "Start guidance" else "Confirm replacement") }
+        key(route, cockpit, journal?.guest) {
+            DepartureBrief(cockpit, session.planner.region, route) {
+                if (!nav.start(session, route)) message = "Position changed. Recalculate before starting."
+                else if (canStartTrip && startTrip) trips.start()
+            }
+        }
     }
 }
 

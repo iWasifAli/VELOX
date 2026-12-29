@@ -16,6 +16,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import work.velox.launcher.BuildConfig
+import work.velox.launcher.navigation.CatalogEntry
+import work.velox.launcher.navigation.ConditionService
 
 private val tokenFormat = Regex("[A-Za-z0-9_-]{43}")
 private val trackFormat = Regex("[A-Za-z0-9_-]{1,64}")
@@ -42,6 +44,8 @@ class EmailChallenge internal constructor(
 class Pairing internal constructor(
     val scan: ScanCode, internal val invitation: String, internal val proof: String
 )
+
+internal class ConditionLimit(val reset: Instant?, val paused: Boolean) : Exception()
 
 data class LinkedPanel(val deviceId: UUID, val expiresAt: Instant)
 data class SharedTrack(val id: String, val title: String, val artist: String)
@@ -92,6 +96,8 @@ class PanelLink internal constructor(
         lock.withLock {
             try {
                 block()
+            } catch (limit: ConditionLimit) {
+                throw limit
             } catch (failure: LinkFailure) {
                 throw failure
             } catch (cancelled: CancellationException) {
@@ -125,6 +131,43 @@ class PanelLink internal constructor(
     suspend fun saved(): LinkedPanel? = operation {
         vault.prepare()
         active()?.panel
+    }
+
+    // One explicit check, with no coordinates or route labels in the request.
+    internal suspend fun conditions(expected: UUID, service: ConditionService, edition: CatalogEntry,
+                                    allowed: suspend () -> Boolean): JSONObject = operation {
+        if (!allowed()) fail(LinkProblem.Denied)
+        val key = active()?.takeIf { it.panel.deviceId == expected } ?: fail(LinkProblem.NotLinked)
+        val body = JSONObject().put("service", service.key).put("region", edition.region)
+            .put("editionDigest", edition.digest).put("consent", true)
+            .put("requestId", UUID.randomUUID().toString())
+        if (!allowed()) fail(LinkProblem.Denied)
+        currentCoroutineContext().ensureActive()
+        val reply = network.request("POST", "conditions", body, key.bearer)
+        if (reply.code == 401) {
+            tripAccess = null
+            vault.clear()
+        }
+        currentCoroutineContext().ensureActive()
+        if (!allowed() || !key.panel.expiresAt.isAfter(now())) fail(LinkProblem.Denied)
+        if (reply.code == 429) {
+            val quota = network.request("GET", "usage", null, key.bearer)
+            if (!allowed()) fail(LinkProblem.Denied)
+            if (quota.code == 401) {
+                tripAccess = null
+                vault.clear()
+                fail(LinkProblem.NotLinked)
+            }
+            val info = quota.json.optJSONObject("services")?.optJSONObject(service.key)
+            if (quota.code == 200 && info != null) {
+                when (info.optString("status")) {
+                    "paused" -> throw ConditionLimit(null, true)
+                    "exhausted" -> throw ConditionLimit(
+                        runCatching { Instant.parse(info.getString("resetAt")) }.getOrNull(), false)
+                }
+            }
+        }
+        reply.requireCode(200)
     }
 
     // The backup queue cannot choose a different HTTP operation, account or credential.
