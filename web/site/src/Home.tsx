@@ -42,33 +42,33 @@ const features = [
     icon: Box,
     title: '3D garage',
     line: 'Make it yours',
-    text: 'Choose a body style, change the paint and swap the wheels. The parked garage lets you orbit the car and see your setup from every angle.',
+    text: 'Choose your car, try a paint color and wheel finish, then drag to see it from every angle.',
     detail:
-      'Import personal models and badges, or choose an original vehicle. Live door and lighting indicators depend on verified panel data.',
+      'Selected Civic X and 2007 Cultus entries have model studies. Other cars use a labeled body style. Add a text badge for the make or model.',
   },
   {
     icon: Map,
     title: 'Offline maps',
-    line: 'Navigate without signal',
-    text: 'Download a region before you go. Address search, turn-by-turn guidance and rerouting can then run on the panel without a hotspot.',
+    line: 'Coverage pending',
+    text: 'No offline regions are approved yet. While parked, choose an installed navigator in Settings → Map app. Tap Maps on the dock to open it.',
     detail:
-      'Live traffic depends on regional coverage and connectivity. You can also hand a trip off to an installed navigator.',
+      'Built-in search and guidance need a verified map download. Live traffic also requires a linked account and an approved regional feed.',
   },
   {
     icon: AudioLines,
     title: 'AI copilot',
     line: 'Control with your voice',
-    text: 'Ask for a stop along your route and turn down the music in one request. VELOX asks before changing your trip.',
+    text: 'On supported panels, tap Voice and say “volume down” or “next track”. Both commands work offline.',
     detail:
-      'Basic voice controls work offline. Advanced requests use your chosen OpenAI, Gemini, Claude, Ollama or compatible connection.',
+      'Test and enable OpenAI, Gemini, Claude, Ollama or a compatible provider for optional AI help. Ask by name and confirm the suggestion on screen.',
   },
   {
     icon: Music2,
     title: 'Smart media',
-    line: 'Every source, one place',
-    text: 'Switch between local tracks, USB, Bluetooth and supported music apps. Keep directions visible while taking a call.',
+    line: 'Local and USB music',
+    text: 'Play local and USB tracks in VELOX. Select “Use panel player” to send playback controls to Android. Choose Bluetooth audio in Android or the factory app.',
     detail:
-      'A passenger can request a track from a shared selection by scanning a temporary invitation. You stay in control of playback.',
+      'On a linked panel, invite passengers to request tracks from a selection you share. Approve each guest and keep control of playback.',
   },
 ]
 
@@ -92,11 +92,11 @@ const faq = [
   ],
   [
     'Will it work offline?',
-    'Home, local playback and basic voice commands are designed for offline use. Download map regions in advance for offline search and directions. Live traffic, cloud backup and passenger sessions need a connection.',
+    'Home, local music and basic voice commands work offline on supported panels. Until offline regions are approved, use an installed map app. Cloud backup and passenger requests need a connection.',
   ],
   [
     'How will I install updates?',
-    'Install the first signed APK on your parked panel. VELOX will check for updates when you reconnect and download eligible releases automatically. Installation waits for a safe parked window. Some Android versions require an approval tap.',
+    'Install the first signed APK while parked. VELOX checks again when you reconnect and downloads eligible updates by default. When safely parked, start installation in Settings → App updates and approve any Android prompts.',
   ],
   [
     'What does the QR scanner do?',
@@ -132,8 +132,8 @@ function Hero({ paint, select }: { paint: number; select: (value: number) => voi
             <em>Reimagined.</em>
           </h1>
           <p>
-            A personalized cockpit for your Android head unit, with 3D themes, offline navigation and AI
-            voice control.
+            A personalized cockpit for your Android head unit, with six themes, a 3D garage and optional
+            AI voice controls.
           </p>
           <div className="hero-buttons">
             <Link className="button" to="/download">

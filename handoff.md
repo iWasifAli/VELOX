@@ -1,6 +1,6 @@
 # VELOX developer handoff
 
-**Development checkpoint · 2026-12-29 · Pre-release.** VELOX is an offline-first Android car launcher with optional Home mode, a public website, passenger and admin clients, and a Rust service. The most recent app change is [9c91bfc](https://github.com/iWasifAli/VELOX/commit/9c91bfc707b229629c425a731e018c837b919c4a). This checkpoint adds the handoff and its review checks. Use `git log -1 --oneline -- handoff.md` to identify the commit containing the current checkpoint. Check `git status -sb` and subsequent commits before changing anything.
+**Development checkpoint · 2026-12-29 · Pre-release.** VELOX is an offline-first Android car launcher with optional Home mode, a public website, passenger and admin clients, and a Rust service. The latest Android baseline is [9c91bfc](https://github.com/iWasifAli/VELOX/commit/9c91bfc707b229629c425a731e018c837b919c4a). This checkpoint corrects the website guidance and records the latest Android baseline. Use `git log -1 --oneline -- handoff.md` to identify the commit containing the current checkpoint. Check `git status -sb` and subsequent commits before changing anything.
 
 **Production is on hold.** Continue implementation and testing. Leave the [existing public preview](https://iwasifali.github.io/VELOX/) available. Defer Vercel deployment, live launches, stable tags and public APK distribution until the owner explicitly resumes them. No panel is qualified and no production APK is approved. Do not select this build as a daily launcher.
 
@@ -8,14 +8,16 @@
 
 | Requirement group | Complete | In progress | Pending | Total |
 |---|---:|---:|---:|---:|
-| Functional | 39 | 98 | 7 | 144 |
+| Functional | 40 | 97 | 7 | 144 |
 | Non-functional | 1 | 27 | 12 | 40 |
 
 These counts track whole requirements. Partial work stays in progress. See the [status definitions](#functional-requirements) before using the totals.
 
 ## Next implementation
 
-**First correct [017 FR-002](specs/017-public-website/spec.md).** In `web/site/src/Home.tsx` and `web/site/src/Download.tsx`, describe bundled vehicle choices, factory audio handoff, unavailable map regions and manual installation from parked Settings. Check the wording against [the Android manual](android/README.md) and rerun the site tests below. Keep the static preview and deployments unchanged.
+**Next work covers Android 10 feature parity.** Start with [008 FR-001](specs/008-ai-assistant/spec.md) and [015 FR-008](specs/015-device-compatibility/spec.md). Verify the Android 10–15 dashboard, voice and installer paths. Replace the Android 12-only wake listener on older systems and allow explicitly named AI requests through the verified local recognizer. Include a saved custom phrase such as “Hey Cultus”. Keep ambient input local and test interruptions. Preserve existing Android 9 app compatibility.
+
+The owner also requested direct Spotify, YouTube and Maps commands, plus an optional named greeting at startup with a local-time salutation, a different calm seat belt reminder per launch and a short rising musical background. Extend the Spec Kit alongside these changes. These additions await implementation and validation in the repository.
 
 **Then start with a failing Android unit test for [014 FR-010](specs/014-safety-privacy/spec.md) and [NFR-023](docs/quality/non-functional-requirements.md).** Local diagnostics and manual redacted export can proceed without production credentials, map data or a physical panel.
 
@@ -39,7 +41,8 @@ These counts track whole requirements. Partial work stays in progress. See the [
 
 | Area | Change and evidence | Follow-up |
 |---|---|---|
-| Checkpoint | Added this file, [README](README.md) discovery, [agent rules](AGENTS.md), staged review enforcement in `tools/review.py` and requirement checks in `tools/check_specs.py`. | Keep this file current in each implementation commit. |
+| Website · 017 FR-002 | Updated `web/site/src/Home.tsx` and `web/site/src/Download.tsx` to explain actual map, media, artwork and update behavior. Added a browser check for external mapping and parked installation. | Keep the static preview unchanged. Retest copy against the first approved regional catalog. |
+| Checkpoint · `2ea05a9` | Added this file, [README](README.md) discovery, [agent rules](AGENTS.md), staged review enforcement in `tools/review.py` and requirement checks in `tools/check_specs.py`. | Keep this file current in each implementation commit. |
 | Voice · `fb7796f`, `9c91bfc` | [Voice guide](android/VOICE.md) and [silent simulated demo](docs/media/voice.mp4). `voice/VoicePulse.kt`, `voice/LiquidMetal.kt` and `voice/VoiceOrb.kt` show cyan during speech and violet during processing and replies. The final fix removes the square halo at full input. | Test cabin noise, real recognition callbacks and sustained rendering. Only spoken fuel reviews currently have speech-engine word timing. Text proposals use a pulse. |
 | Cockpit · `86157d7`, `28ffb98` | `PanelFormats.kt` adds regional clock and temperature settings. `scenes/SceneControls.kt` adds one-touch driver and output-specific equalizer recall. See `PanelFormatsTest` and `QuickSoundTest`. | Verify audio interruptions, output changes and layout on a panel. |
 | Documentation · `57c0b29`, `2d12ac7` | Updated the [Android build guide](android/README.md), [theme gallery](docs/media/themes.png), feature links and demo references. | Refresh media when visuals change. |
@@ -53,10 +56,10 @@ The following are local development results. They span multiple snapshots. None 
 
 | Check | Last observed result and reproduction |
 |---|---|
-| Android release variant | Strict Gradle build passed 319 tests in 46 suites before the halo correction. Lint found zero errors and 33 warnings. Verified the unsigned ARM64 package and 16 KiB alignment. Run `(cd android && ./gradlew --dependency-verification strict --max-workers=2 -PversionName=1.2.3 -PversionCode=1002003 :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease)`. |
+| Android release variant | Strict Gradle build passed 320 tests in 46 suites on Android sources at `9c91bfc`. Lint reported zero errors and 32 warnings. Verified the unsigned ARM64 package and 16 KiB alignment. Run `(cd android && ./gradlew --dependency-verification strict --max-workers=2 -PversionName=1.2.3 -PversionCode=1002003 :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease)`. |
 | Android debug | Passed 327 tests in 49 suites on the Android sources at `9c91bfc`, including seven SDK 35 Robolectric tests for the cockpit, cancellation, lock, missing GPS permission and installer recovery. Run `(cd android && ./gradlew --dependency-verification strict --max-workers=2 :app:testDebugUnitTest)`. |
 | Voice rendering | Six `VoiceOrbTest` checks passed. A separate sweep of 480 frames found transparent borders and opaque centers at 112 and 192 pixels. The 11-second H.264 clip decoded all 264 frames. Simulated levels provide no timing measurement on hardware. |
-| Web | Public site passed 25 unit, 41 browser and 2 Pages checks. Admin passed 11 unit and 12 browser checks. Passenger passed 6 unit and 6 browser checks. Run `npm test`, `npm run build`, `npm run test:e2e` in each client, plus `npm run build:pages` and `npm run test:pages` in `web/site`. |
+| Web | Public site passed 25 unit, 42 browser and 2 Pages checks. Admin passed 11 unit and 12 browser checks. Passenger passed 6 unit and 6 browser checks. Run `npm test`, `npm run build`, `npm run test:e2e` in each client, plus `npm run build:pages` and `npm run test:pages` in `web/site`. |
 | API and connected flow | With a disposable loopback `DATABASE_URL`, `(cd backend && cargo test --locked --features postgres-tests)` passed 35 tests. The separately invoked `tools/test-connected` passed pairing, guest queue receipt and revocation with two Chromium contexts, a local API and PostgreSQL. Identity and panel were fixtures. Never run against production data. |
 | Packaging | An earlier `python3 tools/release/smoke.py` run verified an APK, updater pins and signed notice with disposable keys. That run predates the orb. A failed update must preserve the current app. Recover via a higher version. See [release tooling](tools/release/README.md). |
 | Specs and assets | `python3 tools/check_specs.py` verifies the requirements and local links. `python3 tools/check_art.py` found 12,532 catalog selections, eight covered by studies and 12,524 with generic previews. All seven body styles have bundled fallbacks. |
@@ -297,7 +300,7 @@ The following are local development results. They span multiple snapshots. None 
 | ID | Scope | Status | Evidence and remaining work |
 |---|---|---|---|
 | 017 FR-001 | Seven public routes | Complete | `web/site/src/routes.ts`, `web/site/tests/website.e2e.ts` and `tools/test-connected` cover direct entry, public exploration and guest separation. |
-| 017 FR-002 | Product and installation guidance | In progress | Correct the claims in `web/site/src/Home.tsx` and `web/site/src/Download.tsx` about art import, media switching, map availability and starting installation. |
+| 017 FR-002 | Product and installation guidance | Complete | `web/site/src/Home.tsx` describes bundled models, media handoff and coverage limits. `web/site/tests/website.e2e.ts` checks the fallback navigator and parked update steps. |
 | 017 FR-003 | Verified download availability | In progress | `web/site/src/stable.test.ts` and browser fixtures verify metadata and unavailable states. Repeat against a real approved APK. |
 | 017 FR-004 | Verified email and session | In progress | `web/site/src/session.tsx` and website tests cover retry, token refresh, account isolation and logout. Verify live mail and sign-out. |
 | 017 FR-005 | Local camera, image and paste | Complete | `web/site/src/Scan.tsx` and `web/site/tests/website.e2e.ts` test explicit camera use, decode, failure, shutdown and manual alternatives. |

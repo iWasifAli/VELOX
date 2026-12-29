@@ -135,6 +135,20 @@ test('a rejected email code keeps the account locked and allows retry', async ({
   await expect(page).toHaveURL(baseURL + '/account')
 })
 
+test('visitors can find the working map handoff and parked update steps', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /Offline maps/i }).click()
+  const maps = page.getByRole('dialog')
+  await expect(maps).toContainText('No offline regions are approved yet')
+  await expect(maps).toContainText('Settings → Map app')
+  await page.goto('/download')
+  await page.getByText('How do updates work?').click()
+  const guide = page.locator('details[open]')
+  await expect(guide).toContainText('Settings → App updates')
+  await expect(guide).toContainText('confirm you’re parked')
+  await expect(guide).toContainText('Install verified update')
+})
+
 test('a published APK exposes matching metadata and an account-free download', async ({
   page,
   server,

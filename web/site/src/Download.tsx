@@ -57,8 +57,10 @@ export default function Download() {
       <details>
         <summary>How do updates work?</summary>
         <p>
-          Check Settings → Updates in VELOX. New versions download automatically when eligible.
-          Installation waits until you’re safely parked. Android may ask for confirmation.
+          By default, VELOX checks for updates and downloads eligible releases. While parked,
+          open Settings → App updates to check manually or change download preferences. Once the
+          update is ready, confirm you’re parked, tap “Install verified update” and approve any
+          Android prompts.
         </p>
       </details>
     </Panel>
