@@ -39,15 +39,31 @@ def scopes(row, catalog=False):
     return {(*identity(row), y, t) for y in range(row["from"], row["to"] + 1) for t in trims}
 
 
+def asset(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Expected regular file for {path.name}")
+    return path.read_bytes()
+
+
 def check_pair(folder, name):
-    glb = (folder / (name + ".glb")).read_bytes()
-    webp = (folder / (name + ".webp")).read_bytes()
+    glb = asset(folder / (name + ".glb"))
+    webp = asset(folder / (name + ".webp"))
     if len(glb) < 28 or struct.unpack_from("<4sII", glb) != (b"glTF", 2, len(glb)):
         raise ValueError(f"Invalid GLB header for {name}")
     length, kind = struct.unpack_from("<I4s", glb, 12)
-    if kind != b"JSON" or 20 + length >= len(glb):
+    end = 20 + length
+    if kind != b"JSON" or length % 4 or end + 8 > len(glb):
         raise ValueError(f"Invalid GLB metadata for {name}")
-    doc = json.loads(glb[20 : 20 + length])
+    size, kind = struct.unpack_from("<I4s", glb, end)
+    if kind != b"BIN\0" or not size or size % 4 or end + 8 + size != len(glb):
+        raise ValueError(f"Invalid GLB binary chunk for {name}")
+    doc = json.loads(glb[20:end])
+    buffers = doc.get("buffers")
+    if not isinstance(buffers, list) or len(buffers) != 1 or not isinstance(buffers[0], dict):
+        raise ValueError(f"Expected one GLB buffer for {name}")
+    declared = buffers[0].get("byteLength")
+    if type(declared) is not int or not 0 <= size - declared <= 3:
+        raise ValueError(f"Invalid GLB buffer length for {name}")
     if any("uri" in part for k in ("buffers", "images") for part in doc.get(k, [])):
         raise ValueError(f"External resources in {name}")
     paint = {i for i, m in enumerate(doc["materials"]) if m.get("name") == "Paint"}
@@ -84,8 +100,10 @@ def mappings(catalog, art):
 def check(root, release=False, listing=False):
     records = root / "assets/vehicles"
     assets = root / "web/site/public/models"
-    catalog = json.loads((records / "pakistan.json").read_text())
-    art = json.loads((records / "artwork.json").read_text())
+    if assets.is_symlink() or records.is_symlink() or (records / "reviews").is_symlink():
+        raise ValueError("Use real artwork and review directories")
+    catalog = json.loads(asset(records / "pakistan.json"))
+    art = json.loads(asset(records / "artwork.json"))
     expected, covered, models = mappings(catalog, art)
     known = BODIES | models.keys()
     files = {f"{name}.{ext}" for name in known for ext in ("glb", "webp")}
@@ -103,7 +121,7 @@ def check(root, release=False, listing=False):
         if status == "study":
             pending.append(name)
             continue
-        evidence = (records / "reviews" / (name + ".md")).read_text()
+        evidence = asset(records / "reviews" / (name + ".md")).decode("utf-8")
         if not all(value in evidence for value in (*digests[name], scope_digest)):
             raise ValueError(f"Missing or stale asset review for {name}")
     fallbacks = Counter(body for k, body in expected.items() if k not in covered)

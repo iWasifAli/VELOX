@@ -2,6 +2,7 @@
 
 import json
 import shutil
+import struct
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -80,3 +81,29 @@ class ArtworkTests(unittest.TestCase):
             (assets / "van.glb").unlink()
             with self.assertRaisesRegex(ValueError, "Missing"):
                 check(root)
+
+    def test_reject_links_and_invalid_binary_chunk_boundaries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = ROOT / "web/site/public/models"
+            poster = root / "van.webp"
+            model = root / "van.glb"
+            original = (source / model.name).read_bytes()
+            poster.symlink_to(source / poster.name)
+            model.write_bytes(original)
+            with self.assertRaisesRegex(ValueError, "regular"):
+                check_pair(root, "van")
+            poster.unlink()
+            shutil.copyfile(source / poster.name, poster)
+            model.unlink()
+            model.symlink_to(source / model.name)
+            with self.assertRaisesRegex(ValueError, "regular"):
+                check_pair(root, "van")
+            model.unlink()
+            end = 20 + struct.unpack_from("<I", original, 12)[0]
+            for offset, value in ((12, 5), (end, 8), (end, 7), (end + 4, 0)):
+                broken = bytearray(original)
+                struct.pack_into("<I", broken, offset, value)
+                model.write_bytes(broken)
+                with self.assertRaises(ValueError):
+                    check_pair(root, "van")

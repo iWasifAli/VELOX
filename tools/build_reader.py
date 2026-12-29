@@ -18,7 +18,10 @@ def load(rel, key, group, label, number=''):
         missing.append(str(rel))
         return
     md = path.read_text(encoding='utf-8')
-    data = subprocess.check_output(['pandoc', '-f', 'gfm', '-t', 'html5', '--wrap=none'], input=md, text=True)
+    data = subprocess.check_output([
+        'pandoc', '-f', 'gfm-raw_html', '-t', 'html5', '--wrap=none',
+        '--lua-filter', ROOT / 'tools/reader_filter.lua',
+    ], input=md, encoding='utf-8')
     tree = html.fragment_fromstring(data, create_parent='div')
     header = tree.find('h1')
     title = header.text_content().strip() if header is not None else label
@@ -116,7 +119,8 @@ for d in docs.values():
             if frag and frag not in dest['ids']:
                 links_skipped.add(f"{d['key']} → {target.name}#{frag}")
             link.set('href','#'+dest['ids'].get(frag,dest['key']))
-        elif target.is_relative_to(ROOT) and target.exists() and target.suffix.lower() != '.md':
+        elif (target.is_relative_to(ROOT) and target.is_file() and
+              (target.suffix.lower() != '.md' or target.relative_to(ROOT).parts[0] in {'android', 'tools', 'web'})):
             # The offline book contains the docs, not the source tree.
             link.tag='span'
             link.attrib.pop('href',None)
@@ -367,14 +371,14 @@ for group in ['Product','Design','Features','Architecture','Quality','Security',
     nav += f'<section><h2>{group}</h2>'
     for d in group_docs:
         key,num,label = d['key'],d['number'],esc(d['label'])
-        prefix = f'<small>{num}</small>' if num else ''
-        nav += f'<a href="#{key}">{prefix}<span>{label}</span></a>'
-        bar = f'{group} {num}'
+        prefix = f'<small>{esc(num)}</small>' if num else ''
+        nav += f'<a href="#{esc(key)}">{prefix}<span>{label}</span></a>'
+        bar = f'{esc(group)} {esc(num)}'
         buddy = ('review-' if group=='Features' else 'feature-')+num
         if num and any(e['key']==buddy for e in docs.values()):
-            bar += f'<a href="#{buddy}">' + ('Quality checklist' if group=='Features' else 'Feature specification') + ' ↗</a>'
+            bar += f'<a href="#{esc(buddy)}">' + ('Quality checklist' if group=='Features' else 'Feature specification') + ' ↗</a>'
         content = html.tostring(d['tree'],encoding='unicode')
-        body += f'<article id="{key}" data-group="{group}"><div class="tag">{bar}</div><h1>{esc(d["title"])}</h1>{content}</article>\n'
+        body += f'<article id="{esc(key)}" data-group="{esc(group)}"><div class="tag">{bar}</div><h1>{esc(d["title"])}</h1>{content}</article>\n'
     nav+='</section>'
 
 out = f'''<!doctype html>
@@ -403,9 +407,11 @@ out = f'''<!doctype html>
 </div></main><script>{js}</script></body></html>'''
 parsed = html.fromstring(out)
 ids = parsed.xpath('//*[@id]/@id')
-assert len(ids)==len(set(ids)), 'Duplicate document anchors'
+if len(ids) != len(set(ids)):
+    raise SystemExit('Duplicate document anchors')
 targets = [ref[1:] for ref in parsed.xpath('//a/@href') if ref.startswith('#')]
-assert not set(targets)-set(ids), set(targets)-set(ids)
+if set(targets) - set(ids):
+    raise SystemExit(f'Unknown anchors {sorted(set(targets) - set(ids))}')
 if missing or links_skipped:
     raise SystemExit(f'Missing pages {missing}, unresolved links {sorted(links_skipped)}')
 OUT.parent.mkdir(exist_ok=True)
