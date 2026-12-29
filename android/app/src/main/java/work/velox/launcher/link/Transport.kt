@@ -5,6 +5,7 @@ import java.io.IOException
 import java.net.URI
 import javax.net.ssl.HttpsURLConnection
 import org.json.JSONObject
+import work.velox.launcher.readCancellable
 
 enum class LinkProblem {
     LockRequired, UnlockRequired, ProtectionUnavailable, Unreadable, Offline,
@@ -41,19 +42,23 @@ internal class Reply(val code: Int, val json: JSONObject = JSONObject()) {
 }
 
 internal fun interface Transport {
-    fun request(method: String, path: String, body: JSONObject?, bearer: String?): Reply
+    suspend fun request(method: String, path: String, body: JSONObject?, bearer: String?): Reply
 }
 
 internal class HttpsTransport(private val endpoint: String, private val authKey: String? = null) : Transport {
     init { require(origin(endpoint)) }
 
-    override fun request(method: String, path: String, body: JSONObject?, bearer: String?): Reply {
+    override suspend fun request(method: String, path: String, body: JSONObject?, bearer: String?): Reply {
         val prefix = if (authKey != null) {
             validate(method == "POST" && path in setOf("otp", "verify", "logout?scope=local"))
             "auth/v1"
         } else "v1"
         val url = URI.create("$endpoint/$prefix/$path").toURL()
         val connection = url.openConnection() as HttpsURLConnection
+        return connection.readCancellable { send(connection, method, path, body, bearer) }
+    }
+
+    private fun send(connection: HttpsURLConnection, method: String, path: String, body: JSONObject?, bearer: String?): Reply {
         try {
             connection.instanceFollowRedirects = false
             connection.useCaches = false
@@ -89,8 +94,6 @@ internal class HttpsTransport(private val endpoint: String, private val authKey:
             return Reply(code, JSONObject(output.toString("UTF-8")))
         } catch (_: IOException) {
             fail(LinkProblem.Offline)
-        } finally {
-            connection.disconnect()
         }
     }
 }

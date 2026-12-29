@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import work.velox.launcher.link.Guest
@@ -51,7 +52,7 @@ class PassengerHost internal constructor(
         parked: () -> Boolean, canQueue: () -> Boolean
     ) : this(
         PanelLink.create(app, owner), scope, trip, parked,
-        { app.getSystemService(KeyguardManager::class.java)?.run { isDeviceSecure && !isDeviceLocked } == true },
+        { app.getSystemService(KeyguardManager::class.java)?.run { isDeviceSecure && !isDeviceLocked && !isKeyguardLocked } == true },
         canQueue, music::passengerRequest, music::clearDecisions, SystemClock::elapsedRealtime
     )
 
@@ -65,7 +66,9 @@ class PassengerHost internal constructor(
     private var generation = 0L
     private var deadline = 0L
 
-    private fun active(session: HostSession) = ui.session == session && trip() && unlocked() &&
+    private fun active(session: HostSession) = ui.session == session && eligible(session)
+
+    private fun eligible(session: HostSession) = trip() && unlocked() &&
         now().isBefore(session.expiresAt) && elapsed() < deadline
 
     // A panel operation can wait behind another network call. Recheck parking
@@ -92,11 +95,13 @@ class PassengerHost internal constructor(
                 ui = PassengerScreen(problem = error.problem, checkClosure = uncertain)
                 return@launch
             }
-            ui = PassengerScreen(session = session)
-            if (epoch != generation || !parked() || !active(session)) {
-                stop()
+            if (epoch != generation || !parked() || !eligible(session)) {
+                // DriverHost can cancel this entire scope as soon as busy becomes false.
+                clear(session.sessionId)
+                close(session)
                 return@launch
             }
+            ui = PassengerScreen(session = session)
             polling = scope.launch { monitor(api, session, catalog) }
             invite()
         }
@@ -183,6 +188,15 @@ class PassengerHost internal constructor(
         close(session)
     }
 
+    suspend fun stopAndWait() {
+        stop()
+        screen.first { !it.busy }
+    }
+
+    fun unlinked() {
+        if (ui.checkClosure) ui = PassengerScreen(message = "Panel unlinked. Check remote access on your phone.")
+    }
+
     fun recover() {
         if (link == null || !parked() || ui.busy || ui.session != null) return
         ui = PassengerScreen(busy = true)
@@ -200,9 +214,12 @@ class PassengerHost internal constructor(
                 }
                 ui = PassengerScreen(message = "Sharing ended. Accepted songs stay in the queue.")
             } catch (error: LinkFailure) {
-                ui = if (error.problem == LinkProblem.Expired) PassengerScreen(message = "Session ended.")
-                else PassengerScreen(checkClosure = true, problem = error.problem,
-                    message = "Sharing stopped here. Reconnect to close remote access or revoke this panel from your phone.")
+                ui = when (error.problem) {
+                    LinkProblem.Expired -> PassengerScreen(message = "Session ended.")
+                    LinkProblem.NotLinked -> PassengerScreen(message = "Panel unlinked. Check remote access on your phone.")
+                    else -> PassengerScreen(checkClosure = true, problem = error.problem,
+                        message = "Sharing stopped here. Reconnect to close remote access or revoke this panel from your phone.")
+                }
             }
         }
     }

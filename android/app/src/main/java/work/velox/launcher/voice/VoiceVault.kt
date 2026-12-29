@@ -2,6 +2,7 @@ package work.velox.launcher.voice
 
 import android.app.KeyguardManager
 import android.content.Context
+import work.velox.launcher.durableCopy
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
@@ -78,7 +79,8 @@ internal class VoiceVault(context: Context, owner: String) {
         val name = if (keyless) "$alias.keyless" else alias
         val existing = store().getKey(name, null) as? SecretKey
         val result = existing ?: run {
-            if (file.baseFile.exists() && (file.baseFile.length() !in 29..2048 ||
+            val stored = file.baseFile.durableCopy()
+            if (stored != null && (!stored.isFile || stored.length() !in 29..2048 ||
                     keylessRecord(file.readFully()) == keyless)) throw VoiceFailure(Problem.Storage)
             val spec = KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -104,7 +106,7 @@ internal class VoiceVault(context: Context, owner: String) {
         try { action() }
         catch (failure: VoiceFailure) { throw failure }
         catch (_: UserNotAuthenticatedException) { throw VoiceFailure(Problem.Unlock) }
-        catch (_: Exception) { throw VoiceFailure(if (file.baseFile.exists()) Problem.Storage else Problem.Protection) }
+        catch (_: Exception) { throw VoiceFailure(if (file.baseFile.durableCopy() != null) Problem.Storage else Problem.Protection) }
     }
 
     fun prepare(keyless: Boolean) = guarded {
@@ -115,8 +117,8 @@ internal class VoiceVault(context: Context, owner: String) {
     }
 
     fun read(): Access? = guarded {
-        if (!file.baseFile.exists()) return@guarded null
-        if (file.baseFile.length() !in 29..2048) throw VoiceFailure(Problem.Storage)
+        val stored = file.baseFile.durableCopy() ?: return@guarded null
+        if (!stored.isFile || stored.length() !in 29..2048) throw VoiceFailure(Problem.Storage)
         val bytes = file.readFully()
         unseal(bytes, key(keylessRecord(bytes)), alias)
     }
@@ -143,7 +145,7 @@ internal class VoiceVault(context: Context, owner: String) {
             val keys = store()
             keys.deleteEntry(alias)
             keys.deleteEntry("$alias.keyless")
-            !keys.containsAlias(alias) && !keys.containsAlias("$alias.keyless") && !file.baseFile.exists()
+            !keys.containsAlias(alias) && !keys.containsAlias("$alias.keyless") && file.baseFile.durableCopy() == null
         } catch (_: Exception) { false }
     }
 }

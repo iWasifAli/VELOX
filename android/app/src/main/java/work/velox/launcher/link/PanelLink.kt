@@ -249,18 +249,26 @@ class PanelLink internal constructor(
         if (active() != null) fail(LinkProblem.Conflict)
         checkAccess()
         val body = JSONObject().put("email", challenge.address).put("type", "email").put("token", code)
-        val json = provider.request("POST", "verify", body, null).requireCode(200)
+        // Once a grant may have been issued, receive the result even if the screen
+        // closes. The original job must still authorize persistence after each reply.
+        val json = withContext(NonCancellable) {
+            provider.request("POST", "verify", body, null).requireCode(200)
+        }
         val jwt = json.text("access_token")
         validate(jwt.length <= 16384 && jwt.split('.').let { parts ->
             parts.size == 3 && parts.all { it.matches(Regex("[a-zA-Z0-9_-]+")) }
         })
         try {
             checkAccess()
-            val device = network.request("POST", "devices", JSONObject().put("panelName", challenge.name), jwt)
+            val device = withContext(NonCancellable) {
+                network.request("POST", "devices", JSONObject().put("panelName", challenge.name), jwt)
+            }
             saveDevice(device.requireCode(201)) { checkAccess() }
         } finally {
             // Drop this one short-lived login without affecting the driver's phone or other panels.
-            runCatching { provider.request("POST", "logout?scope=local", null, jwt) }
+            withContext(NonCancellable) {
+                runCatching { provider.request("POST", "logout?scope=local", null, jwt) }
+            }
         }
     }
 
@@ -273,8 +281,10 @@ class PanelLink internal constructor(
         if (!allowed()) fail(LinkProblem.Denied)
         val job = currentCoroutineContext().job
         job.ensureActive()
-        val reply = network.request("POST", "auth/pairing/${pairing.invitation}/exchange",
-            JSONObject().put("proof", pairing.proof), null)
+        val reply = withContext(NonCancellable) {
+            network.request("POST", "auth/pairing/${pairing.invitation}/exchange",
+                JSONObject().put("proof", pairing.proof), null)
+        }
         if (reply.code == 202) {
             validate(reply.json.text("status") == "pending")
             return@operation null
@@ -304,7 +314,7 @@ class PanelLink internal constructor(
         }
     }
 
-    private fun revoke(credential: Credential) {
+    private suspend fun revoke(credential: Credential) {
         val result = network.request("DELETE", "devices/${credential.panel.deviceId}", null, credential.bearer)
         if (result.code == 401) fail(LinkProblem.Rejected)
         if (result.code != 410) result.requireCode(204)
@@ -321,7 +331,7 @@ class PanelLink internal constructor(
     // Only status, queue receipts and closure may continue during an admitted trip.
     // Invitations and guest decisions still require fresh access to the credential vault.
     private var tripAccess: Pair<HostSession, Credential>? = null
-    private fun host(method: String, path: String, body: JSONObject? = null, code: Int,
+    private suspend fun host(method: String, path: String, body: JSONObject? = null, code: Int,
                      ongoing: UUID? = null): JSONObject {
         val existing = tripAccess?.takeIf {
             it.first.sessionId == ongoing && it.first.expiresAt.isAfter(now()) && it.second.panel.expiresAt.isAfter(now())

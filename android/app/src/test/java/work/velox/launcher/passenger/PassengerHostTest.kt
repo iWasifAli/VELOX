@@ -44,17 +44,24 @@ class PassengerHostTest {
     @Volatile private var lockVault = false
     @Volatile private var lostStart = false
 
+    private var awaitSession: CompletableDeferred<Unit>? = null
+    private var awaitClosure: CompletableDeferred<Unit>? = null
+    private var accessRevoked = false
+
     private val vault = object : Vault {
         override fun prepare() { if (lockVault) throw LinkFailure(LinkProblem.UnlockRequired) }
         override fun read(): Credential { prepare(); return saved }
         override fun write(credential: Credential) = error("Unexpected write")
-        override fun clear() = error("Unexpected clear")
+        override fun clear() { check(accessRevoked) }
     }
 
     private val link = PanelLink("https://test.velox.com", Transport { method, path, json, bearer ->
         assertEquals(saved.bearer, bearer)
         val route = path.removePrefix("passenger/sessions")
         calls.add("$method $route")
+        if (route.isEmpty()) awaitSession?.await()
+        if (method == "DELETE") awaitClosure?.await()
+        if (accessRevoked) return@Transport Reply(401)
         val created = JSONObject().put("sessionId", session.toString()).put("expiresAt", expires.toString())
         when {
             route == "" -> if (lostStart) Reply(503) else Reply(201, created)
@@ -225,5 +232,42 @@ class PassengerHostTest {
         host.recover()
         waitFor { !host.screen.value.busy }
         assertFalse(host.screen.value.checkClosure)
+    }
+
+    @Test fun aLateStartStaysBusyUntilTheReturnedSessionHasBeenClosed() = runBlocking {
+        val host = host()
+        val start = CompletableDeferred<Unit>()
+        val close = CompletableDeferred<Unit>()
+        awaitSession = start
+        awaitClosure = close
+        host.start(catalog)
+        waitFor { calls.contains("POST ") }
+        val release = launch(start = CoroutineStart.UNDISPATCHED) { host.stopAndWait() }
+        start.complete(Unit)
+        try {
+            waitFor { calls.contains("DELETE /$session") }
+            assertTrue(cleared)
+            assertNull(host.screen.value.session)
+            assertTrue(host.screen.value.busy)
+            assertTrue(release.isActive)
+        } finally { close.complete(Unit) }
+        release.join()
+        assertFalse(host.screen.value.busy)
+        assertEquals(listOf("POST ", "DELETE /$session"), calls)
+    }
+
+    @Test fun revokedPanelNoLongerBlocksDriverChangesAfterAnOfflineClose() = runBlocking {
+        val host = host()
+        host.start(catalog)
+        waitFor { host.screen.value.invitation != null }
+        offlineClose = true
+        host.stopAndWait()
+        assertTrue(host.screen.value.checkClosure)
+        accessRevoked = true
+        host.recover()
+        waitFor { !host.screen.value.busy }
+        assertFalse(host.screen.value.checkClosure)
+        assertNull(host.screen.value.session)
+        assertTrue(host.screen.value.message.contains("unlinked"))
     }
 }

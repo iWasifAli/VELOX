@@ -153,9 +153,11 @@ fun PanelLinkPage(cockpit: Cockpit) {
     LaunchedEffect(challengeEmail) {
         challengeEmail ?: return@LaunchedEffect
         while (eligible() && challengeEmail.valid()) delay(500)
-        digits = ""
-        mail = null
-        failure = LinkProblem.Expired
+        if (mail === challengeEmail) {
+            digits = ""
+            mail = null
+            failure = if (challengeEmail.valid()) LinkProblem.Denied else LinkProblem.Expired
+        }
     }
     val challenge = pending
     LaunchedEffect(challenge) {
@@ -298,8 +300,10 @@ fun PanelLinkPage(cockpit: Cockpit) {
                 Button(onClick = {
                     scope.launch {
                         perform {
-                            cockpit.endPassengers()
+                            cockpit.passengers.stopAndWait()
+                            if (!eligible()) fail(LinkProblem.Denied)
                             link.signOut()
+                            cockpit.passengers.unlinked()
                             panel = null
                             note = "Signed out. This panel no longer has account access."
                         }
@@ -350,8 +354,10 @@ fun PanelLinkPage(cockpit: Cockpit) {
                 OutlinedButton(onClick = {
                     scope.launch {
                         perform {
-                            cockpit.endPassengers()
+                            cockpit.passengers.stopAndWait()
+                            if (!eligible()) fail(LinkProblem.Denied)
                             link.forgetHere()
+                            cockpit.passengers.unlinked()
                             panel = null
                             ready = false
                             forget = false

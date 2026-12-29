@@ -2,6 +2,7 @@ package work.velox.launcher.link
 
 import android.app.KeyguardManager
 import android.content.Context
+import work.velox.launcher.durableCopy
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
@@ -34,17 +35,18 @@ internal class AndroidVault(context: Context, binding: String, owner: String) : 
     @Suppress("DEPRECATION")
     private fun key(): SecretKey {
         if (guard?.isDeviceSecure != true) fail(LinkProblem.LockRequired)
-        if (guard.isDeviceLocked) fail(LinkProblem.UnlockRequired)
+        if (guard.isDeviceLocked || guard.isKeyguardLocked) fail(LinkProblem.UnlockRequired)
         val store = keyStore()
         val existing = store.getKey(alias, null) as? SecretKey
         val key = if (existing != null) existing else {
-            if (data.baseFile.exists()) fail(LinkProblem.Unreadable)
+            if (data.baseFile.durableCopy() != null) fail(LinkProblem.Unreadable)
             val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setRandomizedEncryptionRequired(true)
                 .setKeySize(256)
                 .setUserAuthenticationRequired(true)
+                .setUnlockedDeviceRequired(true)
             if (Build.VERSION.SDK_INT >= 30) {
                 spec.setUserAuthenticationParameters(AUTH_SECONDS, KeyProperties.AUTH_DEVICE_CREDENTIAL)
             } else {
@@ -70,7 +72,7 @@ internal class AndroidVault(context: Context, binding: String, owner: String) : 
     } catch (_: IOException) {
         fail(LinkProblem.Storage)
     } catch (_: Exception) {
-        fail(if (data.baseFile.exists()) LinkProblem.Unreadable else LinkProblem.ProtectionUnavailable)
+        fail(if (data.baseFile.durableCopy() != null) LinkProblem.Unreadable else LinkProblem.ProtectionUnavailable)
     }
 
     override fun prepare() = protect {
@@ -82,8 +84,8 @@ internal class AndroidVault(context: Context, binding: String, owner: String) : 
     }
 
     override fun read(): Credential? = protect {
-        if (!data.baseFile.isFile) return@protect null
-        if (data.baseFile.length() !in 29..4096) fail(LinkProblem.Unreadable)
+        val stored = data.baseFile.durableCopy() ?: return@protect null
+        if (!stored.isFile || stored.length() !in 29..4096) fail(LinkProblem.Unreadable)
         decode(data.readFully(), key(), aad)
     }
 
@@ -103,7 +105,7 @@ internal class AndroidVault(context: Context, binding: String, owner: String) : 
     override fun clear() = protect {
         data.delete()
         keyStore().deleteEntry(alias)
-        if (data.baseFile.exists()) fail(LinkProblem.Storage)
+        if (data.baseFile.durableCopy() != null) fail(LinkProblem.Storage)
     }
 }
 

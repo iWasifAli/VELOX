@@ -9,6 +9,10 @@ import javax.crypto.AEADBadTagException
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -47,11 +51,16 @@ class PanelLinkTest {
     private class Call(val path: String, val body: JSONObject?, val auth: String?)
     private val calls = mutableListOf<Call>()
     private val responses = ArrayDeque<Reply>()
+    private var duringRequest: (String) -> Unit = {}
     private val client = PanelLink(site, Transport { method, path, body, access ->
+        duringRequest(path)
+        currentCoroutineContext().ensureActive()
         calls.add(Call("$method $path", body, access))
         responses.removeFirst()
     }, vault, { now }, { nanos }, Transport { method, path, body, access ->
         check(path in setOf("otp", "verify", "logout?scope=local"))
+        duringRequest(path)
+        currentCoroutineContext().ensureActive()
         calls.add(Call("$method $path", body, access))
         responses.removeFirst()
     })
@@ -335,6 +344,25 @@ class PanelLinkTest {
         client.signOut()
         assertNull(saved)
         assertEquals(List(2) { "DELETE devices/$device" }, calls.map { it.path })
+    }
+
+    @Test fun cancelledDeviceGrantReceivesTheResponseForRevocationAndLogsOut() = runBlocking {
+        reply(200)
+        val challenge = client.sendCode("driver@example.test", "Family car") { true }
+        reply(200, "access_token" to "part.payload.signature")
+        reply(201, "accessToken" to bearer, "deviceId" to device.toString(), "expiresAt" to panel.expiresAt.toString())
+        reply(204)
+        reply(204)
+        val task = launch {
+            val caller = currentCoroutineContext().job
+            duringRequest = { if (it == "devices") caller.cancel() }
+            client.confirmCode(challenge, "012345") { true }
+        }
+        task.join()
+        assertTrue(task.isCancelled)
+        assertNull(saved)
+        assertEquals(listOf("POST otp", "POST verify", "POST devices", "DELETE devices/$device",
+            "POST logout?scope=local"), calls.map { it.path })
     }
 
     @Test fun cancellationOfAnInFlightRedemptionNeverStoresTheToken() = runBlocking {
