@@ -36,7 +36,12 @@ internal class LiquidMetal(val size: Int) {
                 val depth = 1f - u * u - v * v
                 if (depth < 0f) {
                     val glow = (1f + depth * 1.65f).coerceAtLeast(0f)
-                    pixels[index] = rgba(red, green, 1f, glow * glow * .27f)
+                    // At loud peaks the halo can reach a side of the bitmap. Ease it
+                    // to transparent there so the square is invisible on any theme.
+                    val inset = minOf(minOf(row, col), size - 1 - maxOf(row, col))
+                    val edge = (inset * 14f / size).coerceAtMost(1f)
+                    val fade = edge * edge * (3f - 2f * edge)
+                    pixels[index] = rgba(red, green, 1f, glow * glow * .27f * fade)
                     continue
                 }
                 // Derivatives of the distorted silhouette and the raised fluid folds.

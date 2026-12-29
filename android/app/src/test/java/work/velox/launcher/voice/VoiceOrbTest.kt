@@ -46,6 +46,22 @@ class VoiceOrbTest {
         assertTrue(meter.level() > .99f)
     }
 
+    @Test fun fullVolumeLeavesEveryBitmapEdgeTransparentAtBothQualityLevels() {
+        for (size in listOf(112, 192)) {
+            val orb = LiquidMetal(size)
+            repeat(16) { frame ->
+                orb.render(frame * .41f, 1f, (frame % 2).toFloat())
+                val pixels = orb.pixels
+                for (i in 0 until size) {
+                    val border = pixels[i] or pixels[pixels.lastIndex - i] or
+                        pixels[size * i] or pixels[size * i + size - 1]
+                    assertEquals(0, border ushr 24)
+                }
+                assertEquals(255, pixels[(size / 2) * size + size / 2] ushr 24)
+            }
+        }
+    }
+
     @Test fun reducedMotionFreezesReflectionsButStillDistinguishesTurns() {
         val motion = OrbMotion(VoicePhase.Listening)
         val surface = LiquidMetal(112)
