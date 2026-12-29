@@ -11,7 +11,7 @@
 [![Target](https://img.shields.io/badge/target-Android_9%2B_ARM64-32987c?style=flat-square)](docs/quality/compatibility.md)
 [![Specification](https://img.shields.io/badge/Spec_Kit-17_features-4584ff?style=flat-square)](docs/product/requirements.md)
 
-[Try the live preview](https://iwasifali.github.io/VELOX/) · [Watch the demos](#video-demos) · [Run locally](#quick-start) · [Compare themes](#six-dashboard-themes-day-and-night) · [Explore the garage](#pakistan-vehicle-catalog) · [Read the specs](#product-specifications) · [Releases](https://github.com/iWasifAli/VELOX/releases)
+[Visit VELOX](https://velox-sepia-pi.vercel.app/) · [Watch the demos](#video-demos) · [Run locally](#quick-start) · [Compare themes](#six-dashboard-themes-day-and-night) · [Explore the garage](#pakistan-vehicle-catalog) · [Read the specs](#product-specifications) · [Releases](https://github.com/iWasifAli/VELOX/releases)
 
 [**Resume development from handoff.md**](handoff.md) · Latest changes, requirement status, tests, blockers and next step
 
@@ -20,13 +20,13 @@
 </div>
 
 > [!IMPORTANT]
-> **[Download VELOX 0.1.0-alpha.1](https://iwasifali.github.io/VELOX/download/) · Parked evaluation only.** This signed test APK requires Android 10+ on ARM64. No head unit is qualified for driving. [Install and test on a panel or emulator](docs/quality/parked-evaluation.md). Keep the factory Home screen, camera, warnings and controls accessible.
+> **[Download the signed VELOX preview](https://velox-sepia-pi.vercel.app/download) · Parked evaluation only.** This signed test APK requires Android 10+ on ARM64. No head unit is qualified for driving. [Install and test on a panel or emulator](docs/quality/parked-evaluation.md). Keep the factory Home screen, camera, warnings and controls accessible.
 
 ## What VELOX does
 
 VELOX runs as an app on the panel’s existing Android installation. The parked preview launches from Apps and leaves the factory Home app in place. The regular build supports optional Home selection on compatible panels. Eight controls stay within reach across themes and route guidance. Start Voice, return Home, open maps, turn the volume down or up, mute, play or pause, or skip to the next track.
 
-**Explore in a browser.** The [website preview](https://iwasifali.github.io/VELOX/) and [garage](https://iwasifali.github.io/VELOX/garage/) let you compare day and night dashboards, search for your car, change its finish and save a preview locally. The static site can decode a QR image locally. The [download page](https://iwasifali.github.io/VELOX/download/) offers the signed parked preview. Accounts and connected approvals stay disabled on the static site.
+**Explore in a browser.** The [website](https://velox-sepia-pi.vercel.app/) and [garage](https://velox-sepia-pi.vercel.app/garage) let you compare day and night dashboards, search for your car, change its finish and save a preview locally. The scanner can decode a QR image locally. The [download page](https://velox-sepia-pi.vercel.app/download) offers the signed parked preview. Accounts and connected approvals remain unavailable until the services are configured. A [static preview](https://iwasifali.github.io/VELOX/) is also available.
 
 **Test the Android app.** Start with a local profile. Try [music from a local or USB folder](android/MEDIA.md), [voice controls](android/VOICE.md) and [drive scenes](android/SCENES.md) without a VELOX account. Hardware capabilities vary. Use an external map app while the catalog of approved offline regions is empty.
 
@@ -200,7 +200,7 @@ done
 
 For database integration tests, follow the [backend guide](backend/README.md) and use an isolated PostgreSQL instance. Run [the connected browser test](tools/test-connected) to exercise pairing, guest admission, requests and revocation through the local Rust API. The test substitutes an identity service and panel client. [Regional compiler tests](tools/navigation/README.md) use synthetic roads. Verify the full hosted and physical journeys against the [release criteria](docs/quality/release-criteria.md) and [40 non-functional requirements](docs/quality/non-functional-requirements.md).
 
-[Main branch CI and deployment](docs/operations/deploy.md) checks the public site, static preview, passenger client and Android build. A successful current run can deploy the site to Vercel when the production environment is configured.
+[Main branch CI and deployment](docs/operations/deploy.md) checks the public site, static preview, passenger client and Android build. After both checks pass, GitHub Actions deploys current main to Vercel with a short-lived project credential. Android publication requires a separate approved tag.
 
 ## Updates and recovery
 

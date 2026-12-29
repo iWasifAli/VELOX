@@ -1,5 +1,6 @@
 {
   "framework": "vite",
+  "git": { "deploymentEnabled": false },
   "buildCommand": "npm --prefix ../passenger ci && npm --prefix ../passenger run build && npm run build && cp -R ../passenger/dist dist/passenger",
   "rewrites": [
     { "source": "/(download|garage|account|scan|login|signup)(/?)", "destination": "/index.html" }
