@@ -19,7 +19,7 @@ import valhalla
 
 from region import (
     COMPONENTS, FILES, SERVICES, STYLE, ZOOM, digest, encode, inside, load_json, require,
-    validate_recipe, verify, xy,
+    bounded_file, validate_recipe, verify, xy,
 )
 
 
@@ -41,8 +41,18 @@ def search_index(path, places):
         db.close()
 
 
-def add_road(tiles, way):
-    line = LineString([xy(n.lon, n.lat) for n in way.nodes])
+def coordinates(nodes, bounds):
+    points = []
+    for node in nodes:
+        require(node.location.valid(), "Missing node location")
+        point = node.location.lon, node.location.lat
+        require(inside(bounds, point), "Source exceeds declared bounds")
+        points.append(point)
+    return points
+
+
+def add_road(tiles, way, bounds):
+    line = LineString([xy(*point) for point in coordinates(way.nodes, bounds)])
     x0, y0, x1, y1 = map(math.floor, line.bounds)
     for x in range(x0, x1 + 1):
         for y in range(y0, y1 + 1):
@@ -54,8 +64,7 @@ def add_road(tiles, way):
 def index_place(places, item, bounds):
     tags = item.tags
     if item.is_node():
-        lon, lat = item.location.lon, item.location.lat
-        require(inside(bounds, [lon, lat]), "Source exceeds declared bounds")
+        lon, lat = coordinates([item], bounds)[0]
     address = " ".join(filter(None, (tags.get("addr:housenumber"), tags.get("addr:street"))))
     name = tags.get("name", "")
     if not address and not (name and ("amenity" in tags or "shop" in tags)):
@@ -63,7 +72,7 @@ def index_place(places, item, bounds):
     if item.is_way():
         if tags.get("area") == "no" or len(item.nodes) < 4 or not item.is_closed():
             return
-        polygon = Polygon([(node.lon, node.lat) for node in item.nodes])
+        polygon = Polygon(coordinates(item.nodes, bounds))
         if not polygon.is_valid or polygon.is_empty:
             return
         # A centroid can fall outside a concave shop or forecourt.
@@ -83,7 +92,7 @@ def map_and_search(pbf, out, recipe):
         if item.is_node() or item.is_way():
             index_place(places, item, recipe["bounds"])
         if item.is_way() and "highway" in item.tags and len(item.nodes) >= 2:
-            add_road(tiles, item)
+            add_road(tiles, item, recipe["bounds"])
     require(places and tiles, "Empty map or search index")
     search_index(out / "search.sqlite", places)
 
@@ -128,7 +137,6 @@ def build(source, recipe_path, output):
     recipe = load_json(recipe_path)
     validate_recipe(recipe)
     require(not output.exists() and not output.is_symlink(), "Output already exists")
-    require(0 < source.stat().st_size <= 16 << 20 and source.is_file(), "Expected a small source file")
     with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
         work = Path(scratch).resolve()
         out = work / "edition"
@@ -136,7 +144,7 @@ def build(source, recipe_path, output):
         pbf = work / "input.osm.pbf"
         # Snapshot once before sending identical bytes to the map, search and routing compilers.
         snapshot = work / "pilot.osm" if recipe["source"]["kind"] == "synthetic" else pbf
-        snapshot.write_bytes(source.read_bytes())
+        snapshot.write_bytes(bounded_file(source, 16 << 20))
         require(digest(snapshot) == recipe["source"]["sha256"], "Source SHA-256 mismatch")
         if snapshot != pbf:
             with osmium.SimpleWriter(str(pbf)) as writer:

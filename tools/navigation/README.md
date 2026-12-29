@@ -2,6 +2,8 @@
 
 Build and check one small region locally from a single snapshot. This exercises [navigation](../../specs/004-navigation/spec.md) and the [region design](../../docs/architecture/navigation.md) with a real Valhalla graph, MapLibre vector tiles and offline SQLite search. Every manifest has `pilotOnly: true`. Keep these packs out of public catalogs, release assets and Android defaults. No hosted service, account, driver data or API key is involved.
 
+To refresh reviewed build dependencies, update `requirements.in`, then run `uv pip compile --python-version 3.12 --generate-hashes --no-header requirements.in -o requirements.txt` here. Review the complete transitive diff before installing the lock.
+
 ## Run a private pilot
 
 Use Linux x86-64, CPython 3.12 and SQLite with FTS4, Unicode61 and R-tree. These are the tested build host settings. Install the native tools in an isolated environment. Once installed, the following commands run offline.
@@ -10,7 +12,7 @@ Use Linux x86-64, CPython 3.12 and SQLite with FTS4, Unicode61 and R-tree. These
 cd tools/navigation
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install --require-hashes --only-binary=:all: -r requirements.txt
 python -m unittest -v test_region
 
 work=$(mktemp -d)

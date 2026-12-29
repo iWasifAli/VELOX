@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import tempfile
 
 from region import encode, inventory, load_json, require, verify
@@ -23,10 +24,25 @@ def sync_directory(path):
 def store_lock(store):
     store.mkdir(mode=0o700, exist_ok=True)
     require(not store.is_symlink() and store.is_dir(), "Use a private store directory")
-    with (store / ".lock").open("a") as lock:
+    fd = os.open(store / ".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(fd, "wb") as lock:
+        require(stat.S_ISREG(os.fstat(fd).st_mode), "Invalid lock file")
         fcntl.flock(lock, fcntl.LOCK_EX)
-        state = store / "state.json"
-        yield load_json(state) if state.exists() else None
+        path = store / "state.json"
+        if not os.path.lexists(path):
+            yield None
+            return
+        state = load_json(path)
+        require(isinstance(state, dict) and set(state) == {"region", "highWater", "active", "previous"} and
+                isinstance(state["region"], str) and re.fullmatch("[a-z][a-z0-9-]{0,47}", state["region"]) and
+                type(state["highWater"]) is int and 1 <= state["highWater"] <= 2147483647, "Bad store state")
+        for key in ("active", "previous"):
+            value = state[key]
+            if key == "previous" and value is None:
+                continue
+            require(isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value), "Bad edition pointer")
+        require(state["previous"] != state["active"], "Duplicate edition pointer")
+        yield state
 
 
 def switch(store, state):
@@ -44,7 +60,7 @@ def switch(store, state):
 def install(folder, pin, version_code, store):
     data = inventory(folder, pin, version_code)
     with store_lock(store) as state:
-        if state:
+        if state is not None:
             require(state["region"] == data["region"], "Use one store per region")
             require(data["edition"] > state["highWater"], "Edition replay")
         target = store / pin
@@ -78,7 +94,7 @@ def install(folder, pin, version_code, store):
                 staged.rename(target)
                 sync_directory(store)
         switch(store, {"region": data["region"], "highWater": data["edition"],
-                       "active": pin, "previous": state["active"] if state else None})
+                       "active": pin, "previous": state["active"] if state is not None else None})
         return target
 
 
@@ -86,7 +102,6 @@ def rollback(store, version_code):
     with store_lock(store) as state:
         require(state and state["previous"], "No previous edition")
         pin = state["previous"]
-        require(re.fullmatch("[a-f0-9]{64}", pin), "Invalid previous pointer")
         previous = verify(store / pin, pin, version_code)
         require(state["region"] == previous["region"] and
                 previous["edition"] < state["highWater"], "Incompatible previous edition")

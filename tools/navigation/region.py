@@ -4,6 +4,8 @@ import gzip
 import hashlib
 import json
 import math
+import os
+import stat
 import re
 import sqlite3
 import tarfile
@@ -38,9 +40,19 @@ def encode(data):
     return json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode() + b"\n"
 
 
+def bounded_file(path, limit):
+    # Validate the opened descriptor, including the final read if the input grows.
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as src:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and 0 < info.st_size <= limit, "Expected a bounded regular file")
+        data = src.read(limit + 1)
+        require(len(data) == info.st_size, "File size changed while reading")
+        return data
+
+
 def load_json(path):
-    require(not path.is_symlink() and path.is_file() and path.stat().st_size <= 16384, "Invalid JSON file")
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(bounded_file(path, 16384).decode("utf-8"))
 
 
 def digest(path):
@@ -61,13 +73,13 @@ def inside(bounds, point):
 
 
 def validate_recipe(recipe):
-    require(set(recipe) == {"region", "edition", "minVersionCode", "bounds", "source", "checks"},
+    require(isinstance(recipe, dict) and set(recipe) == {"region", "edition", "minVersionCode", "bounds", "source", "checks"},
             "Unexpected recipe fields")
-    require(re.fullmatch(r"[a-z][a-z0-9-]{0,47}", recipe["region"]), "Bad region ID")
+    require(isinstance(recipe["region"], str) and re.fullmatch(r"[a-z][a-z0-9-]{0,47}", recipe["region"]), "Bad region ID")
     for key in ("edition", "minVersionCode"):
         require(type(recipe[key]) is int and 1 <= recipe[key] <= 2147483647, "Bad version")
     source = recipe["source"]
-    require(set(source) == {"name", "sha256", "kind", "license", "attribution"} and
+    require(isinstance(source, dict) and set(source) == {"name", "sha256", "kind", "license", "attribution"} and
             all(isinstance(v, str) and 1 <= len(v.strip()) <= 256 and v.isprintable()
                 for v in source.values()), "Missing source details")
     require(re.fullmatch("[a-f0-9]{64}", source["sha256"]), "Bad source digest")
@@ -78,15 +90,18 @@ def validate_recipe(recipe):
         require(source["kind"] == "synthetic" and recipe["region"].startswith("synthetic-"),
                 "Unknown source or unmarked test data")
     bounds = recipe["bounds"]
+    require(isinstance(bounds, list) and len(bounds) == 4, "Bad pilot extent")
     west, south, east, north = bounds
     require(all(type(x) in (int, float) for x in bounds) and
             -180 < west < east < 180 and -85 < south < north < 85 and
             east - west <= 1 and north - south <= 1, "Bad pilot extent")
     checks = recipe["checks"]
-    require(set(checks) == {"query", "route"} and checks["query"].isalnum() and
-            len(checks["query"]) <= 64 and len(checks["route"]) == 2, "Bad probes")
+    require(isinstance(checks, dict) and set(checks) == {"query", "route"} and
+            isinstance(checks["query"], str) and checks["query"].isalnum() and len(checks["query"]) <= 64 and
+            isinstance(checks["route"], list) and len(checks["route"]) == 2, "Bad probes")
     for point in checks["route"]:
-        require(all(type(x) in (int, float) for x in point) and inside(bounds, point),
+        require(isinstance(point, list) and len(point) == 2 and
+                all(type(x) in (int, float) for x in point) and inside(bounds, point),
                 "Probe outside coverage")
 
 
@@ -132,20 +147,21 @@ def inventory(folder, pin, version_code):
     manifest = folder / "manifest.json"
     require(not manifest.is_symlink() and manifest.is_file() and
             manifest.stat().st_size <= 16384, "Invalid manifest")
-    raw = manifest.read_bytes()
+    raw = bounded_file(manifest, 16384)
     require(hashlib.sha256(raw).hexdigest() == pin, "Untrusted manifest")
     data = json.loads(raw)
-    require(raw == encode(data), "Noncanonical manifest")
+    require(isinstance(data, dict) and raw == encode(data), "Noncanonical manifest")
     recipe = data.copy()
     expected = {"schema": 1, "pilotOnly": True, "components": COMPONENTS, "services": SERVICES}
-    require(encode({key: recipe.pop(key) for key in expected}) == encode(expected) and
+    require(encode({key: recipe.pop(key, None) for key in expected}) == encode(expected) and
             valhalla.__version__ == "3.6.1", "Incompatible pilot")
-    files = recipe.pop("files")
-    require(set(files) == set(FILES), "Wrong file set")
+    files = recipe.pop("files", None)
+    require(isinstance(files, dict) and set(files) == set(FILES), "Wrong file set")
     validate_recipe(recipe)
     require(version_code >= recipe["minVersionCode"], "Incompatible app")
     for record in files.values():
-        require(type(record["bytes"]) is int and 0 < record["bytes"] <= MAX_BYTES and
+        require(isinstance(record, dict) and set(record) == {"bytes", "sha256"} and
+                isinstance(record["sha256"], str) and type(record["bytes"]) is int and 0 < record["bytes"] <= MAX_BYTES and
                 re.fullmatch("[0-9a-f]{64}", record["sha256"]), "Invalid file metadata")
     return data
 
