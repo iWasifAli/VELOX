@@ -1,6 +1,10 @@
 package work.velox.launcher
 
 import android.app.Application
+import android.app.KeyguardManager
+import work.velox.launcher.trip.Position
+import work.velox.launcher.trip.RoomJournal
+import work.velox.launcher.trip.Trips
 import android.content.Intent
 import android.location.Location
 import android.media.AudioManager
@@ -46,6 +50,8 @@ data class Screen(
 class Cockpit(app: Application) : AndroidViewModel(app) {
     private val panel = Panel(app)
     val music = Music.get(app)
+    val trips = Trips(RoomJournal(app, "local"), viewModelScope)
+    private val keyguard = app.getSystemService(KeyguardManager::class.java)
     private val preferences = Preferences(app)
     private val window = MotionWindow()
     private val state = MutableStateFlow(Screen())
@@ -92,7 +98,11 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
         stopGps = panel.observeGps { fix ->
             if (!foreground) return@observeGps
             val sample = fix?.sample(origin?.distanceTo(fix) ?: 0f)
-            if (sample == null) window.reset() else window.accept(sample, nowMs())
+            val at = nowMs()
+            if (sample == null || !panel.locationGranted) window.reset() else window.accept(sample, at)
+            val position = if (sample != null && journalAllowed())
+                Position(fix.latitude, fix.longitude, sample.elapsedMs) else null
+            trips.fix(sample?.elapsedMs ?: at, window.current(at).speedMps, at, position)
             if (!window.observing) origin = null else if (origin == null) origin = fix
             tick()
         }
@@ -116,13 +126,19 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
         stopGps = null
         window.reset()
         origin = null
+        trips.lost(nowMs())
         message?.cancel()
         drive()
         now = now.copy(motion = Motion(), status = null)
     }
 
     private fun tick() {
-        if (!panel.locationGranted) window.reset()
+        if (!panel.locationGranted) {
+            window.reset()
+            trips.fix(nowMs(), null, nowMs())
+        }
+        trips.tick(nowMs())
+        if (now.page == Page.Trips && keyguard?.isKeyguardLocked != false) drive()
         if (now.listening && !panel.microphoneGranted) stopListening()
         val motion = window.current(nowMs())
         if (!window.observing) origin = null
@@ -147,6 +163,7 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
 
     fun drive() {
         confirmed = false
+        trips.clearPosition()
         stopListening()
         now = now.copy(page = Page.Drive)
     }
@@ -242,6 +259,17 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
     fun systemHome() {
         val target = now.systemHome
         if (foreground && target != null) panel.app(target)?.let { launch?.invoke(it) }
+    }
+
+    fun journalAllowed() = now.page == Page.Trips && confirmed && canEdit() &&
+        !now.listening && keyguard?.isKeyguardLocked == false
+
+    fun finishTrip() {
+        if (journalAllowed()) trips.finish()
+    }
+
+    fun shareTrip(chooser: Intent) {
+        if (journalAllowed()) launch?.invoke(chooser)
     }
 
     fun openDialer() = parked { launch?.invoke(Intent(Intent.ACTION_DIAL)) }

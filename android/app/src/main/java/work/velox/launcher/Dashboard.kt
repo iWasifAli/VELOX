@@ -76,6 +76,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                 Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
                 Header(s, cockpit)
+                if (s.page == Page.Drive) TripProgress(cockpit, s.layout.miles)
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (s.page) {
                         Page.Drive -> Instruments(s, cockpit)
@@ -83,6 +84,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                         Page.Garage -> GaragePage(s, cockpit)
                         Page.Account -> work.velox.launcher.link.PanelLinkPage(cockpit)
                         Page.Updates -> UpdatePage(cockpit)
+                        Page.Trips -> work.velox.launcher.trip.TripPage(s.layout.miles, cockpit)
                         Page.Library -> MusicPage(cockpit, pickMusic)
                         Page.Location -> PermissionCard(
                             "GPS speed and parking",
@@ -101,6 +103,14 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
             }
         }
     }
+}
+
+@Composable
+private fun TripProgress(cockpit: Cockpit, miles: Boolean) {
+    val trip by cockpit.trips.screen.collectAsState()
+    val line = trip.line(miles) ?: return
+    Text("Trip · $line", color = MaterialTheme.colorScheme.primary, maxLines = 1,
+        fontSize = 14.sp, fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable

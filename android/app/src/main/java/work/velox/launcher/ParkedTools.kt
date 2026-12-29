@@ -63,6 +63,7 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                 }
                 item { Choice("Link driver account") { cockpit.open(Page.Account) } }
                 item { Choice("Music library") { cockpit.open(Page.Library) } }
+                item { Choice("Trips and parking") { cockpit.open(Page.Trips) } }
                 item { Choice("Panel check and paired devices") { cockpit.open(Page.PanelCheck) } }
                 item { Choice("My garage") { cockpit.open(Page.Garage) } }
                 item { Choice("Android Home selection") { cockpit.settings(true) } }

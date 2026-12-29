@@ -60,7 +60,7 @@ data class Motion(val speedMps: Float? = null, val stationary: Boolean = false) 
 
 /**
  * Aftermarket fallback for panels without a trusted Park source. Only elapsed timestamps
- * advance the observation window. Coordinates never leave the foreground location adapter.
+ * advance the observation window. Only the parked journal can request a parking position.
  */
 class MotionWindow {
     private var latest: Fix? = null
@@ -114,7 +114,7 @@ class MotionWindow {
 }
 
 enum class Page {
-    Drive, Apps, Settings, PanelCheck, Account, Appearance, Layout, Garage, Updates, Library, Parking, Location;
+    Drive, Apps, Settings, PanelCheck, Account, Appearance, Layout, Garage, Updates, Library, Trips, Parking, Location;
 
     val showDock get() = this == Drive || this == Parking || this == Location
 

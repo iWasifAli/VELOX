@@ -1,0 +1,157 @@
+package work.velox.launcher.trip
+
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import work.velox.launcher.nowMs
+
+data class TripScreen(
+    val journal: Journal? = null,
+    val active: Drive? = null,
+    val now: Long = 0,
+    val arrival: Summary? = null,
+    val pending: Boolean = false,
+    val error: String? = null
+) {
+    fun line(miles: Boolean): String? = active?.let {
+        distance(it.meters, miles) + (if (it.partial) " *" else "") + " · " + duration(it.elapsed(now))
+    }
+}
+
+// Inputs arrive on the main thread from the same validated foreground GPS stream as speed.
+// Snapshots replace one another. The serial writer cannot restore an older checkpoint after finish.
+class Trips internal constructor(
+    private val store: JournalStore?,
+    private val scope: CoroutineScope
+) {
+    private val snapshots = Channel<Journal>(Channel.CONFLATED)
+    private val state = MutableStateFlow(TripScreen())
+    val screen = state.asStateFlow()
+    private var current: TripScreen
+        get() = state.value
+        set(value) { state.value = value }
+    private var loading = false
+    private var lastSaved = 0L
+    private var point: Position? = null
+    val running get() = current.active != null
+
+    init {
+        if (store != null) scope.launch {
+            for (journal in snapshots) {
+                try {
+                    withContext(Dispatchers.IO) { store.write(journal) }
+                    if (current.journal === journal) current = current.copy(pending = false, error = null)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    if (current.journal === journal) current = current.copy(pending = false,
+                        error = "Could not save changes. Check panel storage and retry.")
+                }
+            }
+        }
+    }
+
+    fun open() {
+        if (loading || current.journal != null) return
+        loading = true
+        scope.launch {
+            try {
+                val journal = withContext(Dispatchers.IO) { store?.load() ?: Journal.guest() }
+                current = current.copy(journal = journal, error = null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                current = current.copy(error = "Private journal unavailable. Existing records have been left untouched.")
+            } finally { loading = false }
+        }
+    }
+
+    fun temporary() {
+        if (current.journal == null && !loading) current = TripScreen(journal = Journal.guest())
+    }
+
+    private fun save(journal: Journal) {
+        current = current.copy(journal = journal, pending = !journal.guest, error = null)
+        if (!journal.guest) snapshots.trySend(journal)
+    }
+
+    fun retry() { current.journal?.let(::save) ?: open() }
+
+    fun start(now: Long = nowMs(), epoch: Long = System.currentTimeMillis()) {
+        val journal = current.journal ?: return
+        if (running || journal.interrupted != null) return
+        begin(Drive.start(epoch, now), now)
+    }
+
+    fun resume(now: Long = nowMs()) {
+        if (running) return
+        val interrupted = current.journal?.interrupted ?: return
+        begin(interrupted.resume(now), now)
+    }
+
+    private fun begin(drive: Drive, now: Long) {
+        current = current.copy(active = drive, now = now, arrival = null)
+        checkpoint(now)
+    }
+
+    fun finish(now: Long = nowMs()) {
+        val journal = current.journal ?: return
+        val summary = current.active?.tick(now)?.summary(now) ?: journal.interrupted?.copy(partial = true) ?: return
+        current = current.copy(active = null, arrival = summary)
+        if (journal.save) save(journal.finished(summary))
+    }
+
+    fun fix(at: Long, speed: Float?, now: Long, position: Position? = null) {
+        point = position?.takeIf { speed != null && it.usable(now, true) }
+        val drive = current.active ?: return
+        val next = drive.measure(at, speed, now)
+        current = current.copy(active = next, now = now)
+    }
+
+    fun tick(now: Long) {
+        val drive = current.active ?: return
+        val next = drive.tick(now)
+        if (next !== drive || current.now / 1000 != now / 1000)
+            current = current.copy(active = next, now = now)
+        if (now - lastSaved >= 15_000) checkpoint(now)
+    }
+
+    fun clearPosition() { point = null }
+
+    fun lost(now: Long) {
+        point = null
+        val active = current.active ?: return
+        current = current.copy(active = active.lost(), now = now)
+        checkpoint(now)
+    }
+
+    private fun checkpoint(now: Long) {
+        lastSaved = now
+        val journal = current.journal ?: return
+        val drive = current.active ?: return
+        if (journal.save) save(journal.checkpoint(drive.summary(now)))
+    }
+
+    fun saving(enabled: Boolean) {
+        val journal = current.journal ?: return
+        if (journal.guest || running || journal.interrupted != null) return
+        save(journal.saving(enabled))
+    }
+
+    fun park(): Boolean {
+        val journal = current.journal ?: return false
+        val location = point ?: return false
+        val next = journal.park(location, nowMs(), System.currentTimeMillis(), true)
+        if (next === journal) return false
+        save(next)
+        return true
+    }
+    fun clearParking() { current.journal?.let { save(it.copy(parking = null)) } }
+    fun favorite(id: String) { current.journal?.let { save(it.favorite(id)) } }
+    fun remove(id: String?) {
+        val journal = current.journal ?: return
+        if (id == null || current.arrival?.id == id) current = current.copy(arrival = null)
+        save(journal.remove(id))
+    }
+}
