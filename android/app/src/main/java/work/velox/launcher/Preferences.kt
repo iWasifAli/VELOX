@@ -38,6 +38,16 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
         true
     } catch (_: IOException) { false }
 
+    // Microphone activation is a local driver choice, separate from synced layouts.
+    private val wheel = stringPreferencesKey("wheel-voice-v1")
+    internal suspend fun voiceButton() = try {
+        store.data.first()[wheel] == "enabled"
+    } catch (_: IOException) { false }
+
+    internal suspend fun setVoiceButton(enabled: Boolean) {
+        store.edit { if (enabled) it[wheel] = "enabled" else it.remove(wheel) }
+    }
+
     private val phoneKey = stringPreferencesKey("call-indicator")
     val callIndicator = store.data.map { it[phoneKey] == "enabled" }.distinctUntilChanged().catch {
         if (it is IOException) emit(false) else throw it

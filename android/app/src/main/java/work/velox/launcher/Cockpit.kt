@@ -11,6 +11,7 @@ import android.content.Intent
 import android.location.Location
 import android.media.AudioManager
 import android.os.Build
+import android.os.SystemClock
 import android.speech.SpeechRecognizer
 import android.view.KeyEvent
 import androidx.lifecycle.AndroidViewModel
@@ -26,6 +27,8 @@ import work.velox.launcher.garage.parkedPreview
 import work.velox.launcher.audio.SoundTuning
 import work.velox.launcher.calls.*
 import work.velox.launcher.voice.OpenAiVoice
+import work.velox.launcher.voice.VoiceButton
+import work.velox.launcher.voice.VoiceKeyAction
 import work.velox.launcher.sync.Category
 import work.velox.launcher.sync.PortableSettings
 import work.velox.launcher.sync.RemoteRecord
@@ -57,6 +60,8 @@ data class Screen(
     val status: String? = null,
     val phone: PhoneState = PhoneState(),
     val callIndicator: Boolean = false,
+    val wheelVoice: Boolean? = null,
+    val wheelSaveFailed: Boolean = false,
     val parkedHome: Boolean = false,
     val reviewedFavorite: String? = null
 ) {
@@ -95,6 +100,7 @@ class Cockpit internal constructor(
     private var refresh: Job? = null
     private var message: Job? = null
     internal val offline = work.velox.launcher.voice.OfflineSpeech(app, viewModelScope)
+    private val wheel = VoiceButton()
     private var voice: SpeechRecognizer? = null
     private var voiceTimeout: Job? = null
     private var request = 0
@@ -105,6 +111,10 @@ class Cockpit internal constructor(
     val scenes = SceneControls(this, preferences, viewModelScope)
 
     init {
+        if (owner != null) viewModelScope.launch {
+            val enabled = preferences.voiceButton()
+            now = now.copy(wheelVoice = enabled)
+        }
         if (owner != null) viewModelScope.launch { welcome.loaded(preferences.needsWelcome()) }
         if (owner != null) viewModelScope.launch {
             preferences.callIndicator.collect { now = now.copy(callIndicator = it) }
@@ -129,6 +139,7 @@ class Cockpit internal constructor(
 
     fun resume(start: (Intent) -> Unit) {
         if (foreground) return
+        wheel.reset(SystemClock.uptimeMillis())
         foreground = true
         launch = start
         stopGps = panel.observeGps { fix ->
@@ -187,6 +198,7 @@ class Cockpit internal constructor(
         val access = phoneAccess()
         val phone = calls.sample(panel.audioMode, access)
         panel.managedCall = phone.managed
+        if (wheel.held && (phone.busy || !wheelAllowed())) wheel.reset(SystemClock.uptimeMillis())
         if (trips.recording && !canTrack()) trips.record(false)
         trips.tick(nowMs())
         if (navigation.active != null || now.page == Page.Route) {
@@ -623,6 +635,7 @@ class Cockpit internal constructor(
     }
 
     private fun stopListening(keepFuel: Boolean = false) {
+        wheel.disarm()
         offline.stop()
         if (!keepFuel) navigation.cancelFuel()
         assistant.close()
@@ -642,14 +655,59 @@ class Cockpit internal constructor(
             android.net.Uri.parse(work.velox.launcher.voice.EnglishModel.ARCHIVE)).addCategory(Intent.CATEGORY_BROWSABLE))
     }
 
+    private fun systemSpeech() =
+        Build.VERSION.SDK_INT >= 31 && runCatching { panel.voiceAvailable }.getOrDefault(false)
+
+    internal fun wheelProblem(): String? = when {
+        !panel.microphoneGranted -> "Allow microphone access first."
+        !offline.installed && !systemSpeech() -> "Install offline English first."
+        else -> null
+    }
+
+    internal fun changeWheelVoice(enable: Boolean) {
+        if (now.wheelVoice == null || !speechSettingsAllowed() || enable && wheelProblem() != null) return
+        wheel.reset(SystemClock.uptimeMillis())
+        now = now.copy(wheelVoice = null, wheelSaveFailed = false)
+        viewModelScope.launch {
+            try {
+                preferences.setVoiceButton(enable)
+                now = now.copy(wheelVoice = enable)
+            } catch (_: IOException) {
+                now = now.copy(wheelVoice = false, wheelSaveFailed = true)
+            }
+        }
+    }
+
+    private fun wheelAllowed() = now.wheelVoice == true && foreground && now.page == Page.Drive &&
+        drivers.cockpit === this && voiceProfile() != null && !panel.busy && panel.microphoneGranted
+
+    internal fun voiceButton(event: KeyEvent): Boolean {
+        val physical = event.hasNoModifiers() && runCatching { event.device?.isVirtual == false }.getOrDefault(false) &&
+            event.flags and (KeyEvent.FLAG_SOFT_KEYBOARD or
+            KeyEvent.FLAG_FALLBACK or KeyEvent.FLAG_VIRTUAL_HARD_KEY) == 0
+        val eligible = physical && wheelAllowed() && !calls.sample(panel.audioMode, phoneAccess()).busy &&
+            wheelProblem() == null
+        val action = wheel.handle(event.keyCode, event.action, event.deviceId, event.downTime, event.eventTime,
+            SystemClock.uptimeMillis(), event.repeatCount != 0 || event.isLongPress,
+            event.isCanceled || event.flags and KeyEvent.FLAG_CANCELED_LONG_PRESS != 0,
+            eligible, now.listening || assistant.state.value.active)
+        return when (action) {
+            VoiceKeyAction.Pass -> false
+            VoiceKeyAction.Hold -> true
+            VoiceKeyAction.Cancel -> { cancelVoice(); true }
+            VoiceKeyAction.Listen -> { press(Dock.Voice); true }
+        }
+    }
+
     private fun listen() {
+        wheel.disarm()
         val pending = navigation.fuel?.takeIf { it.heard }
         val route = navigation.active?.plan
         if (pending == null) navigation.cancelFuel()
         navigation.silence()
         if (!unlocked()) return notify("Unlock this panel to use voice")
         val profile = voiceProfile()
-        val system = Build.VERSION.SDK_INT >= 31 && runCatching { panel.voiceAvailable }.getOrDefault(false)
+        val system = systemSpeech()
         if (!system && !offline.installed) {
             notify("Install offline English in parked Settings or use the dock")
             return

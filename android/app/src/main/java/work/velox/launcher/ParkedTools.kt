@@ -109,6 +109,24 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit, pickSpeec
                     if (cockpit.speechSettingsAllowed()) requestVoice()
                     else cockpit.notify("Select and unlock a driver to grant microphone access")
                 } }
+                if (cockpit.owner != null) item {
+                    val problem = remember(cockpit, cockpit.offline.installed) { cockpit.wheelProblem() }
+                    Text("Steering-wheel voice button", style = MaterialTheme.typography.titleMedium)
+                    Text("Optional for this driver. A short press starts the same microphone as Voice. " +
+                        "Press again to cancel. Android or the factory system may keep this button.")
+                    if (problem != null) Text(problem)
+                    if (s.wheelSaveFailed) Text("Off for now. Retry saving before restarting the panel.")
+                    val enabled = s.wheelVoice == true
+                    Button(enabled = s.wheelVoice != null && (enabled || problem == null || s.wheelSaveFailed),
+                        onClick = { cockpit.changeWheelVoice(!enabled && !s.wheelSaveFailed) }) {
+                        Text(when {
+                            s.wheelSaveFailed -> "Save button as off"
+                            s.wheelVoice == null -> "Checking button settings…"
+                            enabled -> "Disable wheel voice button"
+                            else -> "Enable wheel voice button"
+                        })
+                    }
+                }
                 item { Choice("App updates") { cockpit.open(Page.Updates) } }
             }
             Page.Navigator -> {

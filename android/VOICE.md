@@ -2,6 +2,14 @@
 
 Tap **Voice** and speak one short command after the listening indicator appears. Tap again to cancel. Touch controls remain available without microphone access, a compatible recognizer or internet. Online interpretation starts disabled.
 
+## Use a steering-wheel voice button
+
+This shortcut starts off for every driver. While parked and unlocked, select your personal profile, grant microphone access in Settings and make sure Android on-device recognition or the offline English fallback is available. Choose **Enable wheel voice button** under **Steering-wheel voice button**. You can disable it in the same place. This setting stays with the driver on this panel and is excluded from layout backup.
+
+On the dashboard, briefly press and release the dedicated voice button. Wait for the listening indicator, speak once and press again to cancel. A button press never approves a suggestion. Holding the button, a cancelled press, an interrupted call state, leaving the cockpit or selecting a different driver cannot trigger a delayed command. The same local recognition and optional provider rules as **Voice** apply. The button does not grant microphone permission or enable continuous listening.
+
+Only a physical Android `KEYCODE_VOICE_ASSIST` delivered to this focused activity is eligible. Android or the vehicle firmware may keep the event, use another code or launch a factory assistant. In that case use **Voice** on the dock. VELOX does not request a default assistant role, remap volume, media, phone or camera keys, or monitor input in other apps.
+
 ## Install optional offline English
 
 VELOX uses Android’s on-device recognizer first on supported Android 12 and newer panels. It needs no imported model. If it is unavailable, including on Android 9 to 11, a local driver can install an English fallback without linking an account.
@@ -10,7 +18,7 @@ VELOX uses Android’s on-device recognizer first on supported Android 12 and ne
 2. Choose **Choose local ZIP**. After the file picker closes, return to parked Settings. Choose **Verify and install for all drivers**. The 14 English files occupy 70,898,965 bytes in private, no-backup storage. The selection grants no permanent storage access. You may delete the downloaded archive. **Remove English fallback** and confirm to remove the shared model.
 3. Grant microphone access while parked. Tap **Voice**, wait through **Loading English** and speak after **Listening** appears. Try “turn it down”, “volume up”, “mute”, “sound on”, “play music”, “pause”, “next track”, “home” or “cancel”. Use touch if the panel is busy or the phrase is unclear. Vosk handles just these local command categories. Provider requests, phone tools, maps, scenes and fuel stops require Android recognition.
 
-Only an explicit tap can start capture. The fallback requests transient exclusive audio focus, accepts one final high-confidence phrase and takes at most seven seconds of 16 kHz mono input within a ten-second interaction. Audio and words stay in memory. Cancelling, leaving the cockpit, losing focus, a call or a locked panel stops the session. Active playback behavior depends on the panel’s audio focus implementation.
+Use the dock or a supported, enabled voice button to start capture. The fallback requests transient exclusive audio focus, accepts one final high-confidence phrase and takes at most seven seconds of 16 kHz mono input within a ten-second interaction. Audio and words stay in memory. Cancelling, leaving the cockpit, losing focus, a call or a locked panel stops the session. Active playback behavior depends on the panel’s audio focus implementation.
 
 ### Software and resource checks
 
@@ -22,7 +30,7 @@ Only an explicit tap can start capture. The fallback requests transient exclusiv
 
 Android recognition can also handle scene names and other supported local commands.
 
-“Find a petrol station on my route” uses the current offline map and local speech. A [fuel stop review](MAPS.md#ask-for-a-fuel-stop) requires active offline guidance and explicit approval after the spoken proposal. Each follow-up needs another tap on **Voice**. The search works independently of provider configuration or key validity.
+“Find a petrol station on my route” uses the current offline map and local speech. A [fuel stop review](MAPS.md#ask-for-a-fuel-stop) requires active offline guidance and explicit approval after the spoken proposal. Use **Voice** or the enabled voice button again for each follow-up. The search works independently of provider configuration or key validity.
 
 ## Choose one provider
 
@@ -55,4 +63,4 @@ A different computer on your own network still requires trusted HTTPS. Only a ke
 
 ## Verification
 
-The release unit suite uses synthetic responses for all five protocols. Run `./gradlew --offline --max-workers=1 :app:testReleaseUnitTest` with the Android build cache available. Before release, verify model compatibility with an authorized test account, on-panel loopback behavior, TLS failures, cancellation, screen locking, microphone interruptions, hardware-backed key access, restart and driver removal on stationary hardware. Wake detection, wheel activation, open-ended dialogue and general-purpose dictation remain separate work.
+The release unit suite uses synthetic responses for all five protocols. Run `./gradlew --offline --max-workers=1 :app:testReleaseUnitTest` with the Android build cache available. Before release, verify model compatibility with an authorized test account, on-panel loopback behavior, TLS failures, cancellation, screen locking, microphone interruptions, hardware-backed key access, restart and driver removal on stationary hardware. On a parked test panel, confirm that the wheel button actually delivers the dedicated event. Check hold, repeated key events, disabled input, profile changes, microphone revocation, factory camera priority and an incoming call. Wake detection, open-ended dialogue and general-purpose dictation remain separate work.
