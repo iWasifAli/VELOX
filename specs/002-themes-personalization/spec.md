@@ -47,6 +47,7 @@ A driver on limited hardware can still use the selected design with simpler effe
 
 1. **Given** a panel struggling with motion, **When** visual quality falls, **Then** the selected design, information hierarchy and interactive targets remain recognizable.
 2. **Given** a driver who selected reduced motion, **When** performance improves, **Then** ornamental motion stays off.
+3. **Given** a supported 2 GB panel, **When** the driver switches through all six themes with cached artwork, **Then** each design retains the live vehicle, original control positions and readable instruments.
 
 ### Edge Cases
 
@@ -74,7 +75,7 @@ A driver on limited hardware can still use the selected design with simpler effe
 - **FR-003** Drivers MUST be able to preview, apply, cancel or restore a default design while parked. Selections MUST persist separately per profile.
 - **FR-004** A theme change MUST preserve physical control locations within the same layout, driver side, shortcut choices, units, active trip, playback and vehicle customization.
 - **FR-005** Instrument labels, controls, status and focus indicators MUST remain readable at supported sizes in both driver-side layouts.
-- **FR-006** Visual quality MUST adapt by reducing costly lighting and reflections, shadows, resolution and animation before using a still vehicle. Text and controls MUST stay sharp.
+- **FR-006** Every supported panel MUST offer all six themes and live 3D. Adapt reflections, shadows, scene resolution, geometry and frame rate independently from guidance and controls. Reserve a still car for a driver preference, actual rendering failure or severe resource pressure.
 - **FR-007** A saved scene MAY change an applied theme through a permitted quick action. It MUST respect reduced motion and preserve the driver's essential controls.
 
 ### Key Entities
@@ -89,6 +90,7 @@ A driver on limited hardware can still use the selected design with simpler effe
 - **SC-001** All 24 theme, light and motion combinations pass the Home, guidance and call checks without clipped essential text, displaced controls or missing status indicators.
 - **SC-002** Every canceled or interrupted preview leaves the saved selection unchanged across restart.
 - **SC-003** The lowest supported panel sustains at least 30 frames per second during animated guidance with each theme, using adaptive quality as needed.
+- **SC-004** A cached theme change completes within 500 ms on the supported test panel while retaining visible controls and the selected vehicle.
 
 ## Assumptions
 

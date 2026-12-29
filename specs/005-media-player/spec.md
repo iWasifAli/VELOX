@@ -20,6 +20,7 @@ While parked, a driver connects a USB drive, finds an album and starts a playlis
 1. **Given** permission to access music, **When** the driver searches by title, artist or album, **Then** matching playable local and USB items appear with their source distinguished.
 2. **Given** tracks from both locations, **When** the driver marks favorites, saves a playlist and returns after restart, **Then** the same profile can find its saved selections.
 3. **Given** USB playback, **When** the drive is removed, **Then** VELOX stops playing the missing item, marks affected entries unavailable and preserves the playlist for reconnection.
+4. **Given** active local playback, **When** another app covers VELOX without requesting audio, **Then** music continues and the driver can pause through supported media controls.
 
 ### User Story 2 - Switch sources without leaving the route (Priority: P1)
 
@@ -34,6 +35,7 @@ The driver moves between local playback, Bluetooth music, radio and an installed
 1. **Given** a connected phone and active local song, **When** the driver selects Bluetooth music, **Then** the source display changes upon confirmation, the old song stops competing and its queue remains available.
 2. **Given** a radio controlled only through its factory screen, **When** the driver opens that source, **Then** VELOX offers the factory handoff and avoids displaying unverified station information.
 3. **Given** an app exposing pause but no skip, **When** its session becomes active, **Then** pause targets that session and skip is unavailable.
+4. **Given** a driver declines additional access to other players, **When** they select a third-party source, **Then** available handoffs remain visible and unrelated local playback works without the additional permission.
 
 ### User Story 3 - Keep control during interruptions (Priority: P2)
 
@@ -61,9 +63,9 @@ The driver takes a call, receives a passenger track request and decides when to 
 
 - **FR-001** VELOX MUST play supported local and USB music directly offline. Offer parked browsing by track, artist and album, text search, source filtering and library refresh.
 - **FR-002** Drivers MUST be able to save favorites and create, edit, reorder, rename and remove playlists without deleting the original files.
-- **FR-003** The local player MUST provide play, pause, next, previous, seek, shuffle, repeat and queue management. Keep detailed browsing and queue editing for parked use.
+- **FR-003** The local player MUST provide play, pause, next, previous, seek, shuffle, repeat and queue management. Continue local playback when VELOX is hidden, subject to driver intent and interruptions. Keep detailed browsing and queue editing for parked use.
 - **FR-004** The cockpit MUST show active source, track or station, artist, artwork and progress as available. Provide single-touch play/pause and next where supported, including during guidance.
-- **FR-005** Source selection MUST reflect actual capabilities for Bluetooth music, factory radio and installed players. Mirror supported physical buttons, indicate unavailable actions and preserve an explicit factory access path where possible.
+- **FR-005** Source selection MUST reflect actual capabilities for Bluetooth music, factory radio and installed players. Ask for optional session access only when needed and explain how to decline it. Mirror supported physical buttons, indicate unavailable actions and preserve an explicit factory access path where possible.
 - **FR-006** Playback MUST respect calls, prompts, user pauses, source changes and driver changes. Offer resume for the same driver and available source without exposing another driver's queue.
 - **FR-007** Passenger requests MUST be limited to the approved playable selection. An accepted addition MUST leave playback and driver control intact.
 

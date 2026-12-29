@@ -1,7 +1,7 @@
 # Specification quality checklist — Contextual voice assistant
 
 **Reviewed** 2026-12-29\
-**Scope** [Feature 008](../spec.md) · 3 stories · 10 acceptance scenarios · 8 requirements · 3 measurable outcomes
+**Scope** [Feature 008](../spec.md) · 3 stories · 13 acceptance scenarios · 8 requirements · 4 measurable outcomes
 
 ## Content quality
 
@@ -14,7 +14,7 @@
 
 - [x] No unresolved template questions remain.
 - [x] Requirements FR-001 through FR-008 describe testable behavior.
-- [x] Outcomes SC-001 through SC-003 have observable pass conditions.
+- [x] Outcomes SC-001 through SC-004 have observable pass conditions.
 - [x] Success can be assessed independently of implementation choices.
 - [x] Every story has an independent test and explicit preconditions, action and outcome.
 - [x] Edge cases and interrupted or unavailable states are addressed.
@@ -30,6 +30,6 @@
 
 ## Review focus
 
-Test each provider option with invalid credentials, an unavailable model, a timeout and an exhausted allowance. Check that ordinary offline controls and cancellation still work.
+Test each provider option with invalid credentials, an unavailable model, a timeout and an exhausted allowance. Check that ordinary offline controls and cancellation still work. Check microphone release on exit and expiry of stale proposals. Deny persistent key storage without local protection.
 
-Cross-feature checks include [journeys J02, J04, J06](../../../docs/product/user-journeys.md). These checks review the written requirements. Application tests remain pending under the [release criteria](../../../docs/quality/release-criteria.md).
+Cross-feature checks include [journeys J02, J04, J06](../../../docs/product/user-journeys.md). These checks assess the written requirements. See the [release criteria](../../../docs/quality/release-criteria.md) for delivery evidence.

@@ -1,7 +1,7 @@
 # Specification quality checklist — Passenger music requests
 
 **Reviewed** 2026-12-29\
-**Scope** [Feature 012](../spec.md) · 3 stories · 8 acceptance scenarios · 7 requirements · 3 measurable outcomes
+**Scope** [Feature 012](../spec.md) · 3 stories · 10 acceptance scenarios · 7 requirements · 4 measurable outcomes
 
 ## Content quality
 
@@ -14,7 +14,7 @@
 
 - [x] No unresolved template questions remain.
 - [x] Requirements FR-001 through FR-007 describe testable behavior.
-- [x] Outcomes SC-001 through SC-003 have observable pass conditions.
+- [x] Outcomes SC-001 through SC-004 have observable pass conditions.
 - [x] Success can be assessed independently of implementation choices.
 - [x] Every story has an independent test and explicit preconditions, action and outcome.
 - [x] Edge cases and interrupted or unavailable states are addressed.
@@ -30,6 +30,6 @@
 
 ## Review focus
 
-Retry the same song request after a lost response, revoke the passenger and replay the old invitation. Confirm exactly one accepted queue item.
+Retry the same song request after a lost response, revoke the passenger and replay the old invitation. Confirm exactly one accepted queue item. Confirm that invitation expiry, session expiry and panel login remain distinct.
 
-Cross-feature checks include [journeys J07](../../../docs/product/user-journeys.md). These checks review the written requirements. Application tests remain pending under the [release criteria](../../../docs/quality/release-criteria.md).
+Cross-feature checks include [journeys J07, J12](../../../docs/product/user-journeys.md). These checks assess the written requirements. See the [release criteria](../../../docs/quality/release-criteria.md) for delivery evidence.

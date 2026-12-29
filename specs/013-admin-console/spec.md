@@ -44,6 +44,8 @@ A driver exhausts live traffic access while following a downloaded route.
 
 1. **Given** a paused service, **When** a driver below the limit attempts to use it, **Then** VELOX reports the pause separately from an exhausted allowance.
 2. **Given** a restored service, **When** the administrator reviews its history, **Then** both changes show actor, time, scope and reason with no passenger activity or journey content.
+3. **Given** an administrator who has only supplied one authentication factor, **When** they try to pause a rollout or view another account, **Then** the action is blocked until authorized multi-factor sign-in completes.
+4. **Given** a paused release, **When** the authorized operator reviews the audit history, **Then** the change includes its actor, reason, affected scope and time without disclosing individual journeys.
 
 ### Edge Cases
 
@@ -55,14 +57,15 @@ A driver exhausts live traffic access while following a downloaded route.
 
 ### Functional Requirements
 
-- **FR-001** A dedicated web console MUST restrict policy changes and cross-account usage views to authorized administrators. Drivers MUST only see their own usage.
+- **FR-001** A dedicated web console MUST restrict policy changes and cross-account usage views to authorized administrators who complete multi-factor authentication. Drivers MUST only see their own usage.
 - **FR-002** Administrators MUST be able to set default and account-specific limits independently for live traffic, weather, backup storage and passenger hosting. Offer daily or monthly request windows and a separate storage cap.
 - **FR-003** Each policy MUST show its unit, scope, current value and effective period. An active override replaces its account's default for that service until revoked or expired. A service pause suspends access regardless of remaining allowance.
 - **FR-004** Before confirming a change, show its affected users, previous value, new effect and expiry if applicable. Changes MUST preserve usage already accrued in the active period. Lowering a storage cap below current use blocks additional uploads without deleting existing backups.
 - **FR-005** Drivers MUST see per-service usage, allowance, availability and exact reset time where applicable. Storage MUST show space used and available and explain how to free space.
 - **FR-006** Administrators MUST be able to pause and resume services and review an audit history of actor, affected service and account scope, time, reason and before/after policy.
 - **FR-007** Administrative usage and history MUST exclude destinations, routes, precise locations, contacts, music titles, AI conversations, credentials, backup contents and private profile settings.
-- **FR-008** Hosted-service limits MUST leave local capabilities, downloaded navigation, public map downloads and direct driver-configured AI access intact. No ads, subscription, checkout or automatic paid overage applies.
+- **FR-008** Hosted-service limits MUST leave local capabilities, downloaded navigation, public map downloads and application updates and direct driver-configured AI access intact. No ads, subscription, checkout or automatic paid overage applies.
+- **FR-009** Release controls MUST be restricted to authorized release operators. Record stable and private channel changes, compatibility rules, staged percentages and pauses. Retain minimal administrative audit metadata for 180 days.
 
 ### Key Entities
 
@@ -79,4 +82,4 @@ A driver exhausts live traffic access while following a downloaded route.
 
 ## Assumptions
 
-Operations staff set numerical allowances before release. Usage counts successful hosted operations and stored data. AI provider charges remain between the driver and their provider. See [profiles](../011-profiles-cloud-sync/spec.md), [passenger requests](../012-passenger-experience/spec.md) and [privacy](../014-safety-privacy/spec.md).
+Operations staff set numerical allowances before release. Usage counts successful hosted operations and stored data. AI provider charges remain between the driver and their provider. See [profiles](../011-profiles-cloud-sync/spec.md), [passenger requests](../012-passenger-experience/spec.md) and [privacy](../014-safety-privacy/spec.md). [Release management](../016-application-updates/spec.md) defines update controls. Review usage against the project spending ceiling separately from driver quotas.

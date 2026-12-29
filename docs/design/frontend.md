@@ -1,6 +1,6 @@
 # Frontend decisions
 
-These choices cover the three interfaces and vehicle art pipeline. They are decisions for implementation. The repository currently contains product specifications and design tooling. Backend architecture, routing and data vendors, authentication design and hardware adapters remain separate planning work.
+VELOX has four interfaces. The public website is implemented in `web/site`. The cockpit, passenger music experience and admin console are specified separately. See the [system overview](../architecture/overview.md) for service and hardware boundaries.
 
 ## Android cockpit
 
@@ -20,8 +20,24 @@ Use a native launcher and a dedicated model surface. Direct Filament would requi
 
 Use [Blender](https://www.blender.org/) and its glTF exporter, [glTF Transform](https://github.com/donmccurdy/glTF-Transform), [Khronos validation](https://github.com/KhronosGroup/glTF-Validator) and [KTX2](https://github.com/KhronosGroup/KTX-Software) where tested. Follow the [vehicle pipeline](3d-guidelines.md). The source artwork and processing rights belong in an asset register before shipment.
 
-## Web surfaces
+## Public website
 
-Use React and TypeScript with Vite, Tailwind CSS, shadcn/ui components built on Radix primitives, Lucide symbols and Motion. Use TanStack Table for admin policy and usage grids. The passenger page prioritizes prompt loading on a phone and accurate queue feedback. The admin console prioritizes explicit change scope, keyboard operation and audit history. Neither needs a live 3D runtime.
+The [public website](website.md) uses React, TypeScript, React Router and Vite with the Tailwind CSS plugin and custom responsive CSS. The lockfile in `web/site` pins installed packages. Keep the initial page light and load task-specific modules when needed.
 
-Share semantic color, typography, shape and motion roles across platforms. Retain platform-native implementation of input, focus and navigation. Source and license the actual component versions when the applications are scaffolded. Review generated components and lock dependencies before shipping.
+| Component | Responsibility |
+|---|---|
+| Radix Dialog, Lucide React, Motion | Accessible menu and feature dialogs, recognizable icons and brief transitions respecting reduced motion |
+| Fontsource | Local Space Grotesk, Manrope and Syncopate font files |
+| Supabase JS and Zod | Email code verification and session management, input and invitation response validation |
+| jsQR | On-device QR decoding from a camera frame or selected image |
+| Three.js, GLTFLoader and OrbitControls | Optional, user-requested GLB preview. Keep the WebP poster and selected paint swatch usable without it |
+| `car-brand-logos@1.0.0` | Build-time source for approved manufacturer badges. Production defaults to monograms without explicitly enabled makes |
+| Vitest and Playwright | Unit and browser checks. The QR test generator and mocked provider responses stay in test code |
+
+Use UI/UX Pro Max to review hierarchy, typography, responsive composition, accessibility and interaction states against the [design system](design-system.md). Keep [vehicle identity and art rights](vehicle-catalog.md) separate from presentation choices. See `web/site/README.md` for the deployment settings and [service contracts](../architecture/contracts.md) for the scanner.
+
+## Passenger and administrator interfaces
+
+Plan React, TypeScript, Vite, Tailwind CSS, shadcn/ui components based on Radix primitives, Lucide and Motion for these surfaces. Use TanStack Table for admin policy and usage grids. The passenger phone prioritizes prompt loading, restricted music selection and accurate queue feedback. The admin console prioritizes explicit change scope, keyboard operation and audit history. Neither needs a live 3D runtime.
+
+Share semantic colors, typography, shape and motion roles across platforms. Retain native input, focus and navigation behavior. Review generated components, licenses and locked dependencies before shipping.

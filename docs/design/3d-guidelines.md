@@ -1,14 +1,19 @@
 # Vehicle art and rendering
 
-An offline original catalog gives every driver a usable starting point. Include every make-specific asset cleared for the release and territory. Distinguish original designs from licensed replicas in the picker. A personal upload stays separate from the public catalog.
+Every real vehicle in the [catalog](vehicle-catalog.md) must look like the actual selected model and year. Apply this requirement to every make, generation, market, facelift, visible trim, theme, rendering tier and still image. A generic body with a matching color, name or badge is never acceptable. Keep fictional vehicles clearly named and selectable only in their own right. Separate personal uploads from the public collection.
 
-## From model to cockpit
+## From real references to cockpit
 
-1. **Establish provenance.** Record creator, source, license, distribution terms, allowed territories and evidence for the mesh, badges, textures and lighting. Confirm trademark permissions separately. Ship originals where rights are unavailable.
-2. **Author in Blender.** Use consistent real-world scale, ground contact, front direction, wheel centers and orbit pivot. Separate paint, trim, glass, wheels, badges and lights. Give opening panels correct pivots when the asset actually supports them.
-3. **Prepare variants.** Export self-contained GLB files. Preserve part identities through mesh simplification. Prepare full, simplified and still presentations with matching framing. Bake costly lighting detail where practical. Optimize via glTF Transform and use KTX2 textures on compatible paths.
-4. **Validate.** Run the Khronos glTF Validator. Investigate warnings and reject broken geometry, missing references or unsupported required extensions. Check normals, transparency, color space, part transforms and material changes in the target viewer.
-5. **Measure.** Record download and installed sizes, peak memory, first display time and sustained frame timing on target devices. Set per-tier limits from evidence. A model that exceeds the budget must simplify or fall back independently of Home.
+1. **Identify the specific car.** Establish its market, production years, generation, facelift and visible variant differences. Collect dated photographs or manufacturer reference views from the front, side, rear and three-quarter angles. Include published dimensions and wheelbase where available. Avoid mixing markets or model years. Document the source and permitted use of each reference.
+2. **Record provenance.** Keep the creator, source, license, distribution terms, allowed territories and evidence for each mesh, poster, badge, texture and lighting asset. Confirm trademark permissions separately. Reference photos require their own rights if redistributed.
+3. **Model the exterior in Blender.** Work at real scale. Set the axle centers, wheelbase, track, front and rear overhang, wheel and tire sizes, stance and ground clearance. Trace the roofline, glass openings, pillars, door cuts and mirror positions. Match the grille, bumpers, lamp shapes and light signatures at both ends. Use a consistent front direction, wheel grounding and orbit pivot. Separate paint, trim, glass, wheels, badges and lights. Give opening panels accurate pivots.
+4. **Prepare matching views.** Export a self-contained GLB and render the matching WebP from the same reviewed geometry. Preserve part identities, silhouette, wheels, glass and distinctive details when simplifying. Bake costly lighting where practical. Optimize via glTF Transform and use KTX2 textures on compatible paths. A reduced-detail model must still be recognizable without its badge.
+5. **Review visual accuracy.** Compare front, side, rear and three-quarter renders with the documented references at comparable angles and scale. Check dimensions, proportions, body lines, windows, wheels, lamps, grille and trim before custom paint or parts. Compare all levels of detail and the poster. Capture discrepancies and require a dated reviewer decision tied to the exact asset version and vehicle scope. Recheck changes to geometry, image, mapping or allowed years.
+6. **Verify delivery.** Run the Khronos glTF Validator and inspect the result in the target viewers. Reject broken geometry, missing references or unsupported required extensions. Check normals, transparency, color space, transforms and material changes. Record installed size, memory, first display and sustained frame timings on the minimum panel. Technical validation alone cannot establish a visual match.
+
+## When art is missing
+
+During development, label a car-specific study as work in progress. For a vehicle with no such artwork, show **Model in preparation**. Keep search, selection, optional variant and paint available. Omit the vehicle from the dashboard until a valid match exists. Never borrow a nearby year, an unrelated car, a generic silhouette or the last loaded asset. Public release requires matching images and approved 3D coverage for every catalog generation and visible variant.
 
 ## Personal imports
 

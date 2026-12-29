@@ -19,6 +19,7 @@ I want to review arrival time, stops, traffic and weather before setting off, in
 
 1. **Given** a planned route with available live coverage, **When** I open the departure brief, **Then** I see ETA, upcoming stops, relevant traffic and weather with freshness information.
 2. **Given** no live access, **When** I open the same brief, **Then** available route estimates remain visible, live conditions are marked unavailable and I can depart without signing in.
+3. **Given** stale weather information and no verified regional traffic feed, **When** the driver opens the departure brief, **Then** the screen distinguishes unavailable conditions from the current offline route estimate.
 
 ### User Story 2 - Read speed and progress (Priority: P1)
 
@@ -61,7 +62,7 @@ After parking, I can review my trip, save a parking spot, revisit a favorite rou
 
 ### Functional Requirements
 
-- **FR-001** Provide a departure brief with the current trip plan, arrival estimate, stops and available live conditions. Clearly identify estimates, missing coverage and unavailable live services.
+- **FR-001** Provide a departure brief with the current trip plan, arrival estimate, stops and available weather and traffic from authorized free sources. Clearly identify estimates, missing coverage and unavailable live services.
 - **FR-002** Provide a supplemental GPS speedometer with km/h or mph, trip distance and elapsed duration with or without navigation. Never substitute a previous speed or zero for an invalid reading or imply the display replaces factory instruments.
 - **FR-003** Support starting a trip independently or with guidance and ending it while parked. Ending guidance alone MUST keep the trip and any unexpired passenger session open. End the session when the trip closes. Mark incomplete distance records and avoid duplicate summaries on resume.
 - **FR-004** Offer a parked arrival summary, explicit parking-location save and a personal journal with favorites, favorite routes, distance and trip-count milestones and individual or complete history deletion. Recalculate milestones from retained summaries after deletion.

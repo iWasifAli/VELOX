@@ -1,7 +1,7 @@
 # Specification quality checklist — Trip brief, instruments and journal
 
 **Reviewed** 2026-12-29\
-**Scope** [Feature 010](../spec.md) · 3 stories · 10 acceptance scenarios · 6 requirements · 3 measurable outcomes
+**Scope** [Feature 010](../spec.md) · 3 stories · 11 acceptance scenarios · 6 requirements · 3 measurable outcomes
 
 ## Content quality
 
@@ -30,6 +30,6 @@
 
 ## Review focus
 
-Test a tunnel, guidance cancellation before parking, summary opt-out and detailed capture without backup. Verify exactly one summary when enabled.
+Test a tunnel, guidance cancellation before parking, summary opt-out and detailed capture without backup. Verify exactly one summary when enabled. Keep local estimates usable when free weather or traffic data expires.
 
-Cross-feature checks include [journeys J02, J08](../../../docs/product/user-journeys.md). These checks review the written requirements. Application tests remain pending under the [release criteria](../../../docs/quality/release-criteria.md).
+Cross-feature checks include [journeys J02, J08](../../../docs/product/user-journeys.md). These checks assess the written requirements. See the [release criteria](../../../docs/quality/release-criteria.md) for delivery evidence.

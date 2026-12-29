@@ -20,6 +20,7 @@ A driver can reach the cockpit before the phone connects, even when the car star
 1. **Given** a fresh install, **When** the driver skips login and AI setup, **Then** usable Home controls appear with a neutral local experience and a way to finish setup later.
 2. **Given** a recognized phone on wake, **When** the matching profile is protected, **Then** the panel offers that profile while hiding personal content until unlock.
 3. **Given** Home is loading, **When** the factory camera takes over, **Then** no welcome scene, permission request or VELOX control covers it.
+4. **Given** an eligible release downloading on a hotspot, **When** a route starts while the panel wakes, **Then** the dock and guidance remain usable and no installer dialog appears.
 
 ### User Story 2 - Reach controls without hunting (Priority: P1)
 
@@ -60,8 +61,8 @@ While parked, a driver rearranges shortcuts, opens a favorite app and returns to
 ### Functional Requirements
 
 - **FR-001** VELOX MUST offer selection as Android Home where supported, ordinary app access elsewhere and a parked path back to factory Home or launcher settings.
-- **FR-002** Initial setup MUST allow local use, show a panel capability summary and offer optional login, AI configuration and customization without delaying essential controls.
-- **FR-003** Home MUST work before network, location, vehicle artwork and Bluetooth are ready. Factory alerts and cameras always take priority.
+- **FR-002** Initial setup MUST allow local use, show a panel capability summary and offer optional login, AI configuration and customization without delaying essential controls. Include a parked Updates entry in Settings.
+- **FR-003** Home MUST work before network, location, vehicle artwork, update checks and Bluetooth are ready. Factory alerts and cameras always take priority.
 - **FR-004** The default VELOX driving dock MUST expose volume up/down, mute, play/pause, next, voice, Home and navigation in one touch each without scrolling. Unavailable actions MUST communicate their state.
 - **FR-005** Parked drivers MUST be able to rearrange essentials, manage favorite pins and restore defaults per profile. Themes MUST preserve the chosen layout.
 - **FR-006** Home MUST favor the vehicle when idle and guidance during a route, with time, source, connection state and supplemental speed visible where appropriate. Unknown speed MUST be distinct from zero.
@@ -84,4 +85,4 @@ While parked, a driver rearranges shortcuts, opens a favorite app and returns to
 
 ## Assumptions
 
-Timing starts when Android hands control to VELOX. Default Home and projection depend on [panel compatibility](../015-device-compatibility/spec.md). [Safety](../014-safety-privacy/spec.md), [profiles](../011-profiles-cloud-sync/spec.md), [calling](../007-bluetooth-calling/spec.md) and [navigation](../004-navigation/spec.md) govern interruptions and disclosure.
+Timing starts when Android hands control to VELOX. Default Home and projection depend on [panel compatibility](../015-device-compatibility/spec.md). [Safety](../014-safety-privacy/spec.md), [profiles](../011-profiles-cloud-sync/spec.md), [calling](../007-bluetooth-calling/spec.md) and [navigation](../004-navigation/spec.md) govern interruptions and disclosure. The [public website](../017-public-website/spec.md) handles first download. [Updates](../016-application-updates/spec.md) govern later installation and restart.

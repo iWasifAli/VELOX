@@ -1,7 +1,7 @@
 # Specification quality checklist — Music library and playback
 
 **Reviewed** 2026-12-29\
-**Scope** [Feature 005](../spec.md) · 3 stories · 8 acceptance scenarios · 7 requirements · 3 measurable outcomes
+**Scope** [Feature 005](../spec.md) · 3 stories · 10 acceptance scenarios · 7 requirements · 3 measurable outcomes
 
 ## Content quality
 
@@ -30,6 +30,6 @@
 
 ## Review focus
 
-Remove a USB drive while a call is active. Confirm the queue, source and manual pause survive without playback on another output.
+Remove a USB drive while a call is active. Confirm the queue, source and manual pause survive without playback on another output. Check that rejecting access to external players leaves background local playback usable.
 
-Cross-feature checks include [journeys J03, J07](../../../docs/product/user-journeys.md). These checks review the written requirements. Application tests remain pending under the [release criteria](../../../docs/quality/release-criteria.md).
+Cross-feature checks include [journeys J03, J07](../../../docs/product/user-journeys.md). These checks assess the written requirements. See the [release criteria](../../../docs/quality/release-criteria.md) for delivery evidence.

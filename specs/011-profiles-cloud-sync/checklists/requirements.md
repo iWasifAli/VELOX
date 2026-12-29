@@ -1,7 +1,7 @@
 # Specification quality checklist — Driver profiles and cloud sync
 
 **Reviewed** 2026-12-29\
-**Scope** [Feature 011](../spec.md) · 3 stories · 9 acceptance scenarios · 9 requirements · 3 measurable outcomes
+**Scope** [Feature 011](../spec.md) · 3 stories · 12 acceptance scenarios · 9 requirements · 3 measurable outcomes
 
 ## Content quality
 
@@ -30,6 +30,6 @@
 
 ## Review focus
 
-Use two drivers on two devices. Check both sign-in paths, offline skip, sync conflict, revoked access and profile-specific secrets.
+Use two drivers on two devices. Check both sign-in paths, offline skip, sync conflict, revoked access and profile-specific secrets. Verify account recovery without the former device, separate local unlock and explicit pairing approval.
 
-Cross-feature checks include [journeys J01, J06, J08](../../../docs/product/user-journeys.md). These checks review the written requirements. Application tests remain pending under the [release criteria](../../../docs/quality/release-criteria.md).
+Cross-feature checks include [journeys J01, J06, J08, J12](../../../docs/product/user-journeys.md). These checks assess the written requirements. See the [release criteria](../../../docs/quality/release-criteria.md) for delivery evidence.

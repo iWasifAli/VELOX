@@ -1,7 +1,7 @@
 # Specification quality checklist — Drive Scenes and smart suggestions
 
 **Reviewed** 2026-12-29\
-**Scope** [Feature 009](../spec.md) · 3 stories · 10 acceptance scenarios · 6 requirements · 3 measurable outcomes
+**Scope** [Feature 009](../spec.md) · 3 stories · 11 acceptance scenarios · 6 requirements · 3 measurable outcomes
 
 ## Content quality
 
@@ -30,6 +30,6 @@
 
 ## Review focus
 
-Repeat a weather event, dismiss it, recall a saved scene with a missing source, make a manual adjustment and undo. Confirm unrelated changes survive.
+Repeat a weather event, dismiss it, recall a saved scene with a missing source, make a manual adjustment and undo. Confirm unrelated changes survive. A stale traffic feed cannot trigger a suggestion.
 
-Cross-feature checks include [journeys J05, J10](../../../docs/product/user-journeys.md). These checks review the written requirements. Application tests remain pending under the [release criteria](../../../docs/quality/release-criteria.md).
+Cross-feature checks include [journeys J05, J10](../../../docs/product/user-journeys.md). These checks assess the written requirements. See the [release criteria](../../../docs/quality/release-criteria.md) for delivery evidence.

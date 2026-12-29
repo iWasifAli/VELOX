@@ -1,0 +1,172 @@
+openapi: 3.1.0
+info:
+  title: VELOX website and panel handoff
+  version: 1.0.0-draft
+  description: >
+    Proposed v1 HTTP contract for the four website requests that inspect and
+    confirm a scan. Other service groups are described in the architecture.
+    A successful guest request does not grant access to a catalog.
+servers:
+  - url: /
+security:
+  - driverBearer: []
+paths:
+  /v1/auth/pairing/{token}:
+    parameters:
+      - $ref: '#/components/parameters/Token'
+    get:
+      operationId: inspectPanelPairing
+      summary: Review the intended panel before confirming
+      responses:
+        '200':
+          $ref: '#/components/responses/Invitation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '410':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Failure'
+  /v1/auth/pairing/{token}/approve:
+    parameters:
+      - $ref: '#/components/parameters/Token'
+    post:
+      operationId: approvePanelPairing
+      summary: Approve the inspected panel for the authenticated driver
+      description: >
+        Requires explicit driver action. Atomically consume the pending
+        challenge. Only the originating panel can redeem the result with
+        its separate proof. Never return a driver credential in the response.
+      responses:
+        '204':
+          description: Approval committed, no response body.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '410':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Failure'
+  /v1/passenger/invitations/{token}:
+    parameters:
+      - $ref: '#/components/parameters/Token'
+    get:
+      operationId: inspectPassengerInvitation
+      summary: Preview a passenger invitation without a driver account
+      security: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Invitation'
+        '410':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Failure'
+  /v1/passenger/invitations/{token}/join:
+    parameters:
+      - $ref: '#/components/parameters/Token'
+    post:
+      operationId: requestPassengerAdmission
+      summary: Request approval from the parked host
+      description: >
+        Bind this request to the requesting browser. A public request ID is
+        unsuitable as a credential. Host approval is a separate action.
+      security: []
+      responses:
+        '202':
+          description: Request received and awaiting host approval.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinReceipt'
+        '410':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Failure'
+components:
+  securitySchemes:
+    driverBearer:
+      type: http
+      scheme: bearer
+      description: A verified active driver session issued through Supabase Auth.
+  parameters:
+    Token:
+      name: token
+      in: path
+      required: true
+      description: A short-lived opaque reference scoped to one type of scan. Redact the path from logs.
+      schema:
+        type: string
+        pattern: '^[a-zA-Z0-9_-]{22,128}$'
+  headers:
+    NoStore:
+      required: true
+      schema:
+        type: string
+        const: no-store
+  responses:
+    Invitation:
+      description: Non-sensitive display information for this scan only.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Invitation'
+          example:
+            panelName: Passenger display
+            expiresAt: '2030-01-01T12:02:00Z'
+    Unauthorized:
+      description: Sign in again before a new attempt.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unavailable:
+      description: The token is invalid, cancelled, redeemed or expired. Request another invitation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Failure:
+      description: Rejected, rate-limited or unavailable operation. Never reflect raw token data.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Invitation:
+      type: object
+      additionalProperties: false
+      required: [panelName, expiresAt]
+      properties:
+        panelName:
+          type: string
+          minLength: 1
+          description: Public display label only, with no private driver information.
+        expiresAt:
+          type: string
+          format: date-time
+    JoinReceipt:
+      type: object
+      additionalProperties: false
+      required: [requestId]
+      properties:
+        requestId:
+          type: string
+          format: uuid
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, correlationId]
+      properties:
+        code:
+          type: string
+          minLength: 1
+        correlationId:
+          type: string
+          minLength: 1

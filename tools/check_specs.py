@@ -65,16 +65,23 @@ def main():
     for template in ['constitution-template', 'spec-template', 'checklist-template']:
         require(run('resolve-template.sh', template)['TEMPLATE_CONTENT'], template)
     specs = sorted(ROOT.glob('specs/*/spec.md'))
-    require([p.parent.name[:3] for p in specs] == [f'{i:03}' for i in range(1, 16)], 'Expected features 001–015')
+    require([p.parent.name[:3] for p in specs] == [f'{i:03}' for i in range(1, 18)], 'Expected features 001–017')
     index = read(ROOT / 'docs/product/requirements.md')
     for spec in specs:
         check_feature(spec)
         require(str(spec.relative_to(ROOT)) in index, f'Missing index entry for {spec}')
     register = read(ROOT / 'docs/product/decisions.md')
-    for prefix, count in [('Q', 53), ('D', 3)]:
+    for prefix, count in [('Q', 53), ('D', 29)]:
         rows = re.findall(r'^\| ' + prefix + r'(\d+) \| (.+)$', register, re.M)
         require([n for n, _ in rows] == [f'{i:02}' for i in range(1, count+1)], f'{prefix} register gap')
         require(all('](' in desc for _, desc in rows), f'{prefix} missing references')
+    for file, pattern, total, label in [
+        ('quality/non-functional-requirements.md', r'^\| NFR-(\d+) \|', 40, 'non-functional requirements'),
+        ('product/user-journeys.md', r'^## J(\d+) ', 12, 'journeys'),
+    ]:
+        ids = re.findall(pattern, read(ROOT / 'docs' / file), re.M)
+        require([int(i) for i in ids] == list(range(1, total+1)), f'Gap in {file}')
+        COUNTS[label] = len(ids)
     documents = [ROOT / 'README.md', ROOT / 'third-party/README.md', ROOT / '.specify/memory/constitution.md',
                  *ROOT.glob('docs/**/*.md'), *ROOT.glob('specs/**/*.md')]
     for path in documents:
@@ -89,7 +96,7 @@ def main():
             COUNTS['local links'] += 1
     print('Spec Kit document checks passed')
     print(', '.join(f'{n} {metric}' for metric, n in sorted(COUNTS.items())))
-    print('Q01–Q53 and D01–D03 are present and linked. Device tests are separate.')
+    print('Q01–Q53 and D01–D29 are present and linked. Device tests are separate.')
 
 
 if __name__ == '__main__':

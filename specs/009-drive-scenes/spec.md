@@ -49,6 +49,7 @@ I want timely suggestions, such as a higher-contrast scene when rain is forecast
 2. **Given** a dismissed suggestion, **When** the same condition repeats during the trip, **Then** the same prompt stays suppressed.
 3. **Given** guest mode, **When** the car approaches a driver's saved home, **Then** VELOX reveals neither the place nor a personal routine.
 4. **Given** an unanswered rain prompt, **When** updated forecasts repeat the same rain event, **Then** the prompt does not repeat.
+5. **Given** expired traffic data, **When** the last known incident matches a suggestion rule, **Then** no suggestion appears until fresh authorized data is available.
 
 ### Edge Cases
 
@@ -83,4 +84,4 @@ I want timely suggestions, such as a higher-contrast scene when rain is forecast
 
 ## Assumptions
 
-Manual routines work offline for local actions. Live traffic and weather depend on signed-in services. See [themes](../002-themes-personalization/spec.md), [sound](../006-audio-controls/spec.md), [voice](../008-ai-assistant/spec.md) and [trip context](../010-trip-intelligence/spec.md).
+Manual routines work offline for local actions. Live traffic and weather depend on signed-in services and fresh data from authorized free sources. A stale or unavailable feed cannot trigger a suggestion. See [themes](../002-themes-personalization/spec.md), [sound](../006-audio-controls/spec.md), [voice](../008-ai-assistant/spec.md) and [trip context](../010-trip-intelligence/spec.md).

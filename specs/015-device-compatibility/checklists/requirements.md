@@ -1,7 +1,7 @@
 # Specification quality checklist — Panel compatibility and performance
 
 **Reviewed** 2026-12-29\
-**Scope** [Feature 015](../spec.md) · 3 stories · 8 acceptance scenarios · 7 requirements · 4 measurable outcomes
+**Scope** [Feature 015](../spec.md) · 3 stories · 9 acceptance scenarios · 8 requirements · 5 measurable outcomes
 
 ## Content quality
 
@@ -13,8 +13,8 @@
 ## Requirement completeness
 
 - [x] No unresolved template questions remain.
-- [x] Requirements FR-001 through FR-007 describe testable behavior.
-- [x] Outcomes SC-001 through SC-004 have observable pass conditions.
+- [x] Requirements FR-001 through FR-008 describe testable behavior.
+- [x] Outcomes SC-001 through SC-005 have observable pass conditions.
 - [x] Success can be assessed independently of implementation choices.
 - [x] Every story has an independent test and explicit preconditions, action and outcome.
 - [x] Edge cases and interrupted or unavailable states are addressed.
@@ -30,6 +30,6 @@
 
 ## Review focus
 
-Test device reports after a firmware change and confirm actual core operation independently of optional equipment. Verify all timings on the lowest qualified panel.
+Test device reports after a firmware change and confirm actual core operation independently of optional equipment. Verify all timings on the lowest qualified panel. Log independent live vehicle and animated guidance frame rates under load. Recheck update policy after firmware changes.
 
-Cross-feature checks include [journeys J01, J02, J10](../../../docs/product/user-journeys.md). These checks review the written requirements. Application tests remain pending under the [release criteria](../../../docs/quality/release-criteria.md).
+Cross-feature checks include [journeys J01, J02, J10, J11](../../../docs/product/user-journeys.md). These checks assess the written requirements. See the [release criteria](../../../docs/quality/release-criteria.md) for delivery evidence.

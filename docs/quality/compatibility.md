@@ -7,6 +7,18 @@
 | Owner's 2025 aftermarket Android panel | Aftermarket installation running Android | Model, firmware, Android API, resolution, RAM, graphics support, steering controls, sensors, cameras and factory integrations | Awaiting physical qualification |
 | Launch regions | International scope, English interface | Country coverage, data rights, search quality, traffic, lane availability, region sizes | No verified coverage claims yet |
 
+## Candidate configurations
+
+| Tier | Android | Memory | CPU | Graphics target |
+|---|---|---|---|---|
+| Minimum | 9 or newer | 2 GB | ARM64 | Compatible OpenGL ES 3.0 |
+| Recommended | 11 or newer | 4 GB | ARM64 | OpenGL ES 3.1 or newer |
+| High-end | 13 or newer | 6–8 GB and above | ARM64 | Vulkan-capable |
+
+Confirm OS ABI support as well as CPU architecture. Check actual ABI packaging, native library alignment including 16 KB page-size configurations where applicable, firmware permission behavior and storage available for installation and regional updates. Separate the minimum OS used for compatibility tests from the current target SDK needed for updates. Network access is optional for the downloaded core on all tiers.
+
+Each supported configuration retains rich 3D and all six themes. Apply the [separate budgets](performance.md) for guidance and vehicle rendering. Cover landscape, portrait, ultrawide, both driver sides, day and night, full and reduced motion, and larger font settings. Validate English labels, km/h and mph, 12/24-hour clocks and Celsius/Fahrenheit. Keep interface text externalized for additional languages.
+
 ## Panel report
 
 Create one dated report per actual firmware and hardware combination. Record model and build, Android version, memory, graphics capabilities, tested orientation, physical dimensions, system insets, display density, driver side, launch mode and exact VELOX build. Do not collect a VIN or private phone identifiers.
@@ -19,14 +31,23 @@ Create one dated report per actual firmware and hardware combination. Record mod
 | Touch | All default actions on each supported shape | One tap, zero scrolling and measured feedback |
 | Factory priority | Start, reverse, warnings, wheel controls and app failure | No delayed or obscured safety function |
 | Parking | Trusted Park, Drive at zero, conflicting signals, missing gear and stale data | Valid evidence and safe setup path documented |
+| Application updates | Stable feed on startup, reconnect, scheduled and manual checks, source approval, Android installer and interrupted restart | Safe installation or clearly identified system restriction |
 | Optional equipment | Phone roles, radio, tuning, projection, lights, doors, voice and physical buttons | Report each separately |
 
 For each optional function distinguish **direct**, **read-only**, **factory handoff**, **permission required**, **temporarily unavailable**, **unsupported** and **unverified**. Verify the actual effect after a request. Provide a recheck after permissions or equipment change. A shortcut opening a radio app only verifies the handoff.
 
 For a panel lacking gear data, document the evidence source, minimum stationary interval, freshness cutoff and contrary signals. Test just below, at and above each boundary and after wake. A missing previously trusted gear feed cannot silently switch to a weaker rule. Without a validated path, report limited setup and keep detailed actions locked. A safety handoff failure rules out support.
 
+## Web compatibility
+
+Check public routes, direct URL reloads and browser back navigation on phones, tablets, desktop and actual panel browsers. Include at least 320 × 568, 390 × 844, 768 × 1024, 800 × 480, 1024 × 600, 1280 × 720, 1440 × 900 and 1920 × 720 CSS pixels. Test rotation, on-screen keyboard, touch, keyboard focus and zoom. Confirm no page-level horizontal overflow, clipped error states or unreachable action. Repeat at 200% text zoom. Retain the [accessibility checks](../design/accessibility.md) for contrast, labeling, motion and focus.
+
+Exercise camera permission granted, denied, revoked, no camera and unsupported camera access in a non-secure context. Test photo decoding and paste with a valid code, invalid file, expired invitation and a different origin. Verify passwordless login and invitation handling using separate test identities. A browser on a head unit cannot certify Park. Explain parked use to the driver, and require the panel to recheck parking before protected operations.
+
 ## Region report
 
 List map edition, update date, downloadable area, storage needs, attribution, supported address and place search, route types, spoken guidance, offline rerouting, lane data and live coverage separately. Run the offline trip in [J02](../product/user-journeys.md) and a cross-boundary trip. Explain any missing region before departure. Preserve the last usable region through an interrupted update. An unverified region cannot be advertised as fully supported.
+
+Use OpenStreetMap-derived regional packages built from a consistent edition. Verify attribution, redistribution rights and cost before each publication. Validate free authorized traffic feeds region by region. Remove expired live details while retaining offline estimates. Do not require a paid navigation API, an installed Google app or an account for public map downloads. Test any external Google Maps handoff separately.
 
 Compare new panel and region releases against [the acceptance gates](release-criteria.md). Never imply uniform device support from a year, brand, OS number or screen diagonal alone.

@@ -1,0 +1,43 @@
+# The VELOX public website
+
+The first visit should answer three questions. What will the cockpit look like? Can I preview my own car? Can I install VELOX on this panel today? The website also handles email verification and invitation review. Drivers should use it only while parked.
+
+[Website requirements](../../specs/017-public-website/spec.md) · [Vehicle catalog](vehicle-catalog.md) · [Frontend decisions](frontend.md) · [Acceptance journeys](../product/user-journeys.md)
+
+## First impression
+
+The cinematic blue hero places the car against a mountain road, leaving room for the headline, release status and actions. A single local landscape image provides the scenery and masked body color. Keep the car silhouette, horizon and headline readable at narrow and ultrawide crops. Visitors can try colors without opening a 3D viewer. The selected color carries into the cockpit concept on the same page.
+
+Let visitors reach Download and the theme preview directly. Explain the garage, offline maps, voice and media in short dialogs. Theme controls compare Modern, Clean, Futuristic, Elegant, Simple and Sport by day or night. Preserve familiar instrument and dock positions. The sample speed, connectivity icons and clock illustrate a design. They do not read the visitor's car.
+
+## Task pages
+
+| Destination | What matters first | Recovery and privacy |
+|---|---|---|
+| `/garage` | Quick picks, local search, model year, optional trim, paint and the chosen vehicle’s own artwork | Show a matching image when available. Otherwise show “Model in preparation” with no substitute. Keep browsing, variant and paint controls usable. Save and clear only in this browser |
+| `/download` | Release status, target hardware and parked installation steps | Show version and copyable SHA-256 for a published APK. When unavailable, keep setup guidance visible without a package link |
+| `/signup` and `/login` | One email field, then the numeric code | Provide a correction path, resend delay and explicit failures. No unverified session or automatic authorization of a panel |
+| `/account` | Identify the verified account and make sign-out easy to find | Return signed-out visitors to login. Remind users to sign out on shared screens and clear any separate local preview |
+| `/scan` | Start camera, choose a QR image or paste a first-party invitation | Decode locally. Show the panel name and purpose before approval. A passenger request still awaits the driver. Offer cancel, retry and permission alternatives |
+
+Keep the secondary pages lightweight. The scanner, account and garage have distinct loading states. Start the camera only when requested and stop it when the page is hidden, the scan completes or the visitor leaves. Avoid busy illustrations behind codes, email, error explanations or confirmation buttons.
+
+## Garage preview
+
+A white **2016 Honda Civic X 1.8 Oriel** and a silver **2007 Suzuki Cultus** give visitors a fast starting point. Retain an unspecified trim and fuel system for the Cultus. Both year and variant choices matter in overlapping generations. A catalog match cannot establish the accuracy of a mesh or the right to use a manufacturer logo.
+
+Only the local 2016–2018 Civic X and 2007 Cultus have dedicated studies in this preview. Label them as work in progress. All other vehicles remain searchable and selectable without substitute artwork. Require [reviewed models and matching images](vehicle-catalog.md) for all generations before launch.
+
+Use Three.js with physically based materials, automotive clear coat, studio reflections and a shadow under the car. Keep glass, wheels and lights independent of the paint. Render only on change. Support orbit, zoom, reset, full screen where available and keyboard alternatives. Release graphics resources on exit. Load the selected GLB only after **3D view**. Preserve color choice across views and make it easy to return to the image. A fixed poster can show the original paint, so keep the active swatch visible. Browsers with unavailable graphics retain the poster. The [Android garage](../../specs/003-vehicle-garage/spec.md) separately requires live 3D under normal load on supported 2 GB panels.
+
+## Visual and interaction review
+
+Use **UI/UX Pro Max** alongside the [VELOX design system](design-system.md) for hierarchy, contrast, spacing, responsive behavior and interaction review. Apply the [accessibility checks](accessibility.md) to real screens.
+
+- Use Space Grotesk for headings, Manrope for body copy and controls, and Syncopate for the wordmark. Keep the headline expressive and instructions plain. Load local font files.
+- Use deep blue-black backgrounds, bright text and a saturated blue primary action. Reserve the lighter blue for emphasis and focus. Pair color with a name, shape, check or pressed state. Test contrast over the brightest hero crop.
+- Use Motion for brief entrances and changes of theme caption. Honor reduced motion, including anchor scrolling. Focus, selection and status must remain clear with transitions disabled.
+- Keep desktop navigation visible while space allows. At smaller widths, group navigation in the menu and retain direct access to scanning. Let panels scroll vertically, including when a keyboard is visible. Give short landscape screens room for the primary action.
+- Follow a keyboard path from the skip link through every control. Verify dialog focus and return, visible form errors, large text, touch operation, denied camera and unavailable storage. Check 320, 390, 768, 1024 and 1440 pixel widths, plus 1024 × 600 and 1920 × 720 panels. Record any clipped action or horizontal page overflow.
+
+Use `web/site/README.md` for configuration, deployment and test commands. Record physical compatibility and hosted-service verification separately from browser previews.

@@ -47,6 +47,7 @@ With permission, I can find a recent caller or favorite and confirm an outgoing 
 
 1. **Given** two contacts named Sam, **When** the driver asks to call Sam, **Then** VELOX disambiguates, identifies the destination and waits for confirmation before dialing.
 2. **Given** denied contact access, **When** a call arrives, **Then** available call controls remain usable without exposing stored names or history.
+3. **Given** the panel exposes no direct call controls, **When** the driver chooses the available factory handoff, **Then** the existing phone application opens without requiring VELOX to become the default dialer.
 
 ### Edge Cases
 
@@ -59,7 +60,7 @@ With permission, I can find a recent caller or favorite and confirm an outgoing 
 ### Functional Requirements
 
 - **FR-001** VELOX MUST show paired devices, active call and music roles, connection progress and verified results. Allow parked discovery, pairing, preference selection, connection, disconnection and forgetting where supported.
-- **FR-002** VELOX MUST route restricted pairing, radio power, call or connection actions to the appropriate factory or Android screens where available and refresh state on return.
+- **FR-002** VELOX MUST route restricted pairing, radio power, call or connection actions to the appropriate factory or Android screens where available and refresh state on return. Keep existing phone software usable without requiring a change of default dialer.
 - **FR-003** VELOX MUST preserve split-role preferences where supported and offer an explicit quick switch on single-phone panels without interrupting active calls.
 - **FR-004** VELOX MUST expose answer, reject, microphone mute and hang-up as appropriate to the current call, mirroring supported steering-wheel controls.
 - **FR-005** During a call, VELOX MUST keep built-in navigation running in front wherever it controls the screen, pause or quiet entertainment and suspend assistant listening and speech. Keep turn prompts visual by default and allow quiet spoken prompts where supported.

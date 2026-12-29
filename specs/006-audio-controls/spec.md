@@ -47,6 +47,7 @@ While parked, I can tune bass, treble and speaker position, save the result, and
 
 1. **Given** an available equalizer and speaker controls, **When** the driver saves and recalls a preset, **Then** the supported values and their scope match the saved selection.
 2. **Given** a local-only equalizer, **When** the driver switches to factory radio, **Then** VELOX no longer indicates that the local preset affects the radio and offers the factory sound screen where available.
+3. **Given** a factory-only output, **When** a saved preset requests a local sound effect, **Then** that setting is skipped and the output keeps its existing sound.
 
 ### Edge Cases
 
@@ -64,7 +65,7 @@ While parked, I can tune bass, treble and speaker position, save the result, and
 - **FR-004** VELOX MUST restore only changes it made once all relevant interruptions have ended, provided the same source, device and user intent remain active.
 - **FR-005** Parked drivers MUST be able to preview, name, save, rename, reset and delete presets, including available equalizer bands, balance and fader. Cancelling a preview MUST restore previous settings where still supported.
 - **FR-006** Presets MUST identify output scope, show skipped controls and support recall through pinned actions, scenes and voice. Recall MUST preserve current volume and mute.
-- **FR-007** Unsupported controls MUST be identified or omitted with a factory handoff when available. Unconfirmed changes MUST never appear successful.
+- **FR-007** Unsupported controls MUST be identified or omitted with a factory handoff when available. Unconfirmed changes MUST never appear successful. Limit local-only sound effects to VELOX playback.
 
 ### Key Entities
 

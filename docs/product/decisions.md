@@ -60,11 +60,39 @@ The numbers preserve the order of the product interview. Follow a feature number
 
 ## Decisions after the interview
 
+D01–D03 record the first design discussion. D04 onward cover architecture, operating targets and distribution. The original three interfaces now have a fourth companion, the public website. Engineering targets and defaults need validation before release.
+
 | ID | Decision | Reference |
 |---|---|---|
 | D01 | Use a grouped Spec Kit collection with separate quality reviews. | [Index](requirements.md) |
 | D02 | Design across three surfaces, giving the cockpit first priority. | [Design system](../design/design-system.md) |
 | D03 | Set the frontend and rendering choices now. Keep broader architecture for a later discussion. | [Frontend choices](../design/frontend.md) |
+| D04 | Qualify Android 9 and later with a 64-bit ARM environment, 2 GB of RAM and compatible graphics. Compare 4 GB and 6 GB or larger panels. | [Panel targets](../quality/compatibility.md) |
+| D05 | Offer all six themes, customization, interactive garage and live 3D even at 2 GB. Reserve still imagery for preference, actual rendering failure or severe resource pressure. | [Vehicle](../../specs/003-vehicle-garage/spec.md) |
+| D06 | Measure the moving car layer separately. Target 15–30 fps and 50–75% scene resolution on 2 GB while animated guidance sustains at least 30 fps and controls remain sharp. | [Rendering targets](../quality/performance.md) |
+| D07 | Start with 1,000 accounts, 100 daily users and 25 simultaneous panels. Test 50 simultaneous panels plus web activity. | [Capacity](../operations/service-operations.md) |
+| D08 | Use managed cloud services with portable interfaces. Keep the panel authoritative for driving actions and operate one modular, stateless service. | [Architecture](../architecture/overview.md) |
+| D09 | Start on free allowances and keep total project infrastructure at or below USD 50 per month. Track downloads, storage, email and build costs alongside compute. | [Budget](../operations/service-operations.md) |
+| D10 | Favor runtime efficiency and reliability. Use Rust, Axum, Tokio and SQLx with typed contracts, database constraints and failure tests. | [Cloud stack](../architecture/cloud.md) |
+| D11 | Restore selected cloud categories after account login without a separate recovery code. Use managed encryption, resolve conflicts while parked and keep device-only secrets out of backups. | [Data ownership](../architecture/data.md) |
+| D12 | Use OpenStreetMap-derived regional data, MapLibre, Valhalla, Ferrostar and local search. Keep integrated navigation independent of paid navigation services. Begin with a small reproducible test region. | [Navigation](../architecture/navigation.md) |
+| D13 | Require free, authorized regional traffic feeds. Preserve local estimates and offer a handoff to installed Google Maps or another navigator. Use permitted free weather data and cache results. | [Map coverage](../../specs/004-navigation/spec.md) |
+| D14 | Distribute a signed Android installer directly first. Provide public download access without login or a Google Play dependency. | [Release flow](../../specs/016-application-updates/spec.md) |
+| D15 | Use Vosk for local wake and essential commands. Listen for the wake phrase only with VELOX visible, unlocked and call-free. Keep push-to-talk, offline essentials, direct personal AI connections and the one-touch provider test. | [Voice](../architecture/voice.md) |
+| D16 | Persist AI keys and account sessions on a panel only with a secure system lock or local VELOX PIN. Let drivers skip account and AI setup. Require a parked unlock for sensitive changes. | [Privacy](../security/privacy-and-security.md) |
+| D17 | Release VELOX-owned software under Apache 2.0. Assess map data, art, fonts, models, logos and third-party licenses individually. | [Release criteria](../quality/release-criteria.md) |
+| D18 | Keep client diagnostics local with manual redacted export and no automatic crash or analytics uploads. Retain only minimal operational and audit data on hosted services. | [Retention](../security/privacy-and-security.md) |
+| D19 | Host the official Rust runtime and web applications on Vercel Hobby for the personal, non-commercial project. Recheck eligibility, terms and capacity before launch or any change in use. | [Hosting](../architecture/cloud.md) |
+| D20 | Offer automatic in-app update checks, verified downloads and parked installation. Use unattended updates only where Android allows. Provide integrated system approval otherwise. | [Updater](../../specs/016-application-updates/spec.md) |
+| D21 | Default eligible update transfers to any connection on reconnect, including mobile hotspots. Offer unmetered-only mode, manual checks, pause, resume, retry and release notes. | [Update settings](../../specs/016-application-updates/spec.md) |
+| D22 | Use Supabase for PostgreSQL, Auth and Realtime and Cloudflare R2 for maps, other large assets and private backups. Keep expensive build jobs and persistent connections out of request handlers. | [Service boundaries](../architecture/cloud.md) |
+| D23 | Require administrator multi-factor authentication and isolate passenger sessions. Expire pairing and passenger QR requests after two minutes, email codes after ten minutes and voice confirmations after 15 seconds. Apply consent withdrawal, deletion and revocation across retries and restores. | [Security policy](../security/privacy-and-security.md) |
+| D24 | Aim for 99.5% monthly hosted availability. Start with 24-hour cloud recovery and recovery-point objectives, tested quarterly. Preserve offline use even during hosting pauses. | [Operating objectives](../operations/service-operations.md) |
+| D25 | Extend the existing Spec Kit collection with technical decisions, measurable quality requirements and separate verification evidence. Test all features privately before the full launch. | [Non-functional register](../quality/non-functional-requirements.md) |
+| D26 | Add the responsive public site for discovery, APK access, signup, login, account access and QR scanning. Separate authenticated panel approval from passenger admission. | [Website](../../specs/017-public-website/spec.md) |
+| D27 | Use UI/UX Pro Max alongside the VELOX design system to guide typography, hierarchy, accessible interactions, responsive layouts and review across phones, tablets, desktops and car panels. | [Design system](../design/design-system.md) · [Accessibility](../design/accessibility.md) |
+| D28 | Bundle a searchable Pakistan catalog with make, model, generation, years, variants, aliases and cleared logos. Require an accurate 3D model and matching image reviewed against real references for every generation, year and visible variant before public release. Never substitute a generic or unrelated vehicle. Q40’s fictional designs may appear only as standalone choices. Support a private multi-car garage with a primary car and a separate browser preview. Check the white 2016 Honda Civic X 1.8 Oriel and silver 2007 Suzuki Cultus without inferring its trim. | [Garage](../../specs/003-vehicle-garage/spec.md) · [Catalog](../design/vehicle-catalog.md) · [Website](../../specs/017-public-website/spec.md) |
+| D29 | Push an increasing stable `vMAJOR.MINOR.PATCH` tag to start GitHub release checks. After verification, publish a signed APK and signed update notice to all eligible compatible installations. Panels discover it on their next check and install only when safe. Keep percentage rollouts on a separate managed channel. | [Delivery process](../operations/testing-and-delivery.md) · [Updates](../../specs/016-application-updates/spec.md) |
 
 ## Interpretation notes
 
@@ -72,4 +100,8 @@ The numbers preserve the order of the product interview. Follow a feature number
 - Voice should never cause a phone call simply because a name was recognized. Answering an incoming call uses a deliberate accept action. Outgoing requests require confirmation.
 - Keeping navigation in front is the requirement. Visual guidance by default on calls is the proposed audio policy. A mandatory factory takeover remains outside VELOX control.
 - A location-aware suggestion can be dismissed. It cannot silently activate a scene. The service budget affects only the hosted action that consumed it.
-- Named manufacturers, deployment markets, minimum hardware and numeric service allowances require evidence or operator decisions. See the [release record](../quality/release-criteria.md).
+- Pakistan is the first vehicle catalog market. Manufacturer artwork, deployment regions, physical compatibility and numeric service allowances require evidence or operator decisions. See the [release record](../quality/release-criteria.md).
+- Android 9+, 2 GB and ARM64 describe the intended qualification floor. No RAM label alone proves support. The lowest supported tier must deliver a live vehicle under normal load.
+- Account login restores only selected synchronized data. The old device's PIN, phone pairing and provider keys never travel with a backup.
+- The 24-hour recovery objectives, retention periods, optional managed rollout percentages and numeric service targets are engineering defaults. Reassess them with provider evidence and private testing.
+- A free personal deployment does not restrict the Apache 2.0 license granted for VELOX-owned code. A deployment with different use must qualify for its own service terms.

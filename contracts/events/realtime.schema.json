@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VELOX v1 scoped change notification",
+  "description": "Proposed private notification for authorized recipients. Fetch current state before acting. No secrets or raw user content.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "eventId", "kind", "resourceId", "revision", "occurredAt"],
+  "properties": {
+    "version": {"const": 1},
+    "eventId": {"type": "string", "minLength": 1},
+    "kind": {
+      "enum": [
+        "admission.changed",
+        "catalog.changed",
+        "queueRequest.changed",
+        "passengerSession.closed",
+        "profile.changed",
+        "device.revoked",
+        "allowance.changed"
+      ]
+    },
+    "resourceId": {"type": "string", "minLength": 1},
+    "revision": {"type": "integer", "minimum": 1},
+    "occurredAt": {"type": "string", "format": "date-time"}
+  },
+  "examples": [
+    {
+      "version": 1,
+      "eventId": "example-event",
+      "kind": "queueRequest.changed",
+      "resourceId": "example-request",
+      "revision": 2,
+      "occurredAt": "2030-01-01T12:01:00Z"
+    }
+  ]
+}

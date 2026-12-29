@@ -1,7 +1,7 @@
 # Specification quality checklist — Launcher and dashboard
 
 **Reviewed** 2026-12-29\
-**Scope** [Feature 001](../spec.md) · 3 stories · 8 acceptance scenarios · 9 requirements · 3 measurable outcomes
+**Scope** [Feature 001](../spec.md) · 3 stories · 9 acceptance scenarios · 9 requirements · 3 measurable outcomes
 
 ## Content quality
 
@@ -30,6 +30,6 @@
 
 ## Review focus
 
-Start with projection unavailable and a known phone nearby. Check the same actions after a theme switch, a call and a camera takeover.
+Start with projection unavailable and a known phone nearby. Check the same actions after a theme switch, a call and a camera takeover. Repeat wake and reversal tests during an active update download.
 
-Cross-feature checks include [journeys J01, J03, J05](../../../docs/product/user-journeys.md). These checks review the written requirements. Application tests remain pending under the [release criteria](../../../docs/quality/release-criteria.md).
+Cross-feature checks include [journeys J01, J03, J05, J11](../../../docs/product/user-journeys.md). These checks assess the written requirements. See the [release criteria](../../../docs/quality/release-criteria.md) for delivery evidence.

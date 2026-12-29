@@ -1,25 +1,50 @@
 # Responsiveness and endurance protocol
 
-**Status** Targets only. No application measurements exist yet.
+**Status** Qualification targets. No Android application or panel timings have been measured. The [requirements register](non-functional-requirements.md) assigns NFR-001 through NFR-009 to these checks.
 
-| Measure | Start and end | Required result |
+## Driver-visible timing
+
+| Measure | Start and end | Target |
 |---|---|---|
-| Cold Home | Android hands off a fresh process through the first visible, responsive dock | At most 2 seconds |
-| Warm resume | Android resumes VELOX through a responsive current dashboard | At most 500 ms |
-| Touch feedback | Received touch through the first visible acknowledgement | At most 100 ms |
-| Animated guidance | Sustained moving map with active local playback and the selected visual tier | At least 30 frames per second |
-| High-capability motion | Same moving workload on capable hardware | Aim for 60 frames per second where sustainable |
-| Frequent task | From a VELOX driving view to triggering an available default essential | One touch, zero scrolls |
+| Cold Home | Android hands off a fresh process through the first visible, responsive dock | ≤ 2 seconds |
+| Warm resume | Android resumes VELOX through a responsive current dashboard | ≤ 500 ms |
+| Touch feedback | Received touch through the first visible acknowledgement | ≤ 100 ms |
+| Animated guidance | Sustained moving map with active local playback and the selected visual tier | ≥ 30 frames per second |
+| High-capability motion | Same moving workload on capable hardware | Aim for 60 fps where sustainable |
+| Frequent task | From a driving view to triggering an available default essential | One touch, zero scrolls |
+| Local voice | Final local recognition result through dispatch or a required confirmation prompt | p95 ≤ 300 ms |
+| Local reads | Request through materialized result for profile, current playlist page and saved-place list | p95 ≤ 50 ms per query class |
+| Theme change | Selection through visibly applied cached theme with active controls | ≤ 500 ms |
+| Offline reroute | Confirmed route departure through a usable new maneuver toward the same stops | p95 ≤ 5 seconds within published coverage |
 
-Exclude panel boot, a mandatory factory takeover and a remote provider's completion time from the corresponding app metric. Report them separately if they affect perceived usability. A press acknowledgement cannot imply the requested external action succeeded.
+Exclude panel boot, mandatory factory takeover and remote provider completion from the relevant local metric. Report them separately when they affect perceived usability. A press acknowledgement cannot imply the requested external action succeeded.
 
-## Proposed repeatable test method
+## Independent graphics budgets
 
-1. Use an optimized release build with representative local data. Record hardware, Android build, available memory, free storage, power state, temperature, visual tier, theme and permissions. Use the lowest proposed supported configuration and a higher-capability comparison.
-2. Measure ten fresh launches and ten sleep/resume cycles. Include a disconnected phone, no internet, missing artwork and a protected profile. Record every sample and the worst result. A decorative placeholder does not count as usable Home.
-3. Exercise each essential action twenty times across Home and guidance. Confirm feedback timing separately from final response. Recheck with volume buttons, an incoming call and an interrupted scene.
-4. Simulate a 30-minute trip with animated guidance, playback, turn prompts, scene changes and a warm panel. Record frames per second in active five-second windows, frame-time spikes, audio interruptions, memory and thermal behavior. Exclude intentionally still content. Identify each miss and visual quality change.
-5. Repeat scene entry and exit, app switching and camera takeover twenty times. Inspect for retained models, rising memory, black frames and stalled controls. Run camera and hardware checks on a safe stationary test rig.
-6. Repeat with the model unavailable. Keep the dock, navigation and audio usable. If needed shed reflections, shadows, render resolution and ornamental animation before using a still image. Never degrade text or touch reach.
+All supported panels must offer all six themes, interactive customization and live vehicle graphics. RAM selects a starting point. Runtime load determines adjustments.
 
-The timing thresholds apply to each measured required sample under supported conditions. Preserve individual results alongside distributions. A failed core target requires corrective work and retest or an explicit change to the supported-device list. Test repetitions are protocol defaults and can be revised with recorded rationale.
+| Target | 2 GB | 4 GB | 6 GB and above |
+|---|---|---|---|
+| Dashboard during motion | 30–60 fps | Aim for 60 fps | Aim for 60 fps |
+| Animated guidance | ≥ 30 fps | 30–60 fps | Aim for 60 fps |
+| Active 3D scene | 15–30 fps | 30–60 fps | Aim for 60 fps |
+| Car layer linear resolution | 50–75% | 75–100% | 100% |
+| Typical texture dimension | 512–1024 px | 1024–2048 px | Up to 4096 px |
+| Reflections | Baked or simplified | Hybrid | Enhanced |
+| Shadows | Baked or limited | Dynamic where sustainable | Enhanced |
+
+Texture dimensions and resolution ranges are engineering defaults for tuning. Never downsample the dock, guidance, gauges or text with the vehicle layer. A stopped or occluded scene renders only on demand. Count actual changes in a moving scene independently from map frames and display refreshes.
+
+Use GPU capabilities, available RAM, density, measured frame times, memory pressure, concurrent workloads and thermal status where available. First reduce reflections and shadows, then resolution, model detail and motion cadence within the appropriate budgets. Recover detail gradually when headroom returns. A still vehicle is reserved for explicit preference, a failed asset or renderer, or severe resource pressure. Static operation under normal load cannot qualify a 2 GB device for rich visuals. Record the trigger, duration and recovery of every forced fallback.
+
+## Proposed reproducible test method
+
+1. Use an optimized release build with baseline profiles. Record hardware, firmware, available memory, storage, power, temperature, light mode, driver side, theme, graphics tier, permissions and dataset editions. Include a 2 GB physical panel and a higher-capability comparison.
+2. Measure ten fresh launches and ten wake cycles. Include a disconnected phone, missing artwork, no network and a protected profile. A placeholder cannot count as usable Home.
+3. Exercise each available essential action twenty times across Home and guidance. Separate feedback timing from the verified effect. Recheck with a call, physical controls and interrupted scenes. Switch among all six cached themes with the same dock.
+4. Measure at least 100 repetitions per percentile workload. Include all offline command categories, a populated personal profile and urban and intercity deviations within the declared supported region. Record failed attempts, recognition errors and route lengths separately. Use the nearest-rank 95th percentile of sorted timings, reporting both p95 and worst case per workload.
+5. Run a 30-minute moving route with playback, prompts, a warm panel and an active car layer where visible. Measure map and vehicle frames in active five-second windows. Exclude intentionally still intervals only. Record dropped frames, audio gaps, peak memory and each visual change.
+6. Continue through at least four hours of mixed use, including twenty cycles of garage entry and exit, app switching, wake and factory takeover. Exercise downloads, voice and loss of connectivity. Compare memory after repeated returns to the same resting state to identify retained models or unbounded growth. Force pressure and missing assets separately. Preserve controls, audio and guidance. Check idle traces for unsolicited redraws.
+7. Use a safe stationary test rig for interruptions and simulated driving. Store the evidence locally with synthetic data. Compare thermal behavior with the same run under reduced visual load. Record unsupported sensors as unavailable.
+
+For absolute limits retain every sample and investigate each miss. Timeouts and failures cannot count as passes. Repeat thresholds are protocol defaults. A failed core target requires correction and retest or removal of the affected combination from the published compatibility list. Changing the supported list cannot replace testing the 2 GB tier.

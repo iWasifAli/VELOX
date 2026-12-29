@@ -17,7 +17,7 @@ def load(rel, key, group, label, number=''):
     if not path.is_file():
         missing.append(str(rel))
         return
-    md = path.read_text()
+    md = path.read_text(encoding='utf-8')
     data = subprocess.check_output(['pandoc', '-f', 'gfm', '-t', 'html5', '--wrap=none'], input=md, text=True)
     tree = html.fragment_fromstring(data, create_parent='div')
     header = tree.find('h1')
@@ -29,7 +29,7 @@ def load(rel, key, group, label, number=''):
                group=group, path=path, ids={}, md=md)
     docs[path] = doc
     def assign(el, raw):
-        slug = raw if raw == key else key + '-' + raw
+        slug = key + '-' + raw
         doc['ids'][raw.lower()] = slug
         el.set('id', slug)
     for el in tree.xpath('//*[@id]'):
@@ -41,7 +41,7 @@ def load(rel, key, group, label, number=''):
         tree.remove(header)
     for el in tree.xpath('.//li/strong[1] | .//li/p/strong[1] | .//td[1]'):
         identifier = el.text_content().strip().rstrip(':')
-        if re.fullmatch(r'(?:FR-\d+|SC-\d+|Q\d+)', identifier) and identifier.lower() not in doc['ids']:
+        if re.fullmatch(r'(?:(?:FR|SC|NFR|ADR)-\d+|[QD]\d+)', identifier) and identifier.lower() not in doc['ids']:
             assign(el, identifier.lower())
             el.set('class', 'identifier')
     for idx, el in enumerate(tree.xpath('.//p|.//li|.//tr')):
@@ -55,22 +55,46 @@ def load(rel, key, group, label, number=''):
         area.append(tbl)
     for pre in tree.iter('pre'):
         pre.set('tabindex','0')
+        if 'mermaid' in pre.classes:
+            pre.set('aria-label', 'Mermaid diagram source')
     return doc
+
+
+# A curated order for the main chapters, with new pages automatically added
+# to their section. Preserve the public anchors of the original reader.
+chapters = {
+    'product': ['vision', 'constitution', 'requirements', 'user-journeys', 'decisions'],
+    'design': ['design-system', 'themes', 'motion', '3d-guidelines', 'accessibility', 'frontend', 'website'],
+    'architecture': ['overview', 'android', 'cloud', 'data', 'contracts', 'navigation', 'voice', 'decisions', 'delivery'],
+    'quality': ['non-functional-requirements', 'compatibility', 'performance', 'release-criteria'],
+    'security': ['privacy-and-security'],
+    'operations': ['service-operations', 'testing-and-delivery'],
+}
+labels = {
+    'vision': 'Vision', 'requirements': 'Requirements', 'decisions': 'Decision register',
+    'user-journeys': 'User journeys', '3d-guidelines': '3D guidelines', 'motion': 'Motion',
+    'themes': 'Themes', 'design-system': 'Design system', 'accessibility': 'Accessibility',
+    'frontend': 'Frontend toolkit', 'website': 'Public website', 'compatibility': 'Compatibility',
+    'performance': 'Performance', 'release-criteria': 'Release criteria',
+}
 
 load('docs/product/vision.md', 'vision', 'Product', 'Vision')
 load('.specify/memory/constitution.md', 'constitution', 'Product', 'Constitution')
-load('docs/product/requirements.md', 'requirements', 'Product', 'Requirements')
-load('docs/product/user-journeys.md', 'user-journeys', 'Product', 'User journeys')
-load('docs/product/decisions.md', 'decisions', 'Product', 'Decision register')
-for name,label in [('design-system','Design system'),('themes','Themes'),('motion','Motion'),
-                   ('3d-guidelines','3D guidelines'),('accessibility','Accessibility'),('frontend','Frontend toolkit')]:
-    load('docs/design/'+name+'.md', name,'Design',label)
+for path in sorted((ROOT / 'docs').rglob('*.md')):
+    if path in docs:
+        continue
+    rel = path.relative_to(ROOT / 'docs').with_suffix('')
+    folder = rel.parts[0]
+    group = folder.title() if folder in chapters else 'Reference'
+    key = '-'.join(rel.parts)
+    if folder in ('product', 'design', 'quality') and len(rel.parts) == 2 and rel.name in labels:
+        key = rel.name
+    load(path.relative_to(ROOT), key, group, labels.get(key, ''))
+
 specs=[]
 for f in sorted((ROOT/'specs').glob('*/spec.md')):
     n = f.parent.name.split('-')[0]
     specs.append(load(f.relative_to(ROOT),'feature-'+n,'Features','',n))
-for name, label in [('compatibility','Compatibility'),('performance','Performance'),('release-criteria','Release criteria')]:
-    load('docs/quality/'+name+'.md', name, 'Quality', label)
 for d in specs:
     load((d['path'].parent/'checklists/requirements.md').relative_to(ROOT),'review-'+d['number'],'Review',d['label'],d['number'])
 
@@ -92,11 +116,16 @@ for d in docs.values():
             if frag and frag not in dest['ids']:
                 links_skipped.add(f"{d['key']} → {target.name}#{frag}")
             link.set('href','#'+dest['ids'].get(frag,dest['key']))
-        else:
-            links_skipped.add(f"{d['key']} → {link.get('href')}")
+        elif target.is_relative_to(ROOT) and target.exists() and target.suffix.lower() != '.md':
+            # The offline book contains the docs, not the source tree.
             link.tag='span'
             link.attrib.pop('href',None)
-    for heading in tree.xpath('.//h2|.//h3|.//h4'):
+            filename = target.relative_to(ROOT).as_posix()
+            if filename != link.text_content().strip():
+                etree.SubElement(link, 'code', {'class': 'source-path'}).text = filename
+        else:
+            links_skipped.add(f"{d['key']} → {link.get('href')}")
+    for heading in tree.xpath('.//h2|.//h3|.//h4|.//h5|.//h6'):
         if 'id' in heading.attrib:
             anchor=etree.SubElement(heading,'a',{'class':'pin','href':'#'+heading.get('id'),'aria-label':'Link to this section'})
             anchor.text=' #'
@@ -139,7 +168,7 @@ main{margin-left:var(--side);padding:calc(var(--top) + 28px) clamp(24px,4.5vw,90
 #cover .tag{color:var(--teal)}
 #cover h1{font-size:clamp(34px,4.1vw,58px);font-weight:680;line-height:1.06;letter-spacing:-.046em;margin:22px 0 15px}
 #cover p{font-size:15px;color:#b9d5dd;margin:0}
-#cover .art{width:51%;position:absolute;right:1%;top:6%;height:72%;z-index:-1}
+#cover .art{width:51%;position:absolute;right:1%;top:6%;height:63%;z-index:-1}
 #stats{display:flex;gap:14px 28px;align-items:baseline;flex-wrap:wrap;border-top:1px solid #314a54;padding-top:18px;margin-top:32px;color:#cfdee2;font-size:13px}
 #stats strong{font:600 17px var(--mono);margin-right:5px;color:#fff}
 article{padding:45px 0 36px;border-bottom:1px solid var(--line);scroll-margin-top:var(--top)}
@@ -157,13 +186,15 @@ article hr{margin:28px 0;border:0;border-top:1px solid var(--line)}
 article blockquote{margin:16px 0;padding:6px 20px;border-left:3px solid var(--link);background:var(--soft)}
 article :target{background:var(--tint);border-radius:3px}
 article .pin{text-decoration:none;opacity:0;font-size:.84em}
-article :is(h2,h3,h4):hover .pin,.pin:focus{opacity:1}
+article :is(h2,h3,h4,h5,h6):hover .pin,.pin:focus{opacity:1}
 article[data-group=Features] h1+p{background:var(--soft);border-left:3px solid var(--link);padding:13px 20px;line-height:1.65;font-size:15px}
 article .identifier,code{font: .9em/1.4 var(--mono);color:var(--link)}
 article .identifier{font-weight:650;white-space:nowrap}
 code{padding:.12em .32em;border-radius:4px;background:var(--soft)}
+.source-path{margin-left:.35em;color:var(--muted)}
 pre{overflow:auto;white-space:pre;background:var(--soft);padding:19px;border-radius:10px;line-height:1.3}
 pre code{padding:0;color:var(--ink)}
+pre.mermaid::before{content:"Mermaid diagram source";display:block;margin-bottom:.8em;color:var(--muted);font:600 13px system-ui}
 .table-wrap{margin:18px 0 24px;border:1px solid var(--line);border-radius:10px;overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:14.5px;line-height:1.46;overflow-wrap:break-word}
 th,td{text-align:left;vertical-align:top;padding:12px 15px}
@@ -271,7 +302,7 @@ function filter(){
     a.hidden=!full.includes(q);
     if(!a.hidden){
       count++;
-      const match=q&&Array.from(el.querySelectorAll('h1,h2,h3,li,p,tr')).find(e=>clean(e.textContent).includes(q));
+      const match=q&&Array.from(el.querySelectorAll('h1,h2,h3,h4,h5,h6,li,p,tr')).find(e=>clean(e.textContent).includes(q));
       a.href='#'+(match?.id||el.id);
     } else a.href='#'+el.id;
   }
@@ -319,14 +350,20 @@ addEventListener('load',sync);
 """
 def count(pattern):
     return sum(len(re.findall(pattern,d['md'],re.M|re.I)) for d in specs)
-counts = [(len(specs),'features'),(count('^### User Story'),'stories'),(count(r'\*\*FR-\d+\*\*'),'requirements'),(count(r'\*\*Given\*\*'),'scenarios')]
+nfr_count = sum(len(re.findall(r'^\| NFR-\d+ \|', d['md'], re.M)) for d in docs.values())
+counts = [(len(specs),'features'), (count('^### User Story'),'stories'),
+          (count(r'\*\*FR-\d+\*\*'),'functional requirements'), (nfr_count,'quality requirements'),
+          (count(r'\*\*Given\*\*'),'scenarios'), (count(r'\*\*SC-\d+\*\*'),'outcomes')]
 stats = ''.join(f'<span><strong>{num}</strong>{label}</span>' for num,label in counts)
 nav = ''
 body = ''
-for group in ['Product','Design','Features','Quality','Review']:
+for group in ['Product','Design','Features','Architecture','Quality','Security','Operations','Reference','Review']:
     group_docs = [d for d in docs.values() if d['group']==group]
     if not group_docs:
         continue
+    if group.lower() in chapters:
+        order = {name: i for i, name in enumerate(chapters[group.lower()])}
+        group_docs.sort(key=lambda d: order.get(d['path'].stem, len(order)))
     nav += f'<section><h2>{group}</h2>'
     for d in group_docs:
         key,num,label = d['key'],d['number'],esc(d['label'])
@@ -358,7 +395,7 @@ out = f'''<!doctype html>
 <section id="cover">
 <div class="tag">VELOX &nbsp; / &nbsp; Draft</div>
 <h1>Product <br>specifications</h1>
-<p>Android cockpit for aftermarket panels</p>
+<p>Android cockpit, website and cloud services</p>
 {car}<div id="stats">{stats}</div>
 </section>
 {body}

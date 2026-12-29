@@ -30,8 +30,9 @@ A driver installing VELOX wants to discover whether calls, radio, sound tuning a
 **Acceptance Scenarios**
 
 1. **Given** slow vehicle asset loading, **When** the dashboard starts, **Then** essential controls work independently of the car, online services and phone connection.
-2. **Given** sustained visual load, **When** performance falls, **Then** reflections, shadows, resolution and motion can reduce through to a still car while navigation and essential controls stay usable.
+2. **Given** sustained visual load, **When** performance falls, **Then** vehicle reflections, shadows, resolution and motion adapt independently while navigation and essential controls stay usable. A static vehicle requires severe resource pressure, rendering failure or an explicit preference.
 3. **Given** portrait, horizontal or ultrawide displays, **When** the driver changes driving side or units while parked, **Then** controls stay readable and reachable and the new preferences survive wake.
+4. **Given** a 2 GB panel under normal load, **When** a live vehicle is visible alongside an animated route and local playback, **Then** the vehicle can run at 15–30 frames per second while guidance sustains at least 30 and the dock remains sharp.
 
 ### User Story 3 - Recover after a firmware or permission change (Priority: P2)
 
@@ -57,10 +58,11 @@ A driver installing VELOX wants to discover whether calls, radio, sound tuning a
 - **FR-001** The public compatibility list MUST identify tested panel and firmware combinations, available display formats, launch mode, test date and limitations. Unknown combinations MUST remain unverified.
 - **FR-002** To qualify for core support, a panel MUST provide reliable Home or app operation, navigation, local audio, essential touch controls and unobstructed factory safety handoffs. Optional integrations MUST be reported separately.
 - **FR-003** Setup and Settings MUST distinguish direct control, read-only status, factory handoff, missing permission, temporary unavailability and unsupported or unverified functions. Offer a recheck after relevant changes.
-- **FR-004** Report support for Bluetooth calling and music roles, player and radio control, sound tuning, steering-wheel actions, projection shortcuts, positioning, parking evidence, voice and available door or light status. Never imply successful execution without confirmation.
+- **FR-004** Report update permission requirements, Bluetooth calling and music roles, player and radio control, sound tuning, steering-wheel actions, projection shortcuts, positioning, parking evidence, voice and available door or light status. Never imply successful execution without confirmation.
 - **FR-005** VELOX MUST adapt to landscape, portrait and ultrawide panels, left- or right-hand driving layouts, English labels, km/h or mph, and regional clock and temperature formats.
-- **FR-006** Each theme MUST retain a usable low-detail presentation and reduced-motion option. On capable devices target 60 frames per second where sustainable. Preserve audio, navigation and input priority during visual degradation.
+- **FR-006** Every supported tier including 2 GB MUST offer all themes, an interactive garage and live vehicle rendering with adaptive detail and reduced-motion options. On capable devices target 60 frames per second where sustainable. Preserve audio, navigation and input priority during visual degradation.
 - **FR-007** Panel qualification MUST document startup, resume, touch response and guidance performance under concurrent audio and graphics load. Record the validated source, minimum stationary interval and freshness threshold for each parking signal. Test the boundaries and verify camera and warning priority during start, wake and interruptions. Mark panels without a safe setup path as limited and identify unavailable functions.
+- **FR-008** The minimum qualification target is an Android 9 or later panel with a 64-bit ARM environment, 2 GB RAM and compatible graphics. Report actual measured results per panel separately from nominal specifications.
 
 ### Key Entities
 
@@ -75,7 +77,8 @@ A driver installing VELOX wants to discover whether calls, radio, sound tuning a
 - **SC-002** Essential touches show feedback within 100 milliseconds. Animated guidance sustains at least 30 frames per second with local playback active.
 - **SC-003** Every tested display and driving-side combination keeps all essential actions reachable without scrolling. No tested unavailable feature falsely indicates success.
 - **SC-004** Every listed configuration passes the core checks and documents its verified optional capabilities.
+- **SC-005** In a four-hour endurance run each supported tier keeps the driving controls and safety handoffs usable. The 2 GB tier retains live 3D at 15–30 frames per second in active vehicle scenes under normal mixed load.
 
 ## Assumptions
 
-The owner's 2025 aftermarket panel is a candidate for testing. Its model, firmware, memory and capabilities remain unverified. See [launcher](../001-launcher-dashboard/spec.md), [themes](../002-themes-personalization/spec.md) and [safety](../014-safety-privacy/spec.md).
+The owner's 2025 aftermarket panel is a candidate for testing. Its model, firmware, memory and capabilities remain unverified. See [launcher](../001-launcher-dashboard/spec.md), [themes](../002-themes-personalization/spec.md) and [safety](../014-safety-privacy/spec.md). The [website](../017-public-website/spec.md) distinguishes these targets from tested support. [Application updates](../016-application-updates/spec.md) are subject to system approval and panel policy.

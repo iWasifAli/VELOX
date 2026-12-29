@@ -8,6 +8,7 @@ That sequence is the standard for VELOX. Delight belongs in the car's stance, th
 
 | Person | What they can count on |
 |---|---|
+| Visitor | Public APK availability, parked setup help and a way to scan a panel or passenger code |
 | Daily driver | One-touch essentials, familiar placement, voice commands and offline guidance |
 | Second driver | Independent layout, sound, destinations and history with a protected profile |
 | Guest driver | A neutral cockpit with local essentials and no inherited personal information |
@@ -17,12 +18,16 @@ That sequence is the standard for VELOX. Delight belongs in the car's stance, th
 
 ## Product promise
 
-- Install a single app on an aftermarket Android panel. Use it as Home when allowed. Keep an exit to the original interface.
+- Install a signed app once from the public site. Use it as Home where supported. Keep an exit to the original interface. Receive each compatible stable version through automatic checks or Settings, with installation deferred until parked and Android approval when required.
 - Bring up a useful cockpit before artwork, a phone, login or location becomes available. Give navigation the largest area during a route, even while talking.
-- Make the car feel personal. Six distinct instrument designs, an editable 3D garage and reversible Drive Scenes share the driver's control arrangement.
+- Make the car feel personal. Six distinct instrument designs, an editable 3D garage and reversible Drive Scenes share the driver's control arrangement. Every supported panel, including the 2 GB tier, gets live 3D with adaptive rendering.
 - Complete ordinary interactions by touch or local voice. Optional AI adds contextual requests with a provider chosen by the driver.
 - Offer VELOX-hosted online services free of ads and subscriptions. A driver supplies only their own AI connection if desired. External providers may charge them.
-- Publish internationally in English with declared coverage by region, device and firmware. Support both driver sides and regional formats from launch.
+- Release VELOX-owned software under Apache 2.0. Publish internationally in English with declared coverage by region, device and firmware. Support both driver sides and regional formats from launch.
+
+## Delivery today
+
+The [website](../../specs/017-public-website/spec.md) is the first implemented interface. It provides product discovery, release status and entry points for email verification and QR scanning. A signed public APK, production authentication configuration and live pairing services are still required to complete real installations and approvals. The cockpit, cloud services and other interfaces are specified for development. See the [architecture](../architecture/overview.md) and [quality targets](../quality/non-functional-requirements.md).
 
 ## Scope and evidence
 

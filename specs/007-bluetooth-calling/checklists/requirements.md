@@ -1,7 +1,7 @@
 # Specification quality checklist — Bluetooth devices and hands-free calls
 
 **Reviewed** 2026-12-29\
-**Scope** [Feature 007](../spec.md) · 3 stories · 8 acceptance scenarios · 7 requirements · 3 measurable outcomes
+**Scope** [Feature 007](../spec.md) · 3 stories · 9 acceptance scenarios · 7 requirements · 3 measurable outcomes
 
 ## Content quality
 
@@ -30,6 +30,6 @@
 
 ## Review focus
 
-Try an incoming call during guidance with two phones, then one. Repeat with revoked contact access. Check the visible route and the audio source after hang-up.
+Try an incoming call during guidance with two phones, then one. Repeat with revoked contact access. Check the visible route and the audio source after hang-up. Keep the default factory dialer valid throughout each test.
 
-Cross-feature checks include [journeys J03, J06](../../../docs/product/user-journeys.md). These checks review the written requirements. Application tests remain pending under the [release criteria](../../../docs/quality/release-criteria.md).
+Cross-feature checks include [journeys J03, J06](../../../docs/product/user-journeys.md). These checks assess the written requirements. See the [release criteria](../../../docs/quality/release-criteria.md) for delivery evidence.
