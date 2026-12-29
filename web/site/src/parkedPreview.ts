@@ -1,7 +1,6 @@
-import { digest, releases } from './stable'
+import { digest, releaseCode, releases } from './stable.js'
 
-const name = '0.1.0-alpha.1'
-const url = releases + '/download/v' + name + '/velox-preview.apk'
+export const previewSigner = '24e23208e9f7c9b35d10dcd3df7e4283fde369877d7fcf96173bb94e99a6eea0'
 export const previewPackage = 'work.velox.launcher.preview'
 
 // Reviewed at publication and bundled with the site. This is never an update notice.
@@ -11,9 +10,17 @@ export function parkedPreview(value: unknown) {
   }
   const row = value as Record<string, unknown>
   const { sha256: sha, certificateSha256: signer, sizeBytes: size } = row
-  if (row.version !== name || row.packageName !== previewPackage || row.url !== url ||
+  const name = row.version
+  if (typeof name !== 'string') return null
+  const match = /^([0-9.]+)-(alpha|beta|rc)\.([1-9][0-9]?)$/.exec(name)
+  if (!match) return null
+  const code = (releaseCode(match[1]) - 1000) * 300 +
+    ['alpha', 'beta', 'rc'].indexOf(match[2]) * 100 + Number(match[3])
+  if (code < 1 || code > 2_100_000_000) return null
+  const url = releases + '/download/v' + name + '/velox-preview.apk'
+  if (row.packageName !== previewPackage || row.url !== url ||
       typeof sha !== 'string' || !digest.test(sha) ||
-      typeof signer !== 'string' || !digest.test(signer) ||
+      signer !== previewSigner ||
       typeof size !== 'number' || !Number.isInteger(size) || size < 1 || size > 256 * 1024 * 1024) {
     return null
   }

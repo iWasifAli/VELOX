@@ -1,6 +1,8 @@
-import { createPublicKey, verify } from 'node:crypto'
+import { createHash, createPublicKey, verify } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { digest, releaseCode, releases, stableRelease } from '../src/stable.js'
+import metadata from '../src/parked-preview.json' with { type: 'json' }
+import { parkedPreview } from '../src/parkedPreview.js'
 
 const latest = 'https://api.github.com/repos/iWasifAli/VELOX/releases/latest'
 const cdn = new Set([
@@ -94,6 +96,32 @@ export async function currentRelease(env: NodeJS.ProcessEnv) {
   return doc
 }
 
+// Bind permission to the exact reviewed APK, including for tabs running an older bundle.
+export async function publicRelease(env: NodeJS.ProcessEnv) {
+  const stable = await currentRelease(env)
+  if (stable) return stable
+  if (env.VERCEL_ENV !== 'production' || !Object.keys(metadata).length) return { preview: null }
+  const preview = parkedPreview(metadata)
+  check(preview)
+  const tag = 'v' + preview.name
+  const bytes = await read(latest.replace('/latest', '/tags/' + tag), 256 * 1024, AbortSignal.timeout(3500))
+  check(bytes)
+  const row = JSON.parse(bytes.toString('utf8'))
+  check(row.tag_name === tag && row.html_url === preview.notes && row.published_at &&
+    row.prerelease === true && row.draft === false && Array.isArray(row.assets))
+  const checksum = preview.sha + '  velox-preview.apk\n'
+  for (const [suffix, size, sha] of [
+    ['', preview.size, preview.sha],
+    ['.sha256', checksum.length, createHash('sha256').update(checksum).digest('hex')],
+  ] as const) {
+    const matches = row.assets.filter((asset: { name: string }) => asset.name === 'velox-preview.apk' + suffix)
+    check(matches.length === 1 && matches[0].state === 'uploaded' &&
+      matches[0].browser_download_url === preview.url + suffix && matches[0].size === size &&
+      matches[0].digest === 'sha256:' + sha)
+  }
+  return { preview: metadata }
+}
+
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   res.setHeader('Cache-Control', 'no-store')
   if (req.method !== 'GET' || req.url?.includes('?')) {
@@ -103,7 +131,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
   res.setHeader('Content-Type', 'application/json')
   try {
-    const result = await currentRelease(process.env)
+    const result = await publicRelease(process.env)
     // Public data only. No stale-while-revalidate on withdrawn releases.
     res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=120, must-revalidate')
     res.end(JSON.stringify(result))
