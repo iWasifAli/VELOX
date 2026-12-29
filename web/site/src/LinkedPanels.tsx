@@ -5,6 +5,7 @@ import { Monitor, RefreshCw } from 'lucide-react'
 import { z } from 'zod'
 import { api } from './config'
 import { AccountSection } from './AccountSection'
+import { currentToken } from './session'
 
 const panel = z.object({
   deviceId: z.uuid().toLowerCase(),
@@ -34,6 +35,7 @@ export function LinkedPanels({ session, client }: Props) {
 }
 
 function PanelList({ session, client }: Props) {
+  const owner = session.user.id
   const [devices, setDevices] = useState<Device[]>([])
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
@@ -63,25 +65,19 @@ function PanelList({ session, client }: Props) {
         : 'Could not load linked panels. Check your connection and refresh the list.'
       // The session storage backing Supabase can change while the dialog or the network is pending.
       async function verifySession() {
-        const { data, error } = await client.auth.getSession()
+        const token = await currentToken(client, owner)
         if (request.signal.aborted) throw new Error()
-        const active = data.session
-        if (
-          error ||
-          !active ||
-          active.user.id !== session.user.id ||
-          active.access_token !== session.access_token ||
-          (active.expires_at ?? 0) * 1000 <= Date.now()
-        ) {
+        if (!token) {
           message = sessionError
           throw new Error()
         }
+        return token
       }
       try {
-        await verifySession()
+        const token = await verifySession()
         const response = await fetch(api + '/v1/devices' + (device ? '/' + device.deviceId : ''), {
           method: device ? 'DELETE' : 'GET',
-          headers: { Authorization: 'Bearer ' + session.access_token },
+          headers: { Authorization: 'Bearer ' + token },
           credentials: 'omit',
           redirect: 'error',
           cache: 'no-store',
@@ -113,7 +109,7 @@ function PanelList({ session, client }: Props) {
         }
       }
     },
-    [client, session],
+    [client, owner],
   )
 
   useEffect(() => {

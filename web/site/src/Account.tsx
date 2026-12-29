@@ -7,7 +7,11 @@ import { AccountPrivacy } from './AccountPrivacy'
 import { AccountUsage } from './AccountUsage'
 import { LinkedPanels } from './LinkedPanels'
 import { routePath } from './routes'
-import { useSession } from './session'
+import { endSession, useSession } from './session'
+
+function notice(key: string) {
+  try { return sessionStorage.getItem(key) === '1' } catch { return false }
+}
 
 export default function Account() {
   const { pathname: path, state } = useLocation()
@@ -20,10 +24,18 @@ export default function Account() {
   const [wait, setWait] = useState(0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [closed] = useState(() => sessionStorage.getItem('velox.closed') === '1')
+  const [closed] = useState(() => notice('velox.closed') || location.hash === '#closed-warning')
+  const [warning] = useState(() => notice('velox.signout-warning') ||
+    ['#signout-warning', '#closed-warning'].includes(location.hash))
+  const [limited, setLimited] = useState(false)
+  const blocked = wait > 0 && (limited || !sent)
   useEffect(() => {
-    if (closed) sessionStorage.removeItem('velox.closed')
-  }, [closed])
+    if (!closed && !warning) return
+    try {
+      sessionStorage.removeItem('velox.closed')
+      sessionStorage.removeItem('velox.signout-warning')
+    } catch { /* Storage unavailable. */ }
+  }, [closed, warning])
   const next = state?.scan ? '/scan' : '/account'
   useEffect(() => {
     if (wait <= 0) return
@@ -37,10 +49,9 @@ export default function Account() {
       </Panel>
     )
   if (session && pathname !== '/account') return <Navigate to={next} replace />
-  // The sign-out handler replaces the whole document after clearing local state.
-  // Avoid a competing client-side redirect when Supabase emits SIGNED_OUT first.
+  // Hide private controls while the bounded sign-out request settles.
+  if (busy && pathname === '/account') return <Panel><p role="status">Signing out…</p></Panel>
   if (!session && pathname === '/account') {
-    if (busy) return <Panel><p role="status">Signing out…</p></Panel>
     return <Navigate to="/login" replace />
   }
   if (session) {
@@ -61,30 +72,23 @@ export default function Account() {
         </Link>
         <button
           className="button glass full"
-          disabled={busy}
           onClick={async () => {
             setBusy(true)
-            try {
-              await client?.auth.signOut({ scope: 'local' })
-            } finally {
-              sessionStorage.removeItem('velox.session')
-              sessionStorage.removeItem('velox.scan')
-              window.location.replace(import.meta.env.BASE_URL + 'login')
-            }
+            if (client) await endSession(client)
           }}
         >
           <LogOut />
           Sign out
         </button>
-        {client && !busy && <AccountUsage client={client} session={session} />}
-        {client && !busy && <AccountPrivacy client={client} session={session} />}
-        {client && !busy && <LinkedPanels client={client} session={session} />}
+        {client && <AccountUsage client={client} session={session} />}
+        {client && <AccountPrivacy client={client} session={session} />}
+        {client && <LinkedPanels client={client} session={session} />}
       </Panel>
     )
   }
 
   async function request(verify: boolean) {
-    if (!client || busy) return
+    if (!client || busy || blocked) return
     setError('')
     if (!z.email().safeParse(email.trim()).success) {
       setError('Enter a valid email address.')
@@ -101,6 +105,7 @@ export default function Account() {
         : await client.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: signup } })
       if (failure) {
         if (failure.status === 429) {
+          setLimited(true)
           setWait(60)
           setError('Too many attempts. Wait a minute before trying again.')
         } else
@@ -111,6 +116,7 @@ export default function Account() {
           )
       } else if (!verify) {
         // Only the authenticated session redirects to the account or pending scan.
+        setLimited(false)
         setSent(true)
         setCode('')
         setWait(60)
@@ -143,6 +149,11 @@ export default function Account() {
       {closed && !sent && (
         <div className="notice" role="status">
           Deletion requested. Panel access has ended. Remove offline copies on each panel separately.
+        </div>
+      )}
+      {warning && (
+        <div className="notice" role="alert">
+          Sign-out could not be confirmed. On a shared device, clear this site’s data and close the browser.
         </div>
       )}
       {!client && (
@@ -183,7 +194,7 @@ export default function Account() {
         <div role="alert" id="account-error">
           {error}
         </div>
-        <button type="submit" disabled={busy || !client || (!sent && wait > 0)} className="button full">
+        <button type="submit" disabled={busy || !client || blocked} className="button full">
           {busy
             ? 'Please wait…'
             : sent
@@ -203,7 +214,7 @@ export default function Account() {
             onClick={() => {
               setSent(false)
               setError('')
-              setWait(0)
+              if (!limited) setWait(0)
             }}
           >
             Change email

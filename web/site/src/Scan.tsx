@@ -5,7 +5,7 @@ import jsQR from 'jsqr'
 import { Panel } from './main'
 import { parseInvite, connect, expired, type Invitation } from './invitations'
 import { api } from './config'
-import { useSession } from './session'
+import { currentToken, timerDelay, useSession } from './session'
 
 function takePending() {
   try {
@@ -30,9 +30,10 @@ function decode(source: HTMLImageElement | HTMLVideoElement, w: number, h: numbe
 }
 
 function Review({ invite, reset }: { invite: Invitation; reset: () => void }) {
-  const { session, loading } = useSession()
+  const { session, client: auth, loading } = useSession()
   const driver = invite.purpose === 'pair'
-  const token = driver ? session?.access_token : undefined
+  const client = driver ? auth : null
+  const owner = driver ? session?.user.id : undefined
   const [panel, setPanel] = useState<{ panelName: string; expiresAt: string } | null>(null)
   const [error, setError] = useState('')
   const [receipt, setReceipt] = useState('')
@@ -41,15 +42,17 @@ function Review({ invite, reset }: { invite: Invitation; reset: () => void }) {
   const controller = useRef<AbortController | null>(null)
   const run = useCallback(
     async (approve: boolean) => {
-      if (!api || (driver && !token)) return
-      controller.current?.abort()
+      if (!api || (driver && (!owner || !client)) || controller.current) return
       const next = new AbortController()
       controller.current = next
       const timeout = setTimeout(() => next.abort(), 12000)
       setError('')
       setSending(true)
       try {
-        const details = await connect(invite, token, approve, next.signal)
+        const token = owner && client ? await currentToken(client, owner) : undefined
+        if (next.signal.aborted) throw new Error('Request timed out. Check the panel before retrying.')
+        if (driver && !token) throw new Error('Your session changed. Sign in again and rescan the code.')
+        const details = await connect(invite, token || undefined, approve, next.signal)
         if (controller.current !== next) return
         if (details && 'panelName' in details) setPanel(details)
         else {
@@ -66,10 +69,13 @@ function Review({ invite, reset }: { invite: Invitation; reset: () => void }) {
           )
       } finally {
         clearTimeout(timeout)
-        if (controller.current === next) setSending(false)
+        if (controller.current === next) {
+          controller.current = null
+          setSending(false)
+        }
       }
     },
-    [invite, driver, token],
+    [invite, driver, client, owner],
   )
   useEffect(() => {
     setPanel(null)
@@ -83,7 +89,7 @@ function Review({ invite, reset }: { invite: Invitation; reset: () => void }) {
     if (!panel || done || sending) return
     const timer = setTimeout(
       () => setError(expired),
-      Math.max(0, Date.parse(panel.expiresAt) - Date.now()),
+      timerDelay(Date.parse(panel.expiresAt)),
     )
     return () => clearTimeout(timer)
   }, [panel, done, sending])
@@ -109,7 +115,7 @@ function Review({ invite, reset }: { invite: Invitation; reset: () => void }) {
         </div>
       ) : loading ? (
         <p>Checking session…</p>
-      ) : driver && !token ? (
+      ) : driver && !owner ? (
         <>
           {error && <p role="alert">{error}</p>}
           <p>Log in to check this sign-in request. Only approve a code from your own parked panel.</p>
@@ -161,6 +167,7 @@ function Review({ invite, reset }: { invite: Invitation; reset: () => void }) {
 }
 
 export default function Scan() {
+  const { session } = useSession()
   const [invite, setInvite] = useState<Invitation | null>(null)
   const [paste, setPaste] = useState('')
   const [active, setActive] = useState(false)
@@ -241,14 +248,16 @@ export default function Scan() {
       await el.play()
       const frame = () => {
         if (id !== generation.current) return
-        if (el.readyState >= 2) {
-          const value = decode(el, el.videoWidth, el.videoHeight)
-          if (value) {
-            read(value)
-            return
+        try {
+          if (el.readyState >= 2) {
+            const value = decode(el, el.videoWidth, el.videoHeight)
+            if (value) return read(value)
           }
+          timer.current = window.setTimeout(frame, 180)
+        } catch {
+          stop()
+          setError('Camera could not read the image. Upload a QR image or paste the link.')
         }
-        timer.current = window.setTimeout(frame, 180)
       }
       frame()
     } catch {
@@ -293,6 +302,7 @@ export default function Scan() {
       </h1>
       {invite ? (
         <Review
+          key={invite.purpose === 'pair' ? session?.user.id : 'passenger'}
           invite={invite}
           reset={() => {
             setInvite(null)

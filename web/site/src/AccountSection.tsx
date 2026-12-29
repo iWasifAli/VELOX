@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { ChevronDown, type LucideIcon } from 'lucide-react'
+import { timerDelay } from './session'
 
 type Props = {
   session: Session
@@ -10,14 +11,14 @@ type Props = {
   children: ReactNode
 }
 
-// A session change or a hidden tab unmounts the private content and cancels pending work.
+// A token rotation keeps the same owner's review open. Changing owner or hiding closes it.
 export function AccountSection({ session, icon: Icon, title, label, children }: Props) {
-  const [active, setActive] = useState<Session | null>(null)
-  const open = active === session
+  const [active, setActive] = useState<string | null>(null)
+  const open = active === session.user.id
   useEffect(() => {
-    if (!open) return
+    if (!open) { setActive(null); return }
     const close = () => setActive(null)
-    const timer = window.setTimeout(close, (session.expires_at ?? 0) * 1000 - Date.now())
+    const timer = window.setTimeout(close, timerDelay((session.expires_at ?? 0) * 1000))
     window.addEventListener('pagehide', close)
     document.addEventListener('visibilitychange', close)
     return () => {
@@ -29,7 +30,7 @@ export function AccountSection({ session, icon: Icon, title, label, children }: 
   return (
     <section className="linked" aria-label={label ?? title}>
       <h2>
-        <button aria-expanded={open} onClick={() => setActive(open ? null : session)}>
+        <button aria-expanded={open} onClick={() => setActive(open ? null : session.user.id)}>
           <Icon size={21} aria-hidden="true" />
           {title}
           <ChevronDown size={20} aria-hidden="true" />

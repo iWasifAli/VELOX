@@ -565,6 +565,14 @@ test('an interrupted or foreign export never creates a partial download', async 
 })
 
 test('account deletion needs exact confirmation and clears the tab only after acceptance', async ({ page }) => {
+  await observeAuth(page)
+  const logouts: { scope: string | null; bearer: string; key: string }[] = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/auth/v1/logout') logouts.push({
+      scope: url.searchParams.get('scope'), bearer: request.headers().authorization, key: request.headers().apikey,
+    })
+  })
   let requests = 0
   await page.setViewportSize({ width: 375, height: 667 })
   await page.route(account, async (route) => {
@@ -573,6 +581,17 @@ test('account deletion needs exact confirmation and clears the tab only after ac
     expect(request.method()).toBe('DELETE')
     expect(request.postDataJSON()).toEqual({ confirmation: 'DELETE' })
     requests++
+    if (requests === 2) {
+      await rotate(page)
+      // Simulate replacement of the stored owner before the DELETE is acknowledged,
+      // without notifying the current session subscriber.
+      await page.evaluate(() => {
+        const next = JSON.parse(sessionStorage.getItem('velox.session')!)
+        next.user.id = 'other'
+        next.access_token = 'other-access'
+        sessionStorage.setItem('velox.session', JSON.stringify(next))
+      })
+    }
     await route.fulfill({ status: requests === 1 ? 403 : 202, headers })
   })
   await privacy(page)
@@ -605,6 +624,9 @@ test('account deletion needs exact confirmation and clears the tab only after ac
   await expect(page.getByRole('status')).toContainText('Deletion requested')
   expect(await page.evaluate(() => sessionStorage.getItem('velox.session'))).toBeNull()
   expect(requests).toBe(2)
+  expect(logouts).toEqual([{
+    scope: 'global', bearer: 'Bearer ' + accessToken, key: fixture.VITE_SUPABASE_PUBLISHABLE_KEY,
+  }])
 })
 
 const usage = fixture.VITE_API_ORIGIN + '/v1/usage'
@@ -706,4 +728,133 @@ test('service usage discards a pending result after the active owner changes', a
   const area = await openUsage(page)
   await expect(area.getByRole('alert')).toContainText('sign in again')
   await expect(area.getByRole('group')).toHaveCount(0)
+})
+
+// Use the real auth client's per-page event channel to rotate only the credential.
+async function observeAuth(page: Page) {
+  await page.addInitScript(() => {
+    window.BroadcastChannel = class extends BroadcastChannel {
+      constructor(name: string) {
+        super(name)
+        if (name.startsWith('velox.')) Reflect.set(window, 'fixtureAuth', name)
+      }
+    }
+  })
+}
+
+async function rotate(page: Page) {
+  await page.evaluate(async () => {
+    const session = JSON.parse(sessionStorage.getItem('velox.session')!)
+    session.access_token += '-rotated'
+    sessionStorage.setItem('velox.session', JSON.stringify(session))
+    const name = Reflect.get(window, 'fixtureAuth')
+    if (!name) throw new Error('Missing auth channel')
+    const channel = new BroadcastChannel(name)
+    channel.postMessage({ event: 'TOKEN_REFRESHED', session })
+    channel.close()
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
+}
+
+async function inspectPanel(page: Page) {
+  await page.goto('/scan#pair=' + token)
+  await page.getByRole('link', { name: 'Log in to review' }).click()
+  await requestCode(page)
+  await verifyCode(page)
+  await expect(page.getByRole('heading', { name: 'Test panel' })).toBeVisible()
+}
+
+test('refresh before and during approval uses the latest owner token without inspecting twice', async ({ page, server }) => {
+  await observeAuth(page)
+  await inspectPanel(page)
+  await rotate(page)
+  let approvals = 0
+  await page.route('**/approve', async route => {
+    expect(route.request().headers().authorization).toBe('Bearer ' + accessToken + '-rotated')
+    approvals++
+    await rotate(page)
+    await route.fulfill({ status: 204, headers })
+  })
+  await page.getByRole('button', { name: 'Approve sign-in' }).click()
+  await expect(page.getByText(/Panel sign-in approved/)).toBeVisible()
+  expect(server.calls.filter(call => call.path === pair)).toHaveLength(1)
+  expect(approvals).toBe(1)
+})
+
+test('an unreported identity change blocks approval before the request', async ({ page, server }) => {
+  await inspectPanel(page)
+  await page.evaluate(() => sessionStorage.removeItem('velox.session'))
+  await page.getByRole('button', { name: 'Approve sign-in' }).click()
+  await expect(page.getByRole('alert')).toContainText('Sign in again')
+  expect(server.calls.some(call => call.path.endsWith('/approve'))).toBe(false)
+})
+
+test('token rotation during revocation keeps the same panel list and reports success', async ({ page }) => {
+  await observeAuth(page)
+  await page.route(devices, route => route.fulfill({ headers, json: { devices: [firstPanel] } }))
+  await page.route(devices + '/*', async route => {
+    await rotate(page)
+    await route.fulfill({ headers, status: 204 })
+  })
+  await openPanels(page)
+  await page.getByRole('button', { name: /Revoke Family car/ }).click()
+  await page.getByRole('button', { name: 'Revoke access' }).click()
+  await expect(page.getByText(/Access revoked for/)).toBeVisible()
+})
+
+test('blocked tab storage leaves login, signup and account usable without a session', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('Blocked', 'SecurityError') } })
+  })
+  for (const path of ['/login', '/signup', '/account']) {
+    await page.goto(path)
+    await expect(page.getByText(/Account access is unavailable/)).toBeVisible()
+    await expect(page.getByLabel('Email address')).toBeDisabled()
+  }
+})
+
+test('remote sign-out failure clears tab data and warns the next driver', async ({ page }) => {
+  await page.route('**/auth/v1/logout*', route => route.fulfill({ status: 400, headers, json: { msg: 'Unavailable' } }))
+  await page.goto('/login')
+  await requestCode(page)
+  await verifyCode(page)
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByText(/Sign-out could not be confirmed/)).toBeVisible({ timeout: 12000 })
+  expect(await page.evaluate(() => sessionStorage.getItem('velox.session'))).toBeNull()
+})
+
+test('OTP throttling covers verify and changing email', async ({ page }) => {
+  await page.route('**/auth/v1/verify', route => route.fulfill({ status: 429, headers, json: { msg: 'Slow down' } }))
+  await page.goto('/login')
+  await requestCode(page)
+  await verifyCode(page)
+  await expect(page.getByRole('button', { name: 'Verify code' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Change email' }).click()
+  await expect(page.getByRole('button', { name: /Retry in/ })).toBeDisabled()
+})
+
+test('an error on a later camera frame stops capture and restores manual input', async ({ page }) => {
+  await page.goto('/scan')
+  await page.evaluate(() => {
+    const original = CanvasRenderingContext2D.prototype.getImageData
+    let frames = 0
+    CanvasRenderingContext2D.prototype.getImageData = function (...args) {
+      if (++frames > 1) throw new Error('Decoder unavailable')
+      return original.apply(this, args)
+    }
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      value: async () => {
+        const canvas = document.createElement('canvas')
+        const feed = canvas.captureStream(10)
+        const track = feed.getVideoTracks()[0]
+        Object.defineProperty(window, 'fixtureTrack', { get: () => track.readyState })
+        canvas.getContext('2d')!.fillRect(0, 0, 4, 4)
+        return feed
+      },
+    })
+  })
+  await page.getByRole('button', { name: 'Start camera' }).click()
+  await expect(page.getByText(/Camera could not read the image/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start camera' })).toBeEnabled()
+  expect(await page.evaluate(() => Reflect.get(window, 'fixtureTrack'))).toBe('ended')
 })

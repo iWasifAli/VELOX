@@ -5,6 +5,7 @@ import { Download, ShieldCheck, Trash2 } from 'lucide-react'
 import { z } from 'zod'
 import { api } from './config'
 import { AccountSection } from './AccountSection'
+import { currentToken, endSession } from './session'
 
 const sections = ['panels', 'passengerSessions', 'usage', 'overrides', 'permissions', 'backups'] as const
 const cursor = z.object({
@@ -52,22 +53,20 @@ function Actions({ session, client }: Props) {
       ? 'Could not confirm deletion. Check your account before making another request.'
       : 'The download could not finish. Check your connection and try again.'
     async function verify() {
-      const { data, error } = await client.auth.getSession()
-      const current = data.session
+      const token = await currentToken(client, session.user.id)
       if (request.signal.aborted) throw new Error()
-      if (error || !current || current.user.id !== session.user.id ||
-        current.access_token !== session.access_token || (current.expires_at ?? 0) * 1000 <= Date.now()) {
+      if (!token) {
         message = 'Your session changed. Reload and sign in again.'
         throw new Error()
       }
+      return token
     }
-    async function send(payload: object) {
-      await verify()
+    async function send(payload: object, token: string) {
       const timer = window.setTimeout(() => request.abort(), 12000)
       try {
         const response = await fetch(api + (remove ? '/v1/account' : '/v1/account/export'), {
           method: remove ? 'DELETE' : 'POST',
-          headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
           credentials: 'omit',
           cache: 'no-store',
           redirect: 'error',
@@ -86,18 +85,15 @@ function Actions({ session, client }: Props) {
     }
     try {
       if (remove) {
-        await send({ confirmation: word })
-        await verify()
-        sessionStorage.removeItem('velox.session')
-        sessionStorage.removeItem('velox.scan')
-        sessionStorage.setItem('velox.closed', '1')
-        window.location.replace(import.meta.env.BASE_URL + 'login')
+        const token = await verify()
+        await send({ confirmation: word }, token)
+        await endSession(client, token)
         return
       }
       const parts: BlobPart[] = ['{"format":"velox-1","pages":[']
       let next: z.infer<typeof cursor> | null = null
       do {
-        const page = await send(next ?? {})
+        const page = await send(next ?? {}, await verify())
         if (!page || page.accountId !== session.user.id || page.email !== session.user.email ||
           page.section !== (next?.section ?? 'panels')) throw new Error()
         if (next) parts.push(',')
