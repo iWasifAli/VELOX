@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 from pathlib import Path
 import re
+import subprocess
 import sys
 
-lines = [line for line in Path(sys.argv[1]).read_text().splitlines() if not line.startswith('#')]
+message = Path(sys.argv[1]).read_text(encoding="utf-8")
+# Git drops the verbose diff after this marker, even with a custom comment character.
+message = re.split(r"^.+? ------------------------ >8 ------------------------[ \t]*$",
+                   message, maxsplit=1, flags=re.MULTILINE)[0]
+lines = subprocess.check_output(["git", "stripspace", "--strip-comments"],
+                                input=message, encoding="utf-8").splitlines()
 if not lines or not re.fullmatch(r'[a-z]+(?:\([\w./-]+\))?!?: \S.*', lines[0]):
     sys.exit('Use a Conventional Commit subject, for example feat(garage): add paint controls')
 if len(lines) < 3 or lines[1].strip() or not ' '.join(lines[2:]).strip():

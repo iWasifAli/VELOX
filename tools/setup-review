@@ -15,6 +15,6 @@ else
     fi
   done
 fi
-if [ ! -x .venv/bin/python ]; then uv venv .venv; fi
-uv pip install --python .venv/bin/python 'graphifyy==0.9.137'
+if [ ! -x .venv/bin/python ]; then uv venv --python 3.12 .venv; fi
+uv pip install --python .venv/bin/python --require-hashes --only-binary :all: -r tools/review.txt
 git config --local core.hooksPath .githooks

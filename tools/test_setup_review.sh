@@ -3,6 +3,7 @@
 set -eu
 setup="$(git rev-parse --show-toplevel)/tools/setup-review"
 repo=$(mktemp -d)
+trap 'rm -rf -- "$repo"' EXIT
 cd "$repo"
 git init -q
 git config --local core.hooksPath custom

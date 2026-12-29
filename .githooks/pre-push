@@ -1,15 +1,41 @@
-#!/bin/sh
-set -eu
-while read -r source tip target base; do
-    case "$tip" in *[!0]*) ;; *) continue ;; esac
-    case "$base" in
-        *[!0]*) commits=$(git rev-list "$base..$tip") ;;
-        *) commits=$(git rev-list "$tip" --not --remotes="$1") ;;
-    esac
-    for commit in $commits; do
-        if [ ! -f "graphify-out/passes/$commit.1" ] || [ ! -f "graphify-out/passes/$commit.2" ]; then
-            echo "Independent review missing for $commit. Follow AGENTS.md before pushing." >&2
-            exit 1
-        fi
-    done
-done
+#!/usr/bin/env python3
+"""Check reviewed outgoing commits without fetching or updating any references."""
+from pathlib import Path
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path.cwd() / "tools"))
+from review import OUT, git, matches
+
+
+def main(remote, url):
+    names = git("remote").splitlines()
+    if remote not in names:
+        # A direct URL can still have locally tracked branches. Never exclude a
+        # different destination's refs just because it is also a configured remote.
+        remote = next((name for name in names
+                       if url in git("remote", "get-url", "--push", "--all", name).splitlines()), None)
+    for line in sys.stdin:
+        source, tip, target, base = line.split()
+        if not tip.strip("0"):
+            continue
+        if base.strip("0"):
+            if subprocess.call(["git", "cat-file", "-e", base + "^{commit}"],
+                               stderr=subprocess.DEVNULL):
+                sys.exit(f"Unknown remote base for {target}. Fetch the remote branch and retry.")
+            commits = git("rev-list", base + ".." + tip)
+        elif remote:
+            commits = git("rev-list", tip, "--not", "--remotes=" + remote)
+        else:
+            # No configured tracking refs. As on an initial push, verify all ancestors.
+            commits = git("rev-list", tip)
+        for commit in commits.splitlines():
+            for step in ("1", "2"):
+                if not matches(OUT / "passes" / (commit + "." + step), commit):
+                    sys.exit(f"Independent review missing for {commit}. Follow AGENTS.md before pushing.")
+
+
+try:
+    main(*sys.argv[1:3])
+except (subprocess.CalledProcessError, OSError, ValueError):
+    sys.exit("Could not enumerate outgoing commits. Check the destination and fetch its current refs.")
