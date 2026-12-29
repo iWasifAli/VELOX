@@ -37,6 +37,7 @@ struct Claims {
     role: String,
     aud: String,
     session_id: Uuid,
+    aal: Option<String>,
 }
 #[derive(Deserialize)]
 struct User {
@@ -61,8 +62,10 @@ impl Supabase {
                 .build()?,
         })
     }
-    async fn driver(&self, headers: &HeaderMap) -> Result<Uuid> {
-        let access = bearer(headers)?;
+    pub async fn driver(&self, headers: &HeaderMap) -> Result<Uuid> {
+        Ok(self.verify(bearer(headers)?).await?.sub)
+    }
+    async fn verify(&self, access: &str) -> Result<Claims> {
         let mut parts = access.split('.');
         let (Some(h), Some(p), Some(sig), None) =
             (parts.next(), parts.next(), parts.next(), parts.next())
@@ -112,7 +115,7 @@ impl Supabase {
         {
             return Err(Failure::Unauthorized);
         }
-        Ok(user.id)
+        Ok(claims)
     }
 }
 
@@ -285,4 +288,69 @@ async fn revoke(
     .fetch_one(&app.db)
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// Staff sign-in is the only flow that can mint a staff cookie. Never persist an
+// upstream password, TOTP, bearer or refresh token.
+impl Supabase {
+    async fn staff_post(&self, path: &str, access: Option<&str>, body: Value) -> Result<Value> {
+        let mut request = self
+            .client
+            .post(format!("{}/auth/v1/{path}", self.origin))
+            .header("apikey", &self.key)
+            .json(&body);
+        if let Some(jwt) = access {
+            request = request.bearer_auth(jwt);
+        }
+        let response = request.send().await.map_err(|_| Failure::Unavailable)?;
+        match response.status().as_u16() {
+            200 => response.json().await.map_err(|_| Failure::Unauthorized),
+            429 => Err(Failure::Limited),
+            400..=499 => Err(Failure::Unauthorized),
+            _ => Err(Failure::Unavailable),
+        }
+    }
+
+    pub async fn staff(&self, email: &str, password: &str, code: &str) -> Result<(Uuid, i64)> {
+        let first = self
+            .staff_post(
+                "token?grant_type=password",
+                None,
+                json!({"email":email, "password":password}),
+            )
+            .await?;
+        let initial = first["access_token"]
+            .as_str()
+            .ok_or(Failure::Unauthorized)?;
+        let factor: Uuid = first["user"]["factors"]
+            .as_array()
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|f| f["factor_type"] == "totp" && f["status"] == "verified")
+            })
+            .and_then(|f| f["id"].as_str())
+            .and_then(|id| id.parse().ok())
+            .ok_or(Failure::SecondFactor)?;
+        let challenge = self
+            .staff_post(
+                &format!("factors/{factor}/challenge"),
+                Some(initial),
+                json!({}),
+            )
+            .await?;
+        let response = self.staff_post(&format!("factors/{factor}/verify"),Some(initial),
+            json!({"challenge_id":challenge["id"].as_str().ok_or(Failure::SecondFactor)?, "code":code})).await?;
+        let claims = self
+            .verify(
+                response["access_token"]
+                    .as_str()
+                    .ok_or(Failure::Unauthorized)?,
+            )
+            .await?;
+        if claims.aal.as_deref() != Some("aal2") || first["user"]["id"] != claims.sub.to_string() {
+            return Err(Failure::SecondFactor);
+        }
+        Ok((claims.sub, claims.exp))
+    }
 }

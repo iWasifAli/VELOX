@@ -86,11 +86,7 @@ async fn start(
     }
     let mut tx = app.db.begin().await?;
     let (device, driver) = auth::device(&mut tx, &headers).await?;
-    let limit:i32=sqlx::query_scalar("SELECT COALESCE(a.daily_sessions,p.daily_sessions)
-        FROM velox.host_policy p LEFT JOIN velox.host_allowances a ON a.driver=$1 AND a.expires_at>clock_timestamp()
-        WHERE NOT p.paused")
-        .bind(driver).fetch_optional(&mut *tx).await?.ok_or(Failure::Limited)?;
-    reserve(&mut tx, &format!("sessions:{driver}"), limit, true).await?;
+    usage::charge(&mut tx, driver, "passenger").await?;
     sqlx::query("DELETE FROM velox.sessions WHERE device=$1 AND expires_at<=clock_timestamp()")
         .bind(device)
         .execute(&mut *tx)

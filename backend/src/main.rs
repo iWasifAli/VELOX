@@ -19,14 +19,17 @@ use std::{env, net::IpAddr, str::FromStr, time::Duration};
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
+mod admin;
 mod auth;
 mod passenger;
+mod usage;
 
 #[derive(Clone)]
 struct App {
     db: PgPool,
     auth: auth::Supabase,
     origin: HeaderValue,
+    admin_origin: Option<HeaderValue>,
     vercel: bool,
 }
 
@@ -34,6 +37,7 @@ struct App {
 enum Failure {
     Invalid,
     Unauthorized,
+    SecondFactor,
     Forbidden,
     Gone,
     Conflict,
@@ -59,6 +63,7 @@ impl IntoResponse for Failure {
         match self {
             Invalid => StatusCode::BAD_REQUEST,
             Unauthorized => StatusCode::UNAUTHORIZED,
+            SecondFactor => StatusCode::PRECONDITION_REQUIRED,
             Forbidden => StatusCode::FORBIDDEN,
             Gone => StatusCode::GONE,
             Conflict => StatusCode::CONFLICT,
@@ -115,8 +120,21 @@ async fn reserve(tx: &mut Tx<'_>, subject: &str, max: i32, daily: bool) -> Resul
 
 async fn gate(State(app): State<App>, req: Request, next: Next) -> Result<Response> {
     let headers = req.headers();
+    let staff = req.uri().path().starts_with("/v1/admin/");
+    let expected = if staff {
+        if headers
+            .get("sec-fetch-site")
+            .is_some_and(|v| v != "same-origin" && v != "none")
+            || (req.method() == Method::POST && !headers.contains_key(header::ORIGIN))
+        {
+            return Err(Failure::Forbidden);
+        }
+        app.admin_origin.as_ref().ok_or(Failure::Forbidden)?
+    } else {
+        &app.origin
+    };
     if headers.get_all(header::ORIGIN).iter().count() > 1
-        || headers.get(header::ORIGIN).is_some_and(|v| v != app.origin)
+        || headers.get(header::ORIGIN).is_some_and(|v| v != expected)
     {
         return Err(Failure::Forbidden);
     }
@@ -134,7 +152,8 @@ async fn gate(State(app): State<App>, req: Request, next: Next) -> Result<Respon
         if guest && !headers.contains_key(header::ORIGIN) {
             return Err(Failure::Forbidden);
         }
-        if route == "/v1/auth/pairing"
+        if route == "/v1/admin/login"
+            || route == "/v1/auth/pairing"
             || route == "/v1/devices"
             || route.ends_with("/approve")
             || route.ends_with("/join")
@@ -150,7 +169,11 @@ async fn gate(State(app): State<App>, req: Request, next: Next) -> Result<Respon
                 IpAddr::from([127, 0, 0, 1])
             };
             let mut tx = app.db.begin().await?;
-            reserve(&mut tx, &format!("enroll:{ip}"), 30, false).await?;
+            if staff {
+                reserve(&mut tx, &format!("staff-login:{ip}"), 8, false).await?;
+            } else {
+                reserve(&mut tx, &format!("enroll:{ip}"), 30, false).await?;
+            }
             tx.commit().await?;
         }
     }
@@ -159,6 +182,7 @@ async fn gate(State(app): State<App>, req: Request, next: Next) -> Result<Respon
 
 // Replace framework errors too. Neither invalid payloads nor path tokens reach logs.
 async fn respond(req: Request, next: Next) -> Response {
+    let staff = req.uri().path().starts_with("/v1/admin/");
     let id = Uuid::new_v4().to_string();
     let start = std::time::Instant::now();
     let mut res = tokio::time::timeout(Duration::from_secs(9), next.run(req))
@@ -174,14 +198,21 @@ async fn respond(req: Request, next: Next) -> Response {
             409 => "conflict",
             410 => "expired_or_used",
             413 => "payload_too_large",
+            428 => "mfa_required",
             429 => "rate_limited",
             500..=599 => "service_unavailable",
             _ => "invalid_request",
         };
         res = (status, Json(json!({"code":code,"correlationId":id}))).into_response();
     }
-    res.headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(if staff {
+            "private, no-store"
+        } else {
+            "no-store"
+        }),
+    );
     res.headers_mut()
         .insert("x-request-id", id.parse().unwrap());
     tracing::info!(correlation_id=%id,status=status.as_u16(),elapsed_ms=start.elapsed().as_millis() as u64);
@@ -198,10 +229,17 @@ fn router(app: App) -> Router {
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
         .merge(auth::routes())
         .merge(passenger::routes())
+        .route("/v1/usage", get(usage::own))
         .layer(DefaultBodyLimit::max(128 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), gate))
         .layer(middleware::from_fn(respond))
         .layer(cors)
+        .merge(
+            admin::routes()
+                .layer(DefaultBodyLimit::max(8192))
+                .layer(middleware::from_fn_with_state(app.clone(), gate))
+                .layer(middleware::from_fn(respond)),
+        )
         .with_state(app)
 }
 
@@ -254,10 +292,19 @@ async fn main() -> std::result::Result<(), vercel_runtime::Error> {
             .await?;
         return Ok(());
     }
+    let public = origin("SITE_ORIGIN")?;
+    let staff = env::var_os("ADMIN_ORIGIN")
+        .filter(|v| !v.is_empty())
+        .map(|_| origin("ADMIN_ORIGIN"))
+        .transpose()?;
+    if staff.as_ref() == Some(&public) {
+        return Err("A separate staff origin is required".into());
+    }
     let app = router(App {
         db,
+        admin_origin: staff.map(|v| v.parse()).transpose()?,
         vercel,
-        origin: origin("SITE_ORIGIN")?.parse()?,
+        origin: public.parse()?,
         auth: auth::Supabase::new(
             origin("SUPABASE_URL")?,
             env::var("SUPABASE_PUBLISHABLE_KEY")?,
@@ -282,3 +329,5 @@ async fn main() -> std::result::Result<(), vercel_runtime::Error> {
 }
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, feature = "postgres-tests"))]
+mod tests_admin;

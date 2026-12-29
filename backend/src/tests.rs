@@ -76,6 +76,7 @@ fn test_app(db: PgPool, auth: auth::Supabase) -> Router {
         auth,
         vercel: false,
         origin: HeaderValue::from_static(SITE),
+        admin_origin: Some(HeaderValue::from_static("https://staff.velox.test")),
     })
 }
 fn test_bearer(origin: &str, id: Uuid) -> String {
@@ -581,6 +582,32 @@ mod postgres {
         let mut codes = [one.status, two.status];
         codes.sort();
         assert_eq!(codes, [201, 429]);
+        for access in [&a, &b, &jwt] {
+            let data = request(&api, "GET", "/v1/usage", access, Value::Null).await;
+            assert_eq!(data.status, 200);
+            let passenger = &data.body["services"]["passenger"];
+            assert_eq!(passenger["status"], "exhausted");
+            assert_eq!(passenger["used"], 1);
+            assert_eq!(passenger["remaining"], 0);
+            assert_eq!(passenger["period"], "daily");
+            assert!(passenger["resetAt"].is_string());
+            assert!(data.body["services"]["storage"]["resetAt"].is_null());
+        }
+        let foreign = request(&api, "GET", "/v1/usage?account=other", &a, Value::Null).await;
+        assert_eq!(foreign.status, 400);
+        sqlx::query(
+            "INSERT INTO velox.overrides(driver,service,period,allowance,expires_at)
+             SELECT id,'passenger','monthly',4,now()+interval '1 hour' FROM velox.accounts",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        let usage = request(&api, "GET", "/v1/usage", &a, Value::Null).await;
+        let passenger = &usage.body["services"]["passenger"];
+        assert_eq!(passenger["status"], "available");
+        assert_eq!(passenger["period"], "monthly");
+        assert_eq!(passenger["remaining"], 3);
+        assert!(passenger["overrideExpiresAt"].is_string());
         let (holder, created) = if one.status == 201 {
             (a, one)
         } else {

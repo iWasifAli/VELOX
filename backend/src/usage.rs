@@ -1,0 +1,125 @@
+use super::*;
+use chrono::{Datelike, Days, Months};
+
+// Charge within the operation's transaction. A failed insert or duplicate session rolls back its unit.
+pub async fn charge(tx: &mut Tx<'_>, driver: Uuid, service: &str) -> Result<()> {
+    sqlx::query("SELECT revision FROM velox.policy_version FOR SHARE")
+        .fetch_one(&mut **tx)
+        .await?;
+    let (max, period): (i32, String) = sqlx::query_as(
+        "SELECT coalesce(o.allowance,p.allowance),coalesce(o.period,p.period)
+         FROM velox.policies p LEFT JOIN velox.overrides o ON o.service=p.service
+         AND o.driver=$1 AND o.expires_at>clock_timestamp()
+         WHERE p.service=$2 AND NOT p.paused AND p.period<>'storage'",
+    )
+    .bind(driver)
+    .bind(service)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(Failure::Limited)?;
+    let changed=sqlx::query(
+        "INSERT INTO velox.usage AS u(driver,service,day_utc,daily,monthly)
+         SELECT $1,$2,(clock_timestamp() AT TIME ZONE 'UTC')::date,1,1 WHERE $3>0
+         ON CONFLICT (driver,service) DO UPDATE SET
+            day_utc=excluded.day_utc,
+            daily=CASE WHEN u.day_utc=excluded.day_utc THEN u.daily+1 ELSE 1 END,
+            monthly=CASE WHEN date_trunc('month',u.day_utc)=date_trunc('month',excluded.day_utc)
+                         THEN u.monthly+1 ELSE 1 END
+         WHERE CASE WHEN $4='daily' THEN u.day_utc<>excluded.day_utc OR u.daily<$3
+             ELSE date_trunc('month',u.day_utc)<>date_trunc('month',excluded.day_utc) OR u.monthly<$3 END")
+        .bind(driver).bind(service).bind(max).bind(period).execute(&mut **tx).await?;
+    if changed.rows_affected() != 1 {
+        return Err(Failure::Limited);
+    }
+    Ok(())
+}
+
+pub fn resets(now: DateTime<Utc>) -> (DateTime<Utc>, DateTime<Utc>) {
+    let day = now.date_naive();
+    let next_month = day.with_day(1).unwrap() + Months::new(1);
+    (
+        (day + Days::new(1)).and_hms_opt(0, 0, 0).unwrap().and_utc(),
+        next_month.and_hms_opt(0, 0, 0).unwrap().and_utc(),
+    )
+}
+
+pub async fn policies(tx: &mut Tx<'_>) -> Result<Value> {
+    Ok(sqlx::query_scalar(
+        "SELECT jsonb_object_agg(service,jsonb_build_object(
+        'value',allowance,'period',period,'paused',paused)) FROM velox.policies",
+    )
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+pub async fn usage(tx: &mut Tx<'_>, id: Uuid, now: DateTime<Utc>) -> Result<Value> {
+    Ok(sqlx::query_scalar(
+        r#"SELECT jsonb_object_agg(p.service,jsonb_build_object(
+        'daily',CASE WHEN u.day_utc=$2 THEN u.daily ELSE 0 END,
+        'monthly',CASE WHEN date_trunc('month',u.day_utc)=date_trunc('month',$2::date)
+                    THEN u.monthly ELSE 0 END,
+        'storage',coalesce(u.storage,0),
+        'override',CASE WHEN o.driver IS NOT NULL THEN jsonb_build_object(
+            'value',o.allowance,'period',o.period,'expiresAt',
+            to_char(o.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) END))
+        FROM velox.policies p LEFT JOIN velox.usage u ON u.service=p.service AND u.driver=$1
+        LEFT JOIN velox.overrides o ON o.service=p.service AND o.driver=$1 AND o.expires_at>$3"#,
+    )
+    .bind(id)
+    .bind(now.date_naive())
+    .bind(now)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+pub async fn own(State(app): State<App>, headers: HeaderMap) -> Result<Json<Value>> {
+    let mut tx = app.db.begin().await?;
+    let id = if headers
+        .get(header::AUTHORIZATION)
+        .is_some_and(|h| h.as_bytes().starts_with(b"Bearer vpx_"))
+    {
+        auth::device(&mut tx, &headers).await?.1
+    } else {
+        app.auth.driver(&headers).await?
+    };
+    sqlx::query("SELECT revision FROM velox.policy_version FOR SHARE")
+        .fetch_one(&mut *tx)
+        .await?;
+    let now = Utc::now();
+    let (daily, monthly) = resets(now);
+    let policy = policies(&mut tx).await?;
+    let usage = usage(&mut tx, id, now).await?;
+    let mut services = json!({});
+    for (key, default) in policy.as_object().ok_or(Failure::Unavailable)? {
+        let counts = &usage[key];
+        let effective = if counts["override"].is_null() {
+            default
+        } else {
+            &counts["override"]
+        };
+        let period = effective["period"].as_str().ok_or(Failure::Unavailable)?;
+        let used = counts[period].as_i64().ok_or(Failure::Unavailable)?;
+        let limit = effective["value"].as_i64().ok_or(Failure::Unavailable)?;
+        let reset = match period {
+            "daily" => Some(daily),
+            "monthly" => Some(monthly),
+            _ => None,
+        };
+        let state = if default["paused"] == true {
+            "paused"
+        } else if used >= limit {
+            "exhausted"
+        } else {
+            "available"
+        };
+        let unit = match key.as_str() {
+            "storage" => "MiB",
+            "passenger" => "sessions",
+            _ => "requests",
+        };
+        services[key] = json!({"unit":unit,"used":used,"limit":limit,"remaining":(limit-used).max(0),"period":period,
+            "resetAt":reset,"overrideExpiresAt":effective["expiresAt"],"status":state});
+    }
+    tx.commit().await?;
+    Ok(Json(json!({"asOf":now,"services":services})))
+}

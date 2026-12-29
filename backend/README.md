@@ -1,4 +1,4 @@
-# VELOX handoff and passenger API
+# VELOX handoff, passenger and staff API
 
 Rust, Axum, SQLx and PostgreSQL serve the [public scanner](../contracts/openapi/velox.yaml), registered panels and passenger browsers. The service authenticates a driver against Supabase Auth, exchanges a one-use panel challenge, and limits each guest to an approved set of song titles. An Android host still needs to verify parking, present the approval controls and append songs to its own queue.
 
@@ -27,6 +27,7 @@ Use the server environment or a secret manager to export the names in `.env.exam
 | `SUPABASE_URL` | Canonical HTTPS project origin with no path or trailing slash |
 | `SUPABASE_PUBLISHABLE_KEY` | The project's `sb_publishable_` key. Never pass an admin key |
 | `SITE_ORIGIN` | Exact HTTPS origin hosting the scanner and passenger app, without a path or trailing slash |
+| `ADMIN_ORIGIN` | Optional canonical HTTPS staff origin, separate from the public site. Leave unset to reject staff requests |
 | `PORT` | Optional local listener port, default 3100 |
 
 1. Use a fresh Supabase development project with email OTP. Connect directly as the migration owner and run `cargo run --locked -- migrate`. The foreign keys require Supabase's real `auth.users`. Do not expose the private `velox` schema through browser data APIs.
@@ -79,6 +80,32 @@ A track consists of `id` (1–64 ASCII letters, digits, underscore or hyphen), `
 ## Limits and operations
 
 - Initial defaults are 30 enrollment attempts per minute per network address, 10 device grants per minute per driver, 12 invitations per minute per session, 10 new songs per minute per guest and 500 new songs per session per UTC day. The loopback server shares one local enrollment counter.
-- `velox.host_policy` starts at 24 new sessions per driver per UTC day. A current row in `velox.host_allowances` overrides that quota. The global pause blocks new sessions and guest operations while leaving revocation and closure available. These are engineering defaults for testing and capacity review.
+- The passenger policy starts at 24 new sessions per driver per UTC day. An active account override replaces that quota. The global pause blocks new sessions and guest operations while leaving revocation and closure available. These are engineering defaults for testing and capacity review.
 - The application timeout is nine seconds. The upstream Auth call has a four-second limit and refuses redirects. Keep JSON under 128 KiB. Errors use `code` and an opaque `correlationId`. Handle invalid input, expired authentication (401), forbidden scope (403), conflicting state (409), consumed or expired access (410), limits (429) and temporary service failure (503). Never replay a one-use approval automatically.
-- The API covers panel enrollment, device access and passenger hosting. Hosted account administration, profile sync, deletion workflows, Realtime notifications, navigation feeds and panel playback remain separate integrations.
+- The API covers enrollment, device access, passenger hosting, usage and staff controls. Profile sync, account deletion workflows, Realtime notifications, navigation feeds and panel playback remain separate integrations.
+
+## Staff console
+
+Use the [admin frontend](../web/admin/README.md) on its own HTTPS origin. Set `ADMIN_ORIGIN` to that exact origin. Route `/v1/admin/*` through a same-origin reverse proxy to this service. Protect the origin and suppress query, body, cookie and authentication logs at every layer. Do not cache responses. Keep `VITE_ADMIN_ENABLED` off until this integration has passed private acceptance. Browser CORS for the public site does not include administrative resources.
+
+Apply all migrations and refresh [runtime grants](maintenance/grants.sql) before accepting traffic. As migration owner, provision a dedicated, verified Supabase staff user through an authorized identity workflow. Enroll and verify an authenticator TOTP factor before granting access. The login form uses that account's password and first verified TOTP factor. The ordinary driver OTP flow does not grant staff access.
+
+Grant the minimum scopes on the server, substituting the actual Supabase UUID. A services operator cannot see rollout history. A releases operator cannot inspect account usage. Updating or deleting a staff row invalidates its sessions and pending reviews.
+
+```sql
+INSERT INTO velox.staff(id, services, releases)
+VALUES ('STAFF_USER_UUID', true, false);
+```
+
+Interactive login verifies the exact MFA bearer against the configured Supabase project and requires `aal2`. The short-lived staff session is independent of driver sign-in. It expires after ten minutes or at upstream token expiry, whichever comes first. The service stores a digest of the opaque cookie. Each privileged POST checks the browser origin, current role and session-bound CSRF token. A preview is session-bound and expires after 60 seconds at most. Commit recomputes scope under a database lock. One transaction applies the change, advances the revision and records the receipt. Duplicate or stale commits fail. Query the snapshot after an uncertain response. Do not replay a write blindly.
+
+Use [cleanup](maintenance/cleanup.sql) to remove expired sessions, reviews and audit events older than 180 days. The audit contains scoped before and after values, reason, time and opaque actor or account identifiers. Deleting an account clears its audit target. The runtime has no permission to edit the audit, add staff or register releases.
+
+## Usage and release operations
+
+- `GET /v1/usage` accepts a verified driver bearer or the driver's active native device bearer. Each service reports its unit, effective period, use, limit, remaining allowance, next UTC reset, override expiry and availability. No account ID parameter is accepted. The admin lookup accepts a single UUID and supplies daily, monthly and storage counts independently.
+- Active overrides replace the default. Pauses take precedence. Successful passenger session creation charges the account in the same transaction. An unsuccessful request does not spend an allowance. Changing the period preserves the daily and monthly totals. The first migration from the earlier passenger counter carries forward today's available usage. Already purged historical days cannot be reconstructed.
+- Traffic, weather and storage start paused with zero allowances until provisioned. Their live provider and object-store integrations are outstanding. For future successful request operations, call `usage::charge` within the same transaction as a unique operation receipt. For backup metadata changes, call `velox.change_storage(driver_uuid, previous_mib, proposed_mib)` within the write transaction and roll it back if false. A lower quota or pause never prevents reducing existing usage. No storage objects are deleted by a policy change.
+- The [signed publication workflow](../tools/release/README.md) owns public APKs. After independently verifying a publication, a trusted migration owner can import its metadata using `SELECT velox.record_publication(gen_random_uuid(), 'stable', '1.2.3', 9);`. Substitute the actual version and minimum Android release. This records a receipt and changes the console projection only. There is no automatic GitHub ingestion. The same function registers `private` or `managed` versions at zero percent and paused. Only those two channels can be adjusted in the console. Their delivery service remains a separate integration.
+
+For verification run the PostgreSQL suite above. It exercises both the public flows and staff transactions against a loopback Supabase fixture. Test the actual MFA provider, cookie handling, permissions, logged-out behavior, response headers, origin separation and retention jobs in staging before enabling real operators.

@@ -32,6 +32,7 @@ import { Review, type Target } from './Review'
 import {
   accountId,
   accountSchema,
+  auditTarget,
   amount,
   dateTime,
   describe,
@@ -126,7 +127,7 @@ function HistoryList({ events, compact = false }: { events: Audit[]; compact?: b
           <div>
             <strong>{entry.service === 'release' ? 'Release policy' : names[entry.service]}</strong>
             <p>
-              {entry.account ?? (entry.service === 'release' ? 'Channel policy' : 'Service default')} ·{' '}
+              {auditTarget(entry)} ·{' '}
               {entry.reason}
             </p>
             {!compact && (

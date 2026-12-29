@@ -19,7 +19,9 @@ export const reasons = [
 ] as const
 const service = z.enum(services)
 const id = z.string().regex(/^[a-zA-Z0-9_-]{3,64}$/)
-const date = z.iso.datetime()
+// Chrono omits zero fractions. PostgreSQL can include six fractional digits.
+// Match timestamps at the browser's millisecond precision for change receipts.
+const date = z.iso.datetime().transform((value) => new Date(value).toISOString())
 const count = z.int().nonnegative().max(2_147_483_647)
 const period = z.enum(['daily', 'monthly', 'storage'])
 const limit = z.strictObject({ value: count, period })
@@ -53,7 +55,8 @@ const audit = z.strictObject({
     if (!value) return true
     if ('channel' in value) return false
     if ('paused' in value) return account === null
-    return compatible(service, value) && ('expiresAt' in value) === (account !== null)
+    // A deleted driver's audit row loses its account ID but retains the policy values.
+    return compatible(service, value) && (account === null || 'expiresAt' in value)
   })
 })
 export type Audit = z.infer<typeof audit>
@@ -134,7 +137,16 @@ export const proposalSchema = z.strictObject({
   action: actionSchema,
 })
 export type Proposal = z.infer<typeof proposalSchema>
-export const previewSchema = audit.safeExtend({ reviewId: z.uuid(), expiresAt: date, affected: count })
+export function auditTarget(event: Audit) {
+  if (event.service === 'release') return 'Channel policy'
+  if (event.account) return event.account
+  return [event.before, event.after].some((v) => v && 'expiresAt' in v)
+    ? 'Removed account'
+    : 'Service default'
+}
+export const previewSchema = audit
+  .safeExtend({ reviewId: z.uuid(), expiresAt: date, affected: count })
+  .refine((event) => auditTarget(event) !== 'Removed account')
 export type Preview = z.infer<typeof previewSchema>
 export const commitSchema = z.strictObject({ operationId: z.uuid(), revision: count, reviewId: z.uuid() })
 export const lookupSchema = z.strictObject({ id: accountId })

@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import {
   accountSchema,
+  auditTarget,
   actionSchema,
   effective,
   previewSchema,
@@ -132,4 +133,19 @@ it('rejects cross-scope audit details and previews even when the operation label
     expect(snapshotSchema.safeParse({ ...state, audit: [event] }).success).toBe(false)
     expect(previewSchema.safeParse({ ...preview, ...change }).success).toBe(false)
   }
+})
+
+it('normalizes server UTC timestamps and handles deleted accounts in history only', () => {
+  const { snapshot, review } = fixture()
+  const state = snapshot()
+  const next = { value: 15, period: 'daily', expiresAt: '2099-06-15T00:00:00.000Z' } as const
+  const { preview } = review({ kind: 'override', account: 'demo-01', service: 'traffic', next })
+  for (const expiresAt of ['2099-06-15T00:00:00Z', '2099-06-15T00:00:00.000000Z']) {
+    const server = { ...preview, after: { ...next, expiresAt } }
+    expect(previewSchema.parse(server).after).toEqual(next)
+    expect(previewSchema.safeParse({ ...server, account: null }).success).toBe(false)
+  }
+  const deleted = { ...state.audit[0], account: null, before: next, after: null, service: 'traffic' }
+  const { audit } = snapshotSchema.parse({ ...state, audit: [deleted] })
+  expect(auditTarget(audit[0])).toBe('Removed account')
 })

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Staff sign in · VELOX</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c141e;color:#f2f6fa;font:1rem/1.5 system-ui;min-height:100svh;display:grid;place-items:center;padding:24px}
+main{max-width:24rem;width:100%}small{color:#78e1c0;letter-spacing:.15em;font-weight:700}h1{font-size:2.3rem;line-height:1.2;margin:12px 0}p{color:#bbc9d5}
+input,button{display:block;width:100%;border-radius:.5rem;padding:.85rem;font:inherit;background:#152334;color:inherit;border:1px solid #4c6072;margin:.25rem 0 1rem}
+button{background:#78e1c0;color:#10201f;font-weight:700;cursor:pointer}input:focus-visible,button:focus-visible{outline:3px solid #b9ffe8;outline-offset:2px}
+</style>
+<main><small>VELOX / STAFF</small><h1>Sign in</h1><p>Use your staff account and the current code from your authenticator.</p>
+<form method="post" action="/v1/admin/login">
+<input type="hidden" name="csrf" value="{{token}}">
+<label>Work email<input type="email" name="email" required maxlength="254" autocomplete="username"></label>
+<label>Password<input type="password" name="password" required maxlength="1024" autocomplete="current-password"></label>
+<label>Authenticator code<input name="code" required pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="one-time-code"></label>
+<button>Verify and continue</button>
+</form></main></html>
