@@ -1,0 +1,321 @@
+package work.velox.launcher.sync
+
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import work.velox.launcher.Cockpit
+import work.velox.launcher.Page
+import work.velox.launcher.link.LinkFailure
+import work.velox.launcher.link.PanelLink
+
+private val available = listOf(Category.Appearance, Category.Controls, Category.Scenes, Category.Summaries)
+
+private fun Category.disclosure() = when (this) {
+    Category.Appearance -> "Theme, day or night mode and brightness."
+    Category.Controls -> "Button order, driver side and distance units. App shortcuts stay here."
+    Category.Scenes -> "Custom scene names, colors, brightness, trip start and suggested hour. Check names for private details. App and sound links stay here."
+    Category.Summaries -> "Trip date, duration, distance, completeness and favorites. No parking location or route coordinates."
+    else -> error("Not available")
+}
+
+private fun Category.preview(value: JSONObject?): String {
+    if (value == null) return if (this == Category.Appearance || this == Category.Controls)
+        "Deleted · restore defaults" else "Deleted · remove the matching item"
+    return when (this) {
+        Category.Appearance -> listOf(value.getString("theme"), value.getString("light"),
+            value.opt("brightness")?.let { "$it%" } ?: "Panel brightness").joinToString(" · ")
+        Category.Controls -> {
+            val order = value.getJSONArray("order")
+            (if (value.getBoolean("rightDriver")) "Right" else "Left") +
+                (if (value.getBoolean("miles")) " · mph · " else " · km/h · ") +
+                List(order.length()) { order.getString(it) }.joinToString(" / ")
+        }
+        Category.Scenes -> listOfNotNull(value.getString("name"), value.opt("theme"), value.opt("light"),
+            value.opt("brightness")?.let { "$it%" }, value.opt("suggestHour")?.let { "Suggest at $it:00" },
+            "Start trip".takeIf { value.getBoolean("startTrip") }).joinToString(" · ")
+        Category.Summaries -> listOfNotNull(
+            DateFormat.getDateTimeInstance().format(Date(value.getLong("startedAt"))),
+            "${value.getDouble("meters").toLong()} m", "${value.getLong("elapsed") / 1000} s",
+            "Partial".takeIf { value.getBoolean("partial") }, "Favorite".takeIf { value.getBoolean("favorite") }
+        ).joinToString(" · ")
+        else -> error("Not available")
+    }
+}
+
+private fun Cockpit.project(category: Category): List<Portable> {
+    require(backupsAllowed())
+    return when (category) {
+        Category.Appearance -> listOf(PortableSettings.appearance(screen.value.layout))
+        Category.Controls -> listOf(PortableSettings.controls(screen.value.layout))
+        Category.Scenes -> PortableSettings.scenes(requireNotNull(scenes.state.value.book))
+        Category.Summaries -> {
+            val trip = trips.screen.value
+            val journal = requireNotNull(trip.journal)
+            require(!journal.guest && !trip.pending && trip.error == null)
+            PortableSettings.summaries(journal.history)
+        }
+        else -> throw IllegalArgumentException()
+    }
+}
+
+private class Decision(val text: String, val action: () -> Unit)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BackupPage(cockpit: Cockpit) {
+    val activity = LocalActivity.current ?: return
+    val owner = cockpit.owner ?: return
+    val app = activity.application
+    val link = remember(cockpit) { PanelLink.create(app, owner) }
+    if (link == null) {
+        Text("Backup service unavailable on this build. Your changes stay on this panel.")
+        return
+    }
+    if (!cockpit.backupsAllowed()) return
+    val client = remember(cockpit) {
+        BackupClient(app, owner) { device, path, body ->
+            link.sync(device, path, body) {
+                withContext(Dispatchers.Main.immediate) { cockpit.backupsAllowed() }
+            }
+        }
+    }
+    val scope = rememberCoroutineScope()
+    var operation by remember { mutableStateOf<Job?>(null) }
+    var generation by remember { mutableIntStateOf(0) }
+    var status by remember { mutableStateOf(BackupState()) }
+    var category by remember { mutableStateOf<Category?>(null) }
+    var draft by remember { mutableStateOf<List<Portable>>(emptyList()) }
+    var decision by remember { mutableStateOf<Decision?>(null) }
+    var note by remember { mutableStateOf("") }
+    val busy = operation != null
+    val trip by cockpit.trips.screen.collectAsStateWithLifecycle()
+    val scenes by cockpit.scenes.state.collectAsStateWithLifecycle()
+
+    fun runTask(stop: Boolean = false, action: suspend () -> Unit) {
+        if (!cockpit.backupsAllowed() || operation != null && !stop) return
+        val id = ++generation
+        note = ""
+        draft = emptyList()
+        decision = null
+        if (stop) operation?.cancel()
+        // Set the job before starting it, even for an immediately completed local action.
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: LinkFailure) {
+                note = "Check the Android screen lock and this driver's account link."
+            } catch (_: IllegalArgumentException) {
+                note = "Cannot apply this selection. Check for duplicate names, invalid values or unfinished trips."
+            } catch (_: Exception) {
+                note = "Backup unavailable. Check private storage and try again."
+            } finally {
+                if (id == generation) operation = null
+            }
+        }
+        operation = job
+        job.start()
+    }
+
+    fun transfer(stop: Boolean = false, action: suspend () -> BackupState) {
+        runTask(stop) {
+            val id = generation
+            val next = action()
+            if (id == generation && cockpit.backupsAllowed()) status = next
+        }
+    }
+
+    fun refresh() = transfer {
+        val registration = link.saved()
+        if (registration == null) {
+            client.detach()
+            BackupState(message = "Link this driver account to use cloud backup.")
+        } else client.refresh(registration.deviceId)
+    }
+
+    DisposableEffect(activity, client) {
+        val secure = WindowManager.LayoutParams.FLAG_SECURE
+        val alreadySecure = activity.window.attributes.flags and secure != 0
+        activity.window.addFlags(secure)
+        onDispose {
+            client.detach()
+            if (!alreadySecure) activity.window.clearFlags(secure)
+        }
+    }
+    LaunchedEffect(client) { refresh() }
+    LaunchedEffect(category) {
+        if (category == Category.Summaries && cockpit.backupsAllowed()) cockpit.trips.open()
+    }
+    val selected = category
+    val question = decision
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text(selected?.label ?: "Cloud backup", style = MaterialTheme.typography.headlineSmall)
+            Text("Only share what you choose. A backup cannot start a trip or change permissions.")
+            if (status.accountId != null) {
+                Text("Last storage check · ${status.usedBytes} of ${status.limitBytes} bytes used" +
+                    if (status.paused) " · Uploads paused" else "")
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else (note.ifBlank { status.message }).takeIf { it.isNotBlank() }?.let {
+                Text(it, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        if (question != null) {
+            item {
+                Text(question.text)
+                OutlinedButton(onClick = { decision = null }) { Text("Cancel") }
+                Button(enabled = !busy, onClick = {
+                    if (cockpit.backupsAllowed() && decision === question) {
+                        decision = null
+                        question.action()
+                    }
+                }) { Text("Confirm") }
+            }
+            return@LazyColumn
+        }
+        if (selected == null || status.deviceId == null) {
+            item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = !busy, onClick = ::refresh) { Text("Refresh status") }
+                    if (status.deviceId == null) Button(enabled = !busy, onClick = { cockpit.open(Page.Account) }) {
+                        Text("Driver account")
+                    }
+                }
+            }
+            if (status.deviceId != null) items(available) { kind ->
+                val data = status.categories.getValue(kind)
+                val label = when {
+                    data.pendingConsent != null -> "Permission pending"
+                    data.conflicting -> "Review versions"
+                    data.blocked -> "Blocked"
+                    data.pending > 0 -> "${data.pending} pending"
+                    data.enabled -> "On"
+                    else -> "Off"
+                }
+                OutlinedButton(enabled = !busy, onClick = { category = kind; note = "" },
+                    modifier = Modifier.fillMaxWidth()) { Text("${kind.label} · $label") }
+            }
+            return@LazyColumn
+        }
+        val data = status.categories.getValue(selected)
+        val review = status.loaded == selected && draft.isEmpty()
+        val localReady = when (selected) {
+            Category.Scenes -> scenes.book != null && !scenes.pending
+            Category.Summaries -> trip.journal?.guest == false && !trip.pending && trip.error == null
+            else -> true
+        }
+        item {
+            Text(selected.disclosure())
+            if (!localReady) Text("Local data unavailable or saving. Check this driver's settings first.")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = !busy, onClick = {
+                    category = null
+                    draft = emptyList()
+                    refresh()
+                }) { Text("All categories") }
+                if (data.enabled || data.pendingConsent?.enabled == true) {
+                    OutlinedButton(onClick = { transfer(stop = true) { client.consent(selected, false) } }) {
+                        Text("Turn off and discard pending changes")
+                    }
+                } else if (data.pendingConsent == null) {
+                    Button(enabled = !busy, onClick = { transfer { client.consent(selected, true) } }) {
+                        Text("Allow ${selected.label.lowercase()} backup")
+                    }
+                }
+                if (!data.enabled) TextButton(enabled = !busy, onClick = {
+                    decision = Decision("Erase all ${selected.label.lowercase()} cloud copies and conflicts for this account? This disables this category on every panel. Local originals stay on each panel.") {
+                        transfer { client.consent(selected, false, erase = true) }
+                    }
+                }) { Text("Erase cloud copies") }
+            }
+            if (busy) return@item
+            data.pendingConsent?.let { change ->
+                val label = when {
+                    change.erase -> "Retry permanent cloud erasure"
+                    change.enabled -> "Retry enabling backup"
+                    else -> "Retry stopping backup"
+                }
+                Button(onClick = { decision = Decision("$label for ${selected.label.lowercase()}?") {
+                    transfer { client.retry(selected) }
+                } }) { Text(label) }
+            }
+            if (!data.enabled || data.pendingConsent != null) return@item
+            if (data.pending > 0) {
+                Text("${data.pending} changes waiting. Retry sends the saved changes shown below.")
+                Button(onClick = { transfer { client.retry(selected) } }) { Text("Retry pending changes") }
+            }
+            if (data.blocked) Text("Blocked · check space and review cloud copies before retrying.")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = localReady && !status.paused && data.pending == 0 && !data.conflicting, onClick = {
+                    draft = runCatching { cockpit.project(selected) }.getOrElse {
+                        note = "No upload. Check scene names and local data."
+                        return@OutlinedButton
+                    }
+                    note = if (draft.isEmpty()) "No portable records to share." else "Review ${draft.size} items before uploading."
+                }) { Text("Preview local backup") }
+                OutlinedButton(onClick = { transfer { client.pull(selected) } }) { Text("Review cloud copies") }
+            }
+        }
+        if (busy || !data.enabled || data.pendingConsent != null) return@LazyColumn
+        items(data.localPending) { Text("Pending · " + selected.preview(it.value)) }
+        if (draft.isNotEmpty()) {
+            items(draft) { Text(selected.preview(it.value)) }
+            item {
+                Button(onClick = {
+                    val snapshot = draft
+                    transfer { client.upload(selected, snapshot) }
+                }) { Text("Upload these ${draft.size} items") }
+            }
+        } else if (review) {
+            items(data.records) { row ->
+                Text("Revision ${row.revision} · " + selected.preview(row.value))
+                if (row.alternatives.isNotEmpty()) {
+                    Text("Conflicting edits. Choose one cloud version.")
+                    (listOf(row.value) + row.alternatives).forEachIndexed { index, value ->
+                        val summary = selected.preview(value)
+                        OutlinedButton(onClick = {
+                            decision = Decision("Keep this version and discard its cloud alternatives? $summary") {
+                                transfer { client.resolve(selected, row.id, index, row.revision) }
+                            }
+                        }) { Text(if (index == 0) "Keep current · $summary" else "Use alternative · $summary") }
+                    }
+                }
+                if (row.value != null && row.alternatives.isEmpty() && data.pending == 0) {
+                    TextButton(onClick = {
+                        decision = Decision("Delete this cloud item? A later restore can remove the matching local item. " +
+                            selected.preview(row.value)) {
+                            transfer { client.upload(selected, listOf(Portable(row.id, null))) }
+                        }
+                    }) { Text("Delete cloud item") }
+                }
+            }
+            item {
+                if (data.records.isEmpty()) Text("No items in this cloud category.")
+                else if (!data.conflicting && data.pending == 0) {
+                    Button(enabled = localReady, onClick = {
+                        decision = Decision("Apply ${data.records.size} reviewed cloud items? Matching local values will be replaced. Deleted items will be removed or reset.") {
+                            runTask { note = cockpit.restoreBackup(selected, data.records) }
+                        }
+                    }) { Text("Restore on this panel") }
+                }
+            }
+        }
+    }
+}

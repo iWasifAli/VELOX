@@ -1,0 +1,368 @@
+package work.velox.launcher.sync
+
+import android.content.Context
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+// Object key order can differ across Android, PostgreSQL and the JVM test runtime.
+private fun equivalent(left: Any?, right: Any?): Boolean = when {
+    left is JSONObject && right is JSONObject -> left.length() == right.length() &&
+        left.keys().asSequence().all { key -> right.has(key) && equivalent(left.opt(key), right.opt(key)) }
+    left is JSONArray && right is JSONArray -> left.length() == right.length() &&
+        (0 until left.length()).all { equivalent(left.opt(it), right.opt(it)) }
+    left is Number && right is Number -> left.toDouble() == right.toDouble()
+    else -> left == right
+}
+
+private class Failure(val code: Int, val note: String) : Exception(note)
+private class Session(val binding: Binding, val cache: MutableMap<Category, Cache>) {
+    var used = 0L
+    var limit = 0L
+    var paused = false
+    fun view(message: String, loaded: Category?) = BackupState(binding.account, binding.device, used, limit, paused,
+        cache.mapValues { it.value.view() }, message, loaded)
+}
+
+// One client per unlocked owner. The caller supplies only an already verified panel registration.
+class BackupClient internal constructor(
+    private val store: BackupStore,
+    private val api: SyncTransport,
+    private val clock: () -> Long = System::currentTimeMillis
+) {
+    constructor(context: Context, owner: String, api: SyncTransport) :
+        this(AndroidBackupStore(context.applicationContext, owner), api)
+
+    companion object {
+        suspend fun clearProfile(context: Context, owner: String): Boolean = withContext(Dispatchers.IO) {
+            try { AndroidBackupStore(context, owner).clear() } catch (_: Exception) { false }
+        }
+    }
+
+    private val lock = Mutex()
+    private val generation = AtomicLong()
+    @Volatile private var session: Session? = null
+    @Volatile private var inFlight: Job? = null
+
+    private fun interrupt() {
+        generation.incrementAndGet()
+        inFlight?.cancel()
+    }
+
+    fun detach() {
+        interrupt()
+        session = null
+    }
+
+    private inner class Work(private val epoch: Long) {
+        var loaded: Category? = null
+
+        private suspend fun checkActive() {
+            currentCoroutineContext().ensureActive()
+            if (epoch != generation.get()) throw CancellationException()
+        }
+
+        private suspend fun request(device: UUID, path: String, body: JSONObject? = null): JSONObject {
+            checkActive()
+            val reply = try {
+                coroutineScope {
+                    val call = async(start = CoroutineStart.LAZY) {
+                        checkActive()
+                        api.request(device, path, body?.snapshot())
+                    }
+                    inFlight = call
+                    try { call.await() } finally { inFlight = null }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                throw Failure(503, "Cannot reach backup. Retry when connected.")
+            }
+            checkActive()
+            return when (reply.code) {
+                200 -> reply.json.snapshot()
+                401 -> { session = null; throw Failure(401, "Panel access expired. Link the panel again.") }
+                403 -> throw Failure(403, "Backup consent changed. Review permissions.")
+                409 -> throw Failure(409, "Backup changed elsewhere. Review the latest choices.")
+                429 -> throw Failure(429, "Backup is paused or a usage limit was reached.")
+                in 500..599 -> throw Failure(reply.code, "Backup unavailable. Retry when connected.")
+                else -> throw Failure(reply.code, "Backup rejected this request. Review your selection.")
+            }
+        }
+
+        suspend fun save(s: Session, category: Category, next: Cache) {
+            checkActive()
+            if (s.cache[category] == next) return
+            try {
+                store.write(s.binding, category, next.encode())
+            } catch (_: Exception) {
+                session = null
+                throw IOException()
+            }
+            checkActive()
+            s.cache[category] = next
+        }
+
+        suspend fun discover(device: UUID, expected: Session?): Session {
+            require(device != UUID(0, 0))
+            val info = request(device, "sync")
+            val binding = Binding(uuid(info.text("accountId")), device)
+            if (expected != null && binding != expected.binding) {
+                session = null
+                throw Failure(401, "Account changed. Reopen backup for this driver.")
+            }
+            val s = expected ?: Session(binding, Category.entries.associateWith {
+                Cache.read(it, store.read(binding, it))
+            }.toMutableMap())
+            val flags = info.getJSONObject("categories")
+            s.used = info.count("usedBytes")
+            s.limit = info.count("limitBytes")
+            s.paused = info.flag("paused")
+            for (category in Category.entries) {
+                val flag = flags.getJSONObject(category.key)
+                val version = flag.count("version")
+                val local = s.cache.getValue(category)
+                val granted = flag.flag("enabled")
+                // A remote erase or replacement grant cannot authorize replay of this old queue.
+                if (local.version != version || !granted && local.enabled) {
+                    save(s, category, Cache(version = version))
+                }
+            }
+            checkActive()
+            session = s
+            return s
+        }
+
+        suspend fun choose(s: Session, category: Category, enabled: Boolean, erase: Boolean): String {
+            require(!enabled || !erase)
+            val old = s.cache.getValue(category)
+            // Local withdrawal is effective first, even if the network is unavailable.
+            if (old.enabled && enabled) return "Backup already enabled."
+            val change = ConsentChange(enabled, erase)
+            if (old.pendingConsent != change) save(s, category, Cache(version = old.version, pendingConsent = change))
+            discover(s.binding.device, s)
+            val current = s.cache.getValue(category)
+            if (current.version != old.version) return "Consent changed. Review and choose again."
+            val body = JSONObject().put("category", category.key).put("version", current.version)
+                .put("enabled", enabled).put("erase", erase)
+            val reply = request(s.binding.device, "sync/consent", body)
+            val version = reply.count("version")
+            require(reply.flag("enabled") == enabled && version >= current.version)
+            val next = Cache(version = version, enabled = enabled)
+            save(s, category, next)
+            return when {
+                enabled -> "Backup enabled. Choose what to upload or restore."
+                erase -> "Cloud copies removed for this category."
+                else -> "Backup stopped. Existing cloud copies kept."
+            }
+        }
+
+        suspend fun pages(s: Session, category: Category) {
+            do {
+                val cache = selected(s, category)
+                val reply = request(s.binding.device, "sync/pull", JSONObject()
+                    .put("category", category.key).put("version", cache.version).put("cursor", cache.cursor))
+                val rows = reply.getJSONArray("records")
+                require(rows.length() <= 16)
+                val records = cache.records.toMutableMap()
+                var cursor = cache.cursor
+                for (index in 0 until rows.length()) {
+                    val next = remote(category, rows.getJSONObject(index))
+                    require(next.revision > cursor)
+                    cursor = next.revision
+                    if ((records[next.id]?.revision ?: 0) <= cursor) records[next.id] = next
+                }
+                val more = reply.flag("more")
+                require(cursor == reply.count("nextCursor") && (!more || cursor > cache.cursor))
+                // No cursor survives a failed write of the records it covers.
+                save(s, category, cache.copy(cursor = cursor, records = records))
+            } while (more)
+        }
+
+        suspend fun queue(s: Session, category: Category, changes: List<Portable>, resolve: Boolean = false) {
+            val cache = selected(s, category)
+            require(changes.isNotEmpty() && changes.distinctBy { it.id }.size == changes.size)
+            val pending = cache.mutations.associateBy { it.text("recordId") }.toMutableMap()
+            for (item in changes) {
+                val value = item.value?.snapshot()
+                validate(category, item.id, value)
+                val previous = cache.records[item.id]
+                val prior = pending[item.id]
+                if (resolve && prior != null && prior.flag("resolve") &&
+                    prior.count("baseRevision") == previous?.revision && equivalent(prior.valueOrNull(), value)) continue
+                if (!resolve) {
+                    if (prior != null) {
+                        require(equivalent(prior.valueOrNull(), value))
+                        continue
+                    }
+                    if (previous != null && previous.alternatives.isNotEmpty()) {
+                        throw Failure(409, "Choose a saved alternative first.")
+                    }
+                    if (equivalent(previous?.value, value)) continue
+                }
+                pending[item.id] = JSONObject().put("category", category.key).put("version", cache.version)
+                    .put("mutationId", UUID.randomUUID().toString()).put("recordId", item.id)
+                    .put("baseRevision", previous?.revision ?: 0L)
+                    .put("value", value ?: JSONObject.NULL).put("resolve", resolve)
+            }
+            save(s, category, cache.copy(mutations = pending.values.toList(), blocked = false))
+        }
+
+        suspend fun flush(s: Session, category: Category): String {
+            val cache = selected(s, category)
+            if (cache.mutations.isEmpty()) return "No pending changes."
+            if (clock() < cache.retryAt) return "Retry later. Changes remain pending."
+            discover(s.binding.device, s)
+            while (true) {
+                val current = selected(s, category)
+                val body = current.mutations.firstOrNull() ?: break
+                val id = body.text("recordId")
+                val reply = try {
+                    request(s.binding.device, "sync", body)
+                } catch (failure: Failure) {
+                    if (failure.code == 409) {
+                        pages(s, category)
+                        val latest = selected(s, category)
+                        val record = latest.records[id]
+                        // A rejected resolution can never apply once another panel
+                        // has already settled that conflict. Keep all other edits.
+                        if (body.flag("resolve") && record != null &&
+                            record.revision > body.count("baseRevision") && record.alternatives.isEmpty()) {
+                            save(s, category, latest.copy(mutations = latest.mutations.drop(1),
+                                blocked = false, failures = 0, retryAt = 0))
+                            return "Another panel settled this conflict. Review cloud copies before continuing."
+                        }
+                    }
+                    throw failure
+                }
+                val revision = reply.count("revision")
+                require(revision > 0)
+                when (reply.text("status")) {
+                    "complete" -> {
+                        val known = current.records[id]
+                        val records = if (known != null && known.revision > revision) current.records else
+                            current.records + (id to RemoteRecord(id, revision, body.valueOrNull()))
+                        save(s, category, current.copy(records = records, mutations = current.mutations.drop(1),
+                            blocked = false, failures = 0, retryAt = 0))
+                    }
+                    "conflict" -> {
+                        pages(s, category)
+                        val latest = selected(s, category)
+                        require((latest.records[id]?.revision ?: 0) >= revision)
+                        save(s, category, latest.copy(mutations = latest.mutations.drop(1),
+                            blocked = false, failures = 0, retryAt = 0))
+                    }
+                    else -> throw Failure(422, "Unexpected backup response.")
+                }
+            }
+            return if (selected(s, category).records.values.any { it.alternatives.isNotEmpty() })
+                "Choose which saved version to keep." else "Backup complete."
+        }
+
+        suspend fun failed(s: Session, category: Category, error: Failure) {
+            val cache = s.cache.getValue(category)
+            if (error.code == 403) {
+                save(s, category, Cache(version = cache.version, blocked = true))
+            } else if (cache.enabled || cache.pendingConsent != null) {
+                val transient = error.code == 429 || error.code >= 500
+                val attempts = if (transient) (cache.failures + 1).coerceAtMost(8) else 0
+                save(s, category, cache.copy(blocked = !transient || error.code == 429, failures = attempts,
+                    retryAt = if (transient) clock() + (1000L shl (attempts - 1)) else 0))
+            }
+        }
+    }
+
+    private fun selected(s: Session, category: Category) = s.cache.getValue(category).also {
+        if (!it.enabled) throw Failure(400, "Select this category while parked before transferring it.")
+    }
+
+    private suspend fun run(category: Category?, action: suspend Work.(Session?) -> String): BackupState {
+        val epoch = generation.get()
+        val previous = session
+        return withContext(Dispatchers.IO) {
+            lock.withLock {
+                val work = Work(epoch)
+                try {
+                    if (generation.get() != epoch || previous !== session) return@withLock BackupState(message = "Session changed.")
+                    val message = try {
+                        work.action(previous)
+                    } catch (failure: Failure) {
+                        if (previous != null && session === previous && category != null)
+                            work.failed(previous, category, failure)
+                        failure.note
+                    }
+                    if (generation.get() != epoch) BackupState(message = "Backup stopped.")
+                    else session?.view(message, work.loaded) ?: BackupState(message = message)
+                } catch (cancelled: CancellationException) {
+                    if (epoch == generation.get()) throw cancelled
+                    BackupState(message = "Backup stopped.")
+                } catch (_: IOException) {
+                    BackupState(message = "Cannot save protected backup state. Check the device lock and storage.")
+                } catch (_: Exception) {
+                    session?.view("Invalid or unsupported backup data. No further transfer.", null)
+                        ?: BackupState(message = "Could not open this protected backup.")
+                }
+            }
+        }
+    }
+
+    suspend fun refresh(deviceId: UUID): BackupState {
+        if (session?.binding?.device != deviceId) detach()
+        return run(null) { previous ->
+            discover(deviceId, previous)
+            "Backup status refreshed."
+        }
+    }
+
+    suspend fun consent(category: Category, enabled: Boolean, erase: Boolean = false): BackupState {
+        if (!enabled) interrupt()
+        return run(category) { s -> if (s == null) "Link this driver first." else choose(s, category, enabled, erase) }
+    }
+
+    suspend fun upload(category: Category, records: List<Portable>) = run(category) { s ->
+        if (s == null) return@run "Link this driver first."
+        if (records.isEmpty()) return@run "No portable records selected."
+        queue(s, category, records)
+        flush(s, category)
+    }
+
+    suspend fun retry(category: Category) = run(category) { s ->
+        if (s == null) return@run "Link this driver first."
+        val cache = s.cache.getValue(category)
+        if (clock() < cache.retryAt) return@run "Retry later. Changes remain pending."
+        val change = cache.pendingConsent
+        if (change != null) choose(s, category, change.enabled, change.erase) else flush(s, category)
+    }
+
+    suspend fun pull(category: Category) = run(category) { s ->
+        if (s == null) return@run "Link this driver first."
+        selected(s, category)
+        discover(s.binding.device, s)
+        pages(s, category)
+        loaded = category
+        "Cloud copies ready for review."
+    }
+
+    suspend fun resolve(category: Category, recordId: String, choice: Int, expectedRevision: Long? = null) = run(category) { s ->
+        if (s == null) return@run "Link this driver first."
+        val record = requireNotNull(selected(s, category).records[recordId])
+        require(expectedRevision == null || record.revision == expectedRevision)
+        require(record.alternatives.isNotEmpty() && choice in 0..record.alternatives.size)
+        val selected = if (choice == 0) record.value else record.alternatives[choice - 1]
+        queue(s, category, listOf(Portable(recordId, selected)), resolve = true)
+        flush(s, category)
+    }
+}

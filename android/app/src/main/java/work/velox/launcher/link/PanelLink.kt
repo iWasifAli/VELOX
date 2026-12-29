@@ -127,6 +127,27 @@ class PanelLink internal constructor(
         active()?.panel
     }
 
+    // The backup queue cannot choose a different HTTP operation, account or credential.
+    internal suspend fun sync(
+        expected: UUID, path: String, body: JSONObject?, allowed: suspend () -> Boolean
+    ): work.velox.launcher.sync.SyncReply = operation {
+        validate(path == "sync" || (body != null && path in setOf("sync/consent", "sync/pull")))
+        if (!allowed()) fail(LinkProblem.Denied)
+        val saved = active()
+        if (saved == null || saved.panel.deviceId != expected)
+            return@operation work.velox.launcher.sync.SyncReply(401)
+        if (!allowed()) fail(LinkProblem.Denied)
+        currentCoroutineContext().ensureActive()
+        val reply = network.request(if (body == null) "GET" else "POST", path, body, saved.bearer)
+        if (reply.code == 401) {
+            tripAccess = null
+            vault.clear()
+        }
+        currentCoroutineContext().ensureActive()
+        if (!allowed()) fail(LinkProblem.Denied)
+        work.velox.launcher.sync.SyncReply(reply.code, reply.json)
+    }
+
     suspend fun begin(panelName: String): Pairing = operation {
         validate(panelName.validLabel(64))
         vault.prepare()

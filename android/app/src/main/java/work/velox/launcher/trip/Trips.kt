@@ -147,6 +147,14 @@ class Trips internal constructor(
         save(next)
         return true
     }
+    internal fun restore(change: (List<Summary>) -> List<Summary>) {
+        val journal = requireNotNull(current.journal)
+        require(!journal.guest && journal.interrupted == null && !running && !current.pending && current.error == null)
+        val history = change(journal.history)
+        current = current.copy(arrival = null)
+        save(journal.copy(history = history))
+    }
+
     fun clearParking() { current.journal?.let { save(it.copy(parking = null)) } }
     fun favorite(id: String) { current.journal?.let { save(it.favorite(id)) } }
     fun remove(id: String?) {

@@ -116,12 +116,12 @@ class MotionWindow {
 }
 
 enum class Page {
-    Drive, Apps, Settings, PanelCheck, Profiles, Account, Passengers, Appearance, Layout, Garage, Updates, Library, Trips, Sound, Scenes, Assistant, Navigator, Parking, Location;
+    Drive, Apps, Settings, PanelCheck, Profiles, Account, Backups, Passengers, Appearance, Layout, Garage, Updates, Library, Trips, Sound, Scenes, Assistant, Navigator, Parking, Location;
 
     val showDock get() = this == Drive || this == Parking || this == Location
 
     fun journalAccess(expected: Page, parked: Boolean, locked: Boolean?) =
-        (this == Trips || this == Scenes) && this == expected && parked && locked == false
+        (this == Trips || this == Scenes || this == Backups) && this == expected && parked && locked == false
 
     fun mustReturnToDrive(stationary: Boolean, audioBusy: Boolean) =
         this != Drive && (audioBusy || (this != Location && !stationary))

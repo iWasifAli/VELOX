@@ -1,0 +1,34 @@
+# Driver backup on Android
+
+[Protocol and service setup](../backend/SYNC.md) · [Profile requirements](../specs/011-profiles-cloud-sync/spec.md)
+
+Backup is optional and scoped to one unlocked driver, one verified cloud account and one panel registration. The driver can continue using local settings without a cloud account. A registered panel must still opt into each category independently.
+
+## Back up or restore a driver
+
+1. Park, unlock the panel and open **Settings → Link driver account**. A temporary guest cannot use personal backup. A build without the service origins continues to work locally.
+2. Open **Settings → Cloud backup**. Review the last storage check. Choose **Appearance**, **Driving controls**, **Drive scenes** or **Trip summaries** and read which values can leave the panel. Allow each category separately.
+3. Choose **Preview local backup**, review the items, then upload them. Trip summaries omit exact locations. Names of custom scenes can still reveal private details. An interruption leaves a pending change that can be retried from the same category.
+4. On a replacement panel, link the same account and allow the desired category. Use **Review cloud copies** and resolve competing versions before choosing **Restore on this panel**. Review deletions too. A deleted setting resets that category to defaults. A deleted scene or summary removes the matching local record. Unrelated local items stay in place.
+5. Choose **Turn off and discard pending changes** to stop a category on this panel. The server can receive an already dispatched request. Return to finish any pending withdrawal. Use **Erase cloud copies** with separate confirmation to remove the entire category from the account and disable its synchronization on all panels. This leaves local source data on each panel.
+
+This build supports explicit parked transfers. It does not silently synchronize changes. The protocol supports saved places and exact tracks, but these options remain hidden until their local data sources are available.
+
+## Parked controls and transport
+
+- Construct one `BackupClient` per unlocked owner. Keep guests out of this flow. The transport supplies the current panel credential over HTTPS, checks the expected registration and parked owner before each call, and cancels requests on loss of permission. Never log headers, request bodies, replies, file contents or identifiers.
+- Call `refresh(deviceId)` to discover the current account and byte limits. An expired registration or changed account invalidates the session. On a lock, unlink, driver switch or loss of parked access, call `detach()` and clear private views. After stopping work for a removed driver, call `BackupClient.clearProfile` to delete that owner's protected snapshots and key.
+- Show category labels, pending changes, conflicts and blocked states. Preview any names or locations before sharing. A saved place and an exact track have their own consent and require an eligible local data source. A trip summary never authorizes either. The adapter accepts track chunks of up to 256 ordered samples with stable IDs.
+- Enabling a category leaves the upload and restore decisions to the driver. Disabling interrupts transfers, clears the local transfer journal for the category and requests withdrawal. It leaves local source data untouched. Erasing that category across the account requires a distinct confirmation. Pending consent records preserve this distinction for retries.
+- Offer restore only when the **current** `pull` result sets `loaded` to the chosen category. Reject unresolved conflicts or local changes before applying a preview. Settings adapters return new values without executing scenes, starting trips, applying permissions or activating local shortcuts. Applying a tombstone can reset a setting or remove a matching item. Review the result first.
+- Show all choices, including deletion, for conflicts. Send the reviewed revision to `resolve` with index zero for the current remote version and indices one onward for alternatives. Reconcile again after a race. Present pending local edits separately if the server reached its alternative limit.
+
+## Recovery and storage
+
+The client persists each complete mutation before dispatch. A retry uses the original operation ID and body. A successful page is saved with its cursor. A failed page cannot become a completed restore. After a connectivity failure, retry from the parked UI at or after `retryAt` in Unix milliseconds. The delay grows from one second to 128 seconds. Check consent and quotas again before resuming. A remote reset invalidates the old queue. The driver must separately choose any later upload.
+
+Snapshots use AES-GCM with an Android Keystore key per owner and bind ciphertext to the account, registration and category. The key requires an unlocked secure device and hardware support. Snapshot files are app-private, excluded from Android backup, atomically replaced and capped at 16 MiB per category. Missing secure storage, corruption or a failed durable write stops the operation. Local data remains available through its original feature.
+
+## Verification
+
+`BackupTest` exercises synthetic accounts, interrupted transfers, durable retries, authorization changes, paging, conflict choices, projection privacy and authenticated storage. Before enabling a production deployment, exercise two physical panels with separate test accounts. Verify hardware key availability, device locking, owner switching, revocation, loss of parking state mid-request, interrupted writes and restore on a replacement panel.

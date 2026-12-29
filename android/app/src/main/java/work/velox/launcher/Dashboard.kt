@@ -105,6 +105,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                         Page.Passengers -> work.velox.launcher.passenger.PassengerPage(cockpit)
                         Page.Profiles -> work.velox.launcher.profile.DriverPage(cockpit)
                         Page.Assistant -> work.velox.launcher.voice.VoicePage(cockpit)
+                        Page.Backups -> work.velox.launcher.sync.BackupPage(cockpit)
                         Page.Account -> work.velox.launcher.link.PanelLinkPage(cockpit)
                         Page.Updates -> UpdatePage(cockpit)
                         Page.Trips -> work.velox.launcher.trip.TripPage(s.layout.miles, cockpit)

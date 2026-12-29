@@ -77,6 +77,16 @@ class SceneControls internal constructor(
         undo?.let { undo = it.copy(layout = it.layout.excluding(change)) }
     }
 
+    internal suspend fun restore(change: (SceneBook) -> SceneBook) {
+        require(cockpit.backupsAllowed() && !current.pending && current.book != null)
+        current = current.copy(pending = true)
+        try {
+            val saved = preferences.editScenes(change)
+            undo = null
+            current = SceneState(book = saved, editVersion = current.editVersion + 1)
+        } finally { current = current.copy(pending = false) }
+    }
+
     fun edit(change: (SceneBook) -> SceneBook) {
         if (!cockpit.sceneEditorAllowed() || current.pending || current.book == null) return
         current = current.copy(pending = true)

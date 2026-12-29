@@ -76,6 +76,34 @@ class PanelLinkTest {
         }
     }
 
+    @Test fun backupNeverFollowsANewRegistrationOrAnUnapprovedEndpoint() = runBlocking {
+        saved = Credential(panel, bearer)
+        assertEquals(401, client.sync(UUID.randomUUID(), "sync", null) { true }.code)
+        assertEquals(device, client.saved()?.deviceId)
+        for (bad in listOf("sync/consent", "sync/pull", "sync?private", "../devices", "auth/pairing")) {
+            expect(LinkProblem.Invalid) { client.sync(device, bad, null) { true } }
+        }
+        expect(LinkProblem.Invalid) { client.sync(device, "devices", JSONObject()) { true } }
+        var checks = 0
+        expect(LinkProblem.Denied) { client.sync(device, "sync", null) { ++checks == 1 } }
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun backupChecksForRevocationAndLossOfAccessBeforeReturningData() = runBlocking {
+        saved = Credential(panel, bearer)
+        reply(200, "accountId" to guest)
+        assertEquals(guest.toString(), client.sync(device, "sync", null) { true }.json.getString("accountId"))
+        reply(200)
+        var checks = 0
+        expect(LinkProblem.Denied) { client.sync(device, "sync/pull", JSONObject()) { ++checks < 3 } }
+        reply(401)
+        assertEquals(401, client.sync(device, "sync/consent", JSONObject()) { true }.code)
+        assertNull(client.saved())
+        assertEquals(401, client.sync(device, "sync", JSONObject()) { true }.code)
+        assertEquals(listOf("GET sync", "POST sync/pull", "POST sync/consent"), calls.map { it.path })
+        assertTrue(calls.all { it.auth == bearer })
+    }
+
     @Test fun validatesFixedHttpsOrigins() {
         assertTrue(origin(site))
         listOf("", "http://api.example.com", "https://x@y.net", "https://api.example.org/",

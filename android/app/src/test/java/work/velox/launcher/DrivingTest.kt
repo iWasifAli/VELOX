@@ -91,7 +91,7 @@ class DrivingTest {
     }
 
     @Test fun onlyTheExpectedParkedAndUnlockedScreenCanOpenOrStartAJournal() {
-        for (page in listOf(Page.Scenes, Page.Trips)) {
+        for (page in listOf(Page.Scenes, Page.Trips, Page.Backups)) {
             assertTrue(page.journalAccess(page, true, false))
             assertFalse(page.journalAccess(page, true, true))
             assertFalse(page.journalAccess(page, true, null))

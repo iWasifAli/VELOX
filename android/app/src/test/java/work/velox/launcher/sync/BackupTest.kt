@@ -1,0 +1,353 @@
+package work.velox.launcher.sync
+
+import java.io.IOException
+import java.util.UUID
+import javax.crypto.KeyGenerator
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import work.velox.launcher.Dock
+import work.velox.launcher.Layout
+import work.velox.launcher.LightMode
+import work.velox.launcher.Theme
+import work.velox.launcher.scenes.DriveScene
+import work.velox.launcher.scenes.SceneBook
+import work.velox.launcher.trip.Summary
+
+private val target = Category.Appearance
+private fun appearance(theme: Theme = Theme.Clean) = PortableSettings.appearance(Layout(theme = theme))
+private fun BackupState.category() = categories.getValue(target)
+private fun page(record: RemoteRecord, more: Boolean = false) = SyncReply(200, JSONObject()
+    .put("records", JSONArray().put(record.encode())).put("nextCursor", record.revision).put("more", more))
+private fun ack(revision: Long, status: String = "complete") =
+    SyncReply(200, JSONObject().put("revision", revision).put("status", status))
+
+private class Panel(private val target: Category = Category.Appearance) : BackupStore, SyncTransport {
+    private val disk = mutableMapOf<Pair<Binding, Category>, String>()
+    var clock = 1_000L
+    val device = UUID.randomUUID()
+    var account = UUID.randomUUID()
+    var version = 0L
+    var enabled = false
+    var offline = false
+    var revoked = false
+    var storageFail = false
+    var visits = 0
+    var changes = mutableListOf<JSONObject>()
+    val consents = mutableListOf<JSONObject>()
+    var pull: suspend (JSONObject) -> SyncReply = { error("Unexpected pull") }
+    var mutation: suspend (JSONObject) -> SyncReply = { ack(3) }
+
+    override fun read(binding: Binding, category: Category) = disk[binding to category]
+    override fun write(binding: Binding, category: Category, value: String) {
+        if (storageFail) throw IOException()
+        disk[binding to category] = value
+    }
+
+    override suspend fun request(deviceId: UUID, path: String, body: JSONObject?): SyncReply {
+        visits++
+        if (offline) throw IOException()
+        if (revoked) return SyncReply(401)
+        if (body == null) {
+            assertEquals("sync", path)
+            val categories = JSONObject()
+            for (cat in Category.entries) categories.put(cat.key, JSONObject()
+                .put("enabled", enabled && cat == target).put("version", if (cat == target) version else 0L))
+            return SyncReply(200, JSONObject().put("accountId", account.toString()).put("categories", categories)
+                .put("paused", false).put("usedBytes", 10L).put("limitBytes", 100L))
+        }
+        assertEquals(version, body.getLong("version"))
+        assertEquals(target.key, body.getString("category"))
+        return when (path) {
+            "sync/consent" -> {
+                consents.add(body)
+                enabled = body.getBoolean("enabled")
+                SyncReply(200, JSONObject().put("version", ++version).put("enabled", enabled))
+            }
+            "sync/pull" -> pull(body)
+            "sync" -> {
+                val cache = Cache.read(target, read(Binding(account, deviceId), target))
+                assertTrue(cache.enabled)
+                assertEquals(cache.mutations.first().toString(), body.toString())
+                changes.add(body)
+                mutation(body)
+            }
+            else -> error("Unexpected endpoint")
+        }
+    }
+
+    fun client() = BackupClient(this, this) { clock }
+    suspend fun connected() = client().also {
+        assertEquals(account, it.refresh(device).accountId)
+        assertTrue(it.consent(target, true).categories.getValue(target).enabled)
+    }
+}
+
+class BackupTest {
+    @Test fun registrationAndLocalSelectionRequiredEvenForAnExistingRemoteGrant() = runBlocking {
+        val remote = Panel()
+        val sync = remote.client()
+        sync.upload(target, listOf(appearance()))
+        sync.consent(target, true)
+        sync.retry(target)
+        assertEquals(0, remote.visits)
+        remote.enabled = true
+        remote.version = 10
+        assertFalse(sync.refresh(remote.device).category().enabled)
+        sync.upload(target, listOf(appearance()))
+        sync.pull(target)
+        assertEquals(1, remote.visits)
+        assertTrue(sync.consent(target, true).category().enabled)
+        assertFalse(sync.refresh(UUID.randomUUID()).category().enabled)
+        assertTrue(remote.changes.isEmpty())
+    }
+
+    @Test fun changedAccountOrRevokedRegistrationCannotReceiveMutations() = runBlocking {
+        val remote = Panel()
+        val sync = remote.connected()
+        remote.account = UUID.randomUUID()
+        assertNull(sync.upload(target, listOf(appearance())).accountId)
+        assertFalse(sync.refresh(remote.device).category().enabled)
+        assertTrue(sync.consent(target, true).category().enabled)
+        remote.revoked = true
+        assertNull(sync.upload(target, listOf(appearance())).deviceId)
+        val calls = remote.visits
+        sync.retry(target)
+        assertEquals(calls, remote.visits)
+        assertTrue(remote.changes.isEmpty())
+    }
+
+    @Test fun lostReceiptAfterRestartReplaysIdenticalBodyAndAckSkipsDuplicates() = runBlocking {
+        val remote = Panel()
+        val sync = remote.connected()
+        remote.mutation = { throw IOException() }
+        val item = appearance()
+        val pending = sync.upload(target, listOf(item)).category()
+        assertEquals(1, pending.pending)
+        assertTrue(pending.retryAt > remote.clock)
+        pending.localPending.single().value!!.put("theme", "Sport")
+        val restart = remote.client()
+        restart.refresh(remote.device)
+        restart.retry(target)
+        assertEquals(1, remote.changes.size)
+        remote.clock += 5000
+        remote.mutation = { ack(5) }
+        val done = restart.retry(target)
+        assertEquals(0, done.category().pending)
+        assertEquals(5L, done.category().records.single().revision)
+        assertEquals(remote.changes[0].toString(), remote.changes[1].toString())
+        restart.upload(target, listOf(item))
+        assertEquals(2, remote.changes.size)
+        restart.upload(target, listOf(Portable("default", null)))
+        assertEquals(5L, remote.changes.last().getLong("baseRevision"))
+        assertTrue(remote.changes.last().isNull("value"))
+    }
+
+    @Test fun versionChangeDropsQueueAndRequiresOptIn() = runBlocking {
+        val remote = Panel()
+        val sync = remote.connected()
+        remote.mutation = { SyncReply(429) }
+        assertTrue(sync.upload(target, listOf(appearance())).category().blocked)
+        remote.clock += 2000
+        remote.version++
+        val after = sync.retry(target).category()
+        assertFalse(after.enabled)
+        assertEquals(0, after.pending)
+        sync.consent(target, true)
+        sync.retry(target)
+        assertEquals(1, remote.changes.size)
+    }
+
+    @Test fun consentRetryKeepsItsExactIntentAndNeverRestoresDiscardedQueue() = runBlocking {
+        for (change in listOf(ConsentChange(true, false), ConsentChange(false, false), ConsentChange(false, true))) {
+            val remote = Panel()
+            val sync = remote.client()
+            sync.refresh(remote.device)
+            if (!change.enabled) sync.consent(target, true)
+            remote.offline = true
+            if (!change.enabled) assertEquals(1, sync.upload(target, listOf(appearance())).category().pending)
+            val stopped = sync.consent(target, change.enabled, change.erase).category()
+            assertEquals(change, stopped.pendingConsent)
+            assertFalse(stopped.enabled)
+            assertEquals(0, stopped.pending)
+            remote.offline = false
+            remote.clock += 5000
+            val restart = remote.client()
+            assertEquals(change, restart.refresh(remote.device).category().pendingConsent)
+            assertNull(restart.retry(target).category().pendingConsent)
+            assertEquals(change.enabled, remote.consents.last().getBoolean("enabled"))
+            assertEquals(change.erase, remote.consents.last().getBoolean("erase"))
+            assertTrue(remote.changes.isEmpty())
+        }
+    }
+
+    @Test fun stopImmediatelyCancelsInFlightPull() = runBlocking {
+        val remote = Panel()
+        val sync = remote.connected()
+        val started = CompletableDeferred<Unit>()
+        remote.pull = { started.complete(Unit); awaitCancellation() }
+        val loading = async { sync.pull(target) }
+        withTimeout(3000) {
+            started.await()
+            assertFalse(sync.consent(target, false).category().enabled)
+            assertNull(loading.await().loaded)
+        }
+        assertFalse(remote.enabled)
+    }
+
+    @Test fun partialOrInvalidPagesNeverMarkLoadedAndResumeFromLastGoodPage() = runBlocking {
+        val remote = Panel()
+        val sync = remote.connected()
+        val first = RemoteRecord("default", 3, appearance().value)
+        remote.pull = { if (it.getLong("cursor") == 0L) page(first, true) else SyncReply(503) }
+        assertNull(sync.pull(target).loaded)
+        val restart = remote.client()
+        assertNull(restart.refresh(remote.device).loaded)
+        remote.pull = {
+            assertEquals(3L, it.getLong("cursor"))
+            page(RemoteRecord("default", 4, appearance().value!!.put("secret", "x")))
+        }
+        assertNull(restart.pull(target).loaded)
+        remote.pull = {
+            assertEquals(3L, it.getLong("cursor"))
+            page(RemoteRecord("default", 5, null))
+        }
+        val done = restart.pull(target)
+        assertEquals(target, done.loaded)
+        assertNull(done.category().records.single().value)
+        assertNull(restart.refresh(remote.device).loaded)
+    }
+
+    @Test fun staleEditAndAcceptedConflictBothRequireExplicitWinnerAtLatestRevision() = runBlocking {
+        for (accepted in listOf(false, true)) {
+            val remote = Panel()
+            val sync = remote.connected()
+            remote.mutation = { if (accepted) ack(8, "conflict") else SyncReply(409) }
+            remote.pull = { page(RemoteRecord("default", 9, appearance().value, listOf(null, appearance(Theme.Sport).value))) }
+            val conflict = sync.upload(target, listOf(appearance(Theme.Sport)))
+            assertNull(conflict.loaded)
+            assertTrue(conflict.category().conflicting)
+            assertEquals(if (accepted) 0 else 1, conflict.category().pending)
+            sync.resolve(target, "default", 1, 8L)
+            assertEquals(1, remote.changes.size)
+            remote.mutation = { ack(10) }
+            val final = sync.resolve(target, "default", 1, 9L)
+            assertFalse(final.category().conflicting)
+            assertEquals(0, final.category().pending)
+            val body = remote.changes.last()
+            assertTrue(body.getBoolean("resolve"))
+            assertTrue(body.isNull("value"))
+            assertEquals(9L, body.getLong("baseRevision"))
+            assertNotEquals(remote.changes.first().getString("mutationId"), body.getString("mutationId"))
+        }
+    }
+
+    @Test fun competingResolutionRetiresOnlyAProvenObsoleteChoice() = runBlocking {
+        val remote = Panel()
+        val sync = remote.connected()
+        remote.pull = { page(RemoteRecord("default", 5, appearance().value, listOf(null))) }
+        assertTrue(sync.pull(target).category().conflicting)
+        remote.mutation = { SyncReply(409) }
+        // A failed refresh cannot prove that this choice is obsolete.
+        remote.pull = { SyncReply(503) }
+        val pending = sync.resolve(target, "default", 1, 5L)
+        assertEquals(1, pending.category().pending)
+        remote.clock += 10000
+        remote.pull = { page(RemoteRecord("default", 6, appearance(Theme.Sport).value)) }
+        val result = sync.retry(target)
+        assertEquals(0, result.category().pending)
+        assertFalse(result.category().blocked)
+        assertFalse(result.category().conflicting)
+        assertNull(result.loaded)
+        assertTrue(result.message.contains("Review"))
+        val restarted = remote.client().refresh(remote.device)
+        assertEquals(0, restarted.category().pending)
+        assertEquals("Sport", restarted.category().records.single().value!!.getString("theme"))
+        assertEquals(2, remote.changes.size)
+    }
+
+    @Test fun aRemoteWinnerDoesNotDiscardUnrelatedPendingScenes() = runBlocking {
+        val category = Category.Scenes
+        val remote = Panel(category)
+        val sync = remote.connected()
+        val first = DriveScene("First", theme = Theme.Clean)
+        val second = DriveScene("Second", theme = Theme.Sport)
+        val records = PortableSettings.scenes(SceneBook(custom = listOf(first, second)))
+        remote.mutation = { SyncReply(409) }
+        remote.pull = { page(RemoteRecord(first.id, 10, records.first().value, listOf(null))) }
+        sync.upload(category, records)
+        remote.pull = { page(RemoteRecord(first.id, 11, null)) }
+        val result = sync.resolve(category, first.id, 0, 10)
+        assertEquals(second.id, result.categories.getValue(category).localPending.single().id)
+        remote.mutation = { ack(12) }
+        val retried = sync.retry(category)
+        assertEquals(0, retried.categories.getValue(category).pending)
+        assertEquals(second.id, remote.changes.last().getString("recordId"))
+    }
+
+    @Test fun protectedStateFailurePreventsDispatchAndCiphertextIsBoundToNamespace() = runBlocking {
+        val remote = Panel()
+        val sync = remote.connected()
+        remote.storageFail = true
+        assertNull(sync.upload(target, listOf(appearance())).accountId)
+        assertTrue(remote.changes.isEmpty())
+        val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val bytes = protectSnapshot(key, "a", "sample")
+        assertEquals("sample", openSnapshot(key, "a", bytes))
+        assertTrue(runCatching { openSnapshot(key, "b", bytes) }.isFailure)
+        bytes[13] = (bytes[13].toInt() xor 1).toByte()
+        assertTrue(runCatching { openSnapshot(key, "a", bytes) }.isFailure)
+    }
+    @Test fun restorePortableSubsetsWithoutExportingLocalPinsAppsOrPresets() {
+        val source = Layout(Theme.Elegant, LightMode.Night, true, true, Dock.entries.reversed(),
+            listOf("private.pin"), "private.app", 70)
+        val display = PortableSettings.appearance(source).value!!
+        val controls = PortableSettings.controls(source).value!!
+        assertFalse("$display$controls".contains("private"))
+        val look = PortableSettings.restoreLayout(target, Layout(), display)
+        assertEquals(source.copy(rightDriver = false, miles = false, order = Dock.entries,
+            pins = emptyList(), navigator = null), look)
+        val configured = PortableSettings.restoreLayout(Category.Controls, look, controls)
+        assertEquals(source.copy(pins = emptyList(), navigator = null), configured)
+        val scene = DriveScene("Morning", theme = Theme.Clean, preset = "private.preset",
+            playlist = "private.library", shortcut = "private.app")
+        val existing = SceneBook(listOf(scene, DriveScene("Local", preset = "private.eq")), scene.id)
+        val shared = PortableSettings.scenes(existing).single()
+        assertFalse(shared.value.toString().contains("private"))
+        val copy = RemoteRecord(shared.id, 2, shared.value)
+        assertEquals(existing, PortableSettings.restoreScenes(existing, listOf(copy)))
+        assertNull(PortableSettings.restoreScenes(SceneBook(), listOf(copy)).custom.single().shortcut)
+        assertNull(PortableSettings.restoreScenes(existing, listOf(RemoteRecord(shared.id, 3, null))).scenePin)
+        val conflict = RemoteRecord(shared.id, 3, shared.value, listOf(null))
+        assertTrue(runCatching { PortableSettings.restoreScenes(existing, listOf(conflict)) }.isFailure)
+    }
+
+    @Test fun summariesHaveNoCoordinatesAndLocationCategoriesValidateEverySample() {
+        val id = UUID.randomUUID().toString()
+        val trip = Summary(id, 5000, 600, 333.0, false, true)
+        val summary = PortableSettings.summaries(listOf(trip)).single()
+        assertFalse(summary.value!!.has("lat"))
+        assertEquals(listOf(trip), PortableSettings.restoreSummaries(emptyList(), listOf(RemoteRecord(id, 1, summary.value))))
+        val point = Sample(32.0, 71.0, 10)
+        val spot = PortableSettings.places(listOf(SavedPlace(id, "Meet", point))).single()
+        assertEquals("Meet", PortableSettings.restorePlaces(emptyList(), listOf(RemoteRecord(id, 1, spot.value))).single().name)
+        val track = PortableSettings.tracks(listOf(TrackChunk(id, listOf(point)))).single()
+        assertEquals(10L, PortableSettings.restoreTracks(emptyList(), listOf(RemoteRecord(id, 1, track.value)))
+            .single().points.single().at)
+        val invalid = listOf(listOf(point, Sample(1.0, 1.0, 1)), listOf(Sample(99.0, 0.0, 1)), List(257) { point })
+        for (samples in invalid) {
+            assertTrue(runCatching { PortableSettings.tracks(listOf(TrackChunk(id, samples))) }.isFailure)
+        }
+        for (name in listOf("https://invalid.example", "PIN 1234", "sk-test", "Phone 1234567")) {
+            assertTrue(runCatching { PortableSettings.places(listOf(SavedPlace(id, name, point))) }.isFailure)
+        }
+        track.value!!.getJSONArray("points").getJSONObject(0).put("pin", "1234")
+        assertTrue(runCatching { validate(Category.Tracks, id, track.value) }.isFailure)
+    }
+}

@@ -22,6 +22,9 @@ import work.velox.launcher.garage.Catalog
 import work.velox.launcher.garage.Garage
 import work.velox.launcher.audio.SoundTuning
 import work.velox.launcher.voice.OpenAiVoice
+import work.velox.launcher.sync.Category
+import work.velox.launcher.sync.PortableSettings
+import work.velox.launcher.sync.RemoteRecord
 import work.velox.launcher.voice.Target
 import work.velox.launcher.voice.afterActivation
 import work.velox.launcher.scenes.SceneControls
@@ -156,7 +159,7 @@ class Cockpit internal constructor(
         }
         trips.tick(nowMs())
         if ((now.page == Page.Trips || now.page == Page.Scenes) && keyguard?.isKeyguardLocked != false) drive()
-        if (now.page == Page.Assistant && !unlocked()) drive()
+        if ((now.page == Page.Assistant || now.page == Page.Backups) && !unlocked()) drive()
         if (now.listening && (!panel.microphoneGranted || !unlocked())) stopListening()
         assistant.tick()
         val motion = window.current(nowMs())
@@ -249,7 +252,7 @@ class Cockpit internal constructor(
     }
 
     fun open(page: Page) {
-        if (owner == null && page in listOf(Page.Library, Page.Sound, Page.Passengers, Page.Account, Page.Assistant)) {
+        if (owner == null && page in listOf(Page.Library, Page.Sound, Page.Passengers, Page.Account, Page.Assistant, Page.Backups)) {
             notify("Select a driver to use personal controls")
             return
         }
@@ -313,6 +316,30 @@ class Cockpit internal constructor(
     fun systemHome() {
         val target = now.systemHome
         if (foreground && target != null) panel.app(target)?.let { launch?.invoke(it) }
+    }
+
+    internal fun backupsAllowed() = owner != null && drivers.cockpit === this &&
+        unlocked() && journalAccess(Page.Backups)
+
+    internal suspend fun restoreBackup(category: Category, records: List<RemoteRecord>): String {
+        require(backupsAllowed() && records.isNotEmpty() && records.none { it.alternatives.isNotEmpty() })
+        return when (category) {
+            Category.Appearance, Category.Controls -> {
+                val record = records.single()
+                require(record.id == "default")
+                scenes.manual(preferences.save { PortableSettings.restoreLayout(category, it, record.value) })
+                "Settings restored on this panel."
+            }
+            Category.Scenes -> {
+                scenes.restore { PortableSettings.restoreScenes(it, records) }
+                "Scenes restored. No scene was started."
+            }
+            Category.Summaries -> {
+                trips.restore { PortableSettings.restoreSummaries(it, records) }
+                "Restoring summaries. Check the journal for any storage errors."
+            }
+            else -> throw IllegalArgumentException()
+        }
     }
 
     fun journalAllowed() = journalAccess(Page.Trips)
