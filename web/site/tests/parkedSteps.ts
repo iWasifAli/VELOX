@@ -28,6 +28,9 @@ export async function parkedSteps(page: Page, preview: NonNullable<typeof publis
     await expect(page.getByText('Parked use only')).toBeVisible()
     await expect(page.getByText('Android 10+')).toBeVisible()
     await expect(page.getByText('ARM64')).toBeVisible()
+    await expect(page.getByText(preview.name === '0.1.0-alpha.1'
+      ? /waits for a stationary GPS fix/
+      : /garage open without GPS or a parking prompt/)).toBeVisible()
     await expect(page.getByText(/cannot be your Home launcher and does not receive stable updates/)).toBeVisible()
     await expect(page.getByText('How do updates work?')).toHaveCount(0)
     await expect(page.getByText(previewPackage)).toBeVisible()

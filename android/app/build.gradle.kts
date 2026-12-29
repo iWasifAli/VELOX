@@ -56,6 +56,9 @@ if (parkedPreview) require(updatePem.isEmpty() && signerPin.isEmpty() && provide
     "The parked preview is separate from production updates and connected accounts"
 }
 
+val previewAbi = providers.gradleProperty("previewAbi").orElse("arm64-v8a").get()
+require(previewAbi == "arm64-v8a" || (parkedPreview && previewAbi == "x86_64"))
+
 val garageAssets = layout.buildDirectory.dir("generated/garageAssets")
 val bundleGarage by tasks.registering(Sync::class) {
     into(garageAssets)
@@ -91,7 +94,7 @@ android {
         targetSdk = 35
         versionCode = providers.gradleProperty("versionCode").orElse("1").get().toInt()
         versionName = providers.gradleProperty("versionName").orElse("0.0.1").get()
-        ndk { abiFilters += "arm64-v8a" }
+        ndk { abiFilters += previewAbi }
     }
 
     if (parkedPreview) {

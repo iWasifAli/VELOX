@@ -1,8 +1,10 @@
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
-import { currentRelease } from '../api/stable'
+import { currentRelease, publicRelease } from '../api/stable'
 import { notice } from '../tests/releaseFixture'
 import { releaseCode, stableRelease } from './stable'
+import metadata from './parked-preview.json'
+import { parkedPreview } from './parkedPreview'
 
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const pins = {
@@ -102,4 +104,30 @@ it('matches the stable Android schema even when a malformed notice has a valid s
   }
   expect(releaseCode('2100.0.0')).toBe(2_100_000_000)
   for (const value of ['0.0.0', '01.2.3', '1.1000.1', '2100.0.1']) expect(releaseCode(value)).toBe(0)
+})
+
+it('checks the reviewed preview against live release state only when stable is absent', async () => {
+  const { routes, fetched } = mock()
+  expect(await publicRelease(pins)).toEqual(notice)
+  expect(fetched).toHaveBeenCalledTimes(4)
+  const preview = parkedPreview(metadata)
+  const env = { VERCEL_ENV: 'production' }
+  if (!preview) return expect(await publicRelease(env)).toEqual({ preview: null })
+  const path = meta.replace('/latest', '/tags/v' + preview.name)
+  const apk = { name: 'velox-preview.apk', size: preview.size, digest: 'sha256:' + preview.sha,
+    browser_download_url: preview.url, state: 'uploaded' }
+  const checksum = preview.sha + '  velox-preview.apk\n'
+  const sidecar = { name: apk.name + '.sha256', size: checksum.length, state: 'uploaded',
+    browser_download_url: preview.url + '.sha256', digest: 'sha256:' + createHash('sha256').update(checksum).digest('hex') }
+  const row = { tag_name: 'v' + preview.name, html_url: preview.notes, published_at: '2026-12-29',
+    prerelease: true, draft: false, assets: [apk, sidecar] }
+  routes[path] = () => Response.json(row)
+  expect(await publicRelease(env)).toEqual({ preview: metadata })
+  for (const change of [{ draft: true }, { prerelease: false }, { assets: [] }, { assets: [apk] }, { assets: [apk, apk, sidecar] },
+    { assets: [{ ...apk, digest: null }, sidecar] }, { assets: [{ ...apk, size: 1 }, sidecar] }, { tag_name: 'v1.2.3' }]) {
+    routes[path] = () => Response.json({ ...row, ...change })
+    await expect(publicRelease(env)).rejects.toThrow()
+  }
+  routes[path] = () => new Response(null, { status: 404 })
+  await expect(publicRelease(env)).rejects.toThrow()
 })

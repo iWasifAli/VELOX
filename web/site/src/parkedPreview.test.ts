@@ -25,6 +25,15 @@ it('keeps the preview package, exact versioned URL and hashes separate from stab
     { url: previewNotice.url.replace('alpha.1', 'alpha.2') }, { url: notice.apkUrl },
     { sizeBytes: 0 }, { sizeBytes: 256 * 1024 * 1024 + 1 }, { sizeBytes: '100' },
     { sizeBytes: 2.5 }, { sha256: '0'.repeat(63) }, { sha256: ['0'.repeat(64)] },
-    { certificateSha256: 'z'.repeat(64) }, { certificateSha256: '' },
+    { certificateSha256: 'b'.repeat(64) }, { certificateSha256: '' },
   ]) expect(parkedPreview({ ...previewNotice, ...change })).toBeNull()
+})
+
+it('accepts only supported preview names with matching tag URLs', () => {
+  for (const version of ['0.1.0-beta.1', '1.0.0-rc.9', '0.1.0-alpha.2', '0.1.0', '0.1.0-beta.0',
+    '0.1.0-beta.01', '0.1.0-beta.100', '0.0.1-alpha.1', '9.1.0-alpha.1']) {
+    const url = previewNotice.url.replace(previewNotice.version, version)
+    expect(Boolean(parkedPreview({ ...previewNotice, version, url }))).toBe(
+      ['0.1.0-beta.1', '1.0.0-rc.9', '0.1.0-alpha.2'].includes(version))
+  }
 })

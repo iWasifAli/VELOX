@@ -95,6 +95,9 @@ function ParkedOffer({ offer }: { offer: Offer }) {
         </div>
       </div>
       <PackageOffer offer={offer} label="Download preview APK" />
+      <p>{offer.name === '0.1.0-alpha.1'
+        ? 'This older build waits for a stationary GPS fix before opening Settings.'
+        : 'Apps, Settings and the garage open without GPS or a parking prompt. Android restrictions still apply.'}</p>
       <h2>Install the preview</h2>
       <ol className="guide">
         <li>Compare the file checksum and signing certificate with the values above.</li>

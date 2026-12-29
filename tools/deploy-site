@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+: "${VERCEL_ORG_ID:?Missing Vercel team}" "${VERCEL_PROJECT_ID:?Missing Vercel project}" "${VERCEL_TOKEN:?OIDC exchange failed}"
+
+check_main() {
+  local latest
+  latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+  [[ "$latest" =~ ^[0-9a-f]{40}$ ]] || exit 1
+  if [[ "$latest" != "$GITHUB_SHA" ]]; then
+    echo 'Superseded by a newer main commit. No promotion.' >> "$GITHUB_STEP_SUMMARY"
+    exit 0
+  fi
+}
+
+check_main
+# Plain CI prints the deployment directly. Agent-mode CLI nests it under deployment.
+result=$(vercel deploy --prod --skip-domain --yes --json) || {
+  echo "::error::Vercel build failed. Inspect the project build logs."
+  exit 1
+}
+url=$(jq -er '(.deployment // .) | select(.readyState == "READY" and .target == "production") | .url' <<< "$result") || {
+  echo "::error::Vercel did not return a ready production build."
+  exit 1
+}
+[[ "$url" =~ ^https://[a-z0-9-]+\.vercel\.app$ ]]
+check_main
+vercel promote "$url" --yes
+echo "Promoted $url for $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

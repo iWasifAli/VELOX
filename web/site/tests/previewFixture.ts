@@ -4,6 +4,6 @@ export const previewNotice = {
   packageName: 'work.velox.launcher.preview',
   url: 'https://github.com/iWasifAli/VELOX/releases/download/v0.1.0-alpha.1/velox-preview.apk',
   sha256: 'a'.repeat(64),
-  certificateSha256: 'b'.repeat(64),
+  certificateSha256: '24e23208e9f7c9b35d10dcd3df7e4283fde369877d7fcf96173bb94e99a6eea0',
   sizeBytes: 31_457_280,
 }

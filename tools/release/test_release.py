@@ -108,7 +108,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertFalse(any("PATCH" in call.args for call in run.call_args_list))
             run.side_effect = ["12", "", "", "", json.dumps(known), ""]
             release.publish(TAG, REPO, out)
-            guard.assert_called_with(TAG, REPO, "12")
+            guard.assert_called_with(TAG, REPO, "12", preview=False)
             self.assertIn(f"repos/{REPO}/releases/12", run.call_args.args)
             self.assertIn("PATCH", run.call_args.args)
             self.assertIn("draft=false", run.call_args.args)

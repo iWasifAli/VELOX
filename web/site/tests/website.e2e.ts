@@ -1,5 +1,6 @@
 import { expect, test as base, type Page, type Route } from '@playwright/test'
 import { notice } from './releaseFixture'
+import metadata from '../src/parked-preview.json' with { type: 'json' }
 import { previewNotice } from './previewFixture'
 import { parkedSteps, publishedPreview } from './parkedSteps'
 import { parkedPreview } from '../src/parkedPreview'
@@ -184,20 +185,29 @@ async function previewManifest(page: Page, value: unknown) {
 test('parked evaluation is opt-in and yields to stable or failed verification', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   if (!publishedPreview) await previewManifest(page, previewNotice)
-  const checkDownload = await parkedSteps(page, publishedPreview ?? parkedPreview(previewNotice)!)
+  const preview = publishedPreview ?? parkedPreview(previewNotice)!
+  const checkDownload = await parkedSteps(page, preview)
+  const reviewed = publishedPreview ? metadata : previewNotice
+  let approved: unknown = reviewed
   let status: 'pending' | 'stable' | 'failure' = 'pending'
   await page.route(baseURL + '/api/stable', route => {
     if (status === 'failure') return route.fulfill({ status: 503 })
     if (status === 'stable') return route.fulfill({ json: notice })
-    return route.fulfill({ contentType: 'application/json', body: 'null' })
+    return route.fulfill({ json: { preview: approved } })
   })
   await page.goto('/')
   await expect(page.locator('.meta')).toContainText('Android 10+')
-  await expect(page.locator('.meta')).toContainText('v' + previewNotice.version)
+  await expect(page.locator('.meta')).toContainText('v' + preview.name)
   await expect(page.locator('.meta')).toContainText('Parked only')
   await page.getByRole('link', { name: 'Download APK', exact: true }).first().click()
   const link = page.locator('a[download]')
   await checkDownload()
+  for (const replacement of [{ ...reviewed, sha256: 'c'.repeat(64) }, null]) {
+    approved = replacement
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect(page.getByText('Release could not be verified')).toBeVisible()
+    await expect(link).toHaveCount(0)
+  }
   status = 'stable'
   await page.reload()
   await expect(link).toHaveAttribute('href', notice.apkUrl)
@@ -214,7 +224,7 @@ test('stable release excludes unavailable offers and rechecks on connectivity ch
   let calls = 0
   await page.route(baseURL + '/api/stable', route => {
     switch (++calls) {
-      case 1: return route.fulfill({ contentType: 'application/json', body: 'null' })
+      case 1: return route.fulfill({ json: { preview: null } })
       case 2: return route.fulfill({ json: { ...notice, apkUrl: 'https://foreign.example.test/velox.apk' } })
       case 3: return route.fulfill({ status: 503 })
       default: return route.fulfill({ json: notice })

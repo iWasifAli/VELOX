@@ -1,25 +1,24 @@
-# Main checks and website deployment
+# Website operations
 
-[The main workflow](../../.github/workflows/main.yml) runs on pushes to `main` and manual runs on that branch. It checks the specifications and development artwork, runs the public and passenger web tests and builds, exercises Chromium journeys, and runs Android JVM tests, lint and an unsigned build. A failure blocks deployment. Missing Vercel secrets leave the checks active and write a deployment skip to the run summary.
+[Production](https://velox-sepia-pi.vercel.app/) serves both the [public site](../../web/site/README.md) and [passenger client](../../web/passenger/README.md). [Main checks](../../.github/workflows/main.yml) validate pushes to main, main pull requests and manual retries on main. Web runs specs, reader, tooling, development artwork, both web builds and Chromium including Pages. Android runs strict JVM tests, lint and unsigned compilation. Neither job receives deployment secrets. Android publication uses separate protected tag workflows.
 
-## Connect one Vercel project
+## Production configuration
 
-1. Create or select the production website project. Set **Root Directory** to `web/site`, enable **Include source files outside of the Root Directory in the Build Step**, select Vite and Node.js 24, use `npm ci` for installation and `dist` for output. Keep the [repository build command, headers and rewrites](../../web/site/vercel.json). The CLI uploads from the repository root so the build can read `assets/vehicles`, `web/connect-policy.ts` and `web/passenger`. The passenger app ships at `/passenger/` on the same host.
-2. Set production configuration in Vercel using the [website guide](../../web/site/README.md) and [passenger guide](../../web/passenger/README.md). Keep private credentials out of `VITE_*`. Confirm the public site origin is allowed by the API and authentication provider. Disable any separate automatic Git production deployment for this project so it cannot bypass the checks or use a second build.
-3. In GitHub **Settings → Environments**, restrict the `production` environment to `main`. Add the three Actions secrets below. Keep branch protection and reviews enabled for changes to the workflow and build inputs.
+Use the [velox project](https://vercel.com/iwasifalis-projects/velox) without a Git connection. Only Actions promotes main. Use Vite, Node 24, root `web/site`, install `npm ci`, output `dist` and include files outside the root. From the monorepo root the sparse upload includes both web clients, `web/connect-policy.ts` and `assets/vehicles`. Keep the [build command, SPA rewrites and headers](../../web/site/vercel.json). Leave connected configuration unset until the API and identity service are verified. Never put private material in VITE variables. Keep stable distribution off pending [qualification](../quality/release-criteria.md).
 
-| Secret | Value |
-| --- | --- |
-| `VERCEL_ORG_ID` | ID of the Vercel account or team that owns the project |
-| `VERCEL_PROJECT_ID` | ID of the existing production website project |
-| `VERCEL_TOKEN` | Expiring Vercel access token limited to the owning account or team |
+Restrict GitHub environment **production** to the main branch. Load VERCEL_ORG_ID and VERCEL_PROJECT_ID as environment secrets from the verified project's accountId and id. The pinned authentication action exchanges GitHub OIDC for a short-lived VERCEL_TOKEN. Never store the CLI login or a permanent token in Actions. Only the production job has id-token write. The Vercel CLI policy **velox-main-production** permits deploy and promote for velox only. To reproduce after a migration, verify the team, project and repository ID first. Do not add overlapping policies.
 
-The same secret names can be set at repository level. Prefer environment secrets to restrict where they can be read. Rotate the token before expiry. The deployment job installs Vercel CLI 69.10.0 separately from the source tree. It serializes production deploys and checks the current `main` SHA immediately before upload. A superseded run records a skip. The build runs remotely with Vercel's production settings.
+```sh
+vercel oidc-policies create --name velox-main-production --project velox \
+  --issuer https://token.actions.githubusercontent.com --claim aud=https://github.com/iWasifAli \
+  --claim repository=iWasifAli/VELOX --claim repository_id="$(gh api repos/iWasifAli/VELOX --jq .id)" \
+  --claim ref=refs/heads/main --claim environment=production \
+  --claim workflow_ref=iWasifAli/VELOX/.github/workflows/main.yml@refs/heads/main \
+  --command deploy --command promote
+```
 
 ## Verify and recover
 
-Use **Actions → VELOX main checks and website → Run workflow** on `main` for a retry. A configured retry can redeploy the current site. Check the deployment step and Vercel production status. Verify direct loads and refreshes of `/`, `/download`, `/garage`, `/scan`, `/login`, `/signup`, `/account` and `/passenger/`. Check camera denial and expired links. Confirm the signed release status on the download page. Review [service limits](service-operations.md) before opening access.
+Production waits for both checks, serializes builds, checks the current main SHA before upload and again before promotion, and builds without assigning domains. Missing IDs, denied exchanges, failed builds and failed promotions fail the job. For a superseded run check the newer main run. For an exchange failure compare the policy claims, audience, branch and environment. For a build failure inspect Vercel logs and check shared inputs, route patterns and both lockfiles. Retry with `gh workflow run main.yml --ref main`. Verify the promotion summary, production alias and direct visits plus reloads of /, /download, /garage, /scan, /login, /signup, /account, /passenger/ and /api/stable. Check camera policy only permits /scan, load a real GLB and compare the anonymous download with the approved digest.
 
-If a deployment is unhealthy, restore the last known good production deployment in Vercel, then revert or correct the change on `main`. Check any pending workflow before restoring. Remove the deployment token to pause future automatic publication.
-
-This workflow covers the public site and passenger UI. The backend, database and staff console have separate operations. Android signing and panel update publication stay in the [stable tag workflow](../../.github/workflows/release.yml) for [versioned releases](../../tools/release/README.md). Main pushes never publish an APK or an update manifest.
+For an incident, pause promotion by disabling the production OIDC policy or removing the project ID secret and cancel pending deploys. From a linked monorepo root confirm `vercel project inspect` identifies velox, inspect the last healthy production URL and run `vercel rollback <healthy-deployment-url> --yes`. Verify the alias and routes again. If there is no healthy predecessor fix forward. Correct or revert the source, restore access and retry current main. Never restore withdrawn download offers. See [service limits](service-operations.md) for separate backend operations.

@@ -1,9 +1,24 @@
 import { useEffect, useState } from 'react'
+import metadata from './parked-preview.json'
+import { parkedPreview } from './parkedPreview'
 import { stableRelease } from './stable'
 
 export type Offer = NonNullable<ReturnType<typeof stableRelease>>
 type State = Offer | 'pending' | 'offline' | 'checking' | 'unavailable'
 const disabled = import.meta.env.MODE === 'pages' || import.meta.env.MODE === 'development'
+
+const bundled = parkedPreview(metadata)
+
+function releaseState(value: unknown): State {
+  const stable = stableRelease(value)
+  if (stable) return stable
+  if (!value || typeof value !== 'object' || !('preview' in value) || Object.keys(value).length !== 1)
+    return 'unavailable'
+  if (!bundled && value.preview === null) return 'pending'
+  const live = parkedPreview(value.preview)
+  return live && bundled && live.url === bundled.url && live.sha === bundled.sha && live.size === bundled.size
+    ? 'pending' : 'unavailable'
+}
 
 // Only Home and Download mount this hook. The public preview has no release function.
 export function useRelease() {
@@ -35,7 +50,7 @@ export function useRelease() {
           throw new Error()
         const value = await response.json()
         if (current === request && !current.signal.aborted)
-          setState(value === null ? 'pending' : stableRelease(value) ?? 'unavailable')
+          setState(releaseState(value))
       } catch {
         if (current === request) setState(navigator.onLine ? 'unavailable' : 'offline')
       } finally {

@@ -58,10 +58,46 @@ On Linux with the [Android build prerequisites](../../android/README.md), set `A
 
 ## Parked evaluation
 
-The preview channel is for stationary evaluation only. The `0.1.0-alpha.2` candidate replaces the earlier parking prompt with direct feature access. The testing restriction still applies. Preserve the original `v0.1.0-alpha.1` tag, assets and signing identity. Use the [separate Android build](../../android/README.md#parked-evaluation-package). Reserve `work.velox.launcher`, its keys, the stable tag pattern, the Latest marker and both update notice files for qualified releases. The evaluation package has no automatic update channel.
+Keep the preview for stationary evaluation. Beginning with the 0.1.0-alpha.2 candidate, the app no longer waits for a stationary fix to open features. GPS speed still needs a valid reading. The signed v0.1.0-alpha.1 release stays intact. Future releases use [preview.yml](../../.github/workflows/preview.yml). Run `gh workflow run preview.yml --ref main` for a nonpublishing rehearsal. The synthetic version does not reserve a tag. This builds both unsigned preview architectures, tests and lints, and runs the separate disposable stable smoke test. Only a new matching tag push can enter preview publication.
 
-1. Run the strict Android checks on the exact reviewed source. Inspect the unsigned APK with `aapt dump badging` and `aapt dump xmltree`. Expect `work.velox.launcher.preview`, version `0.1.0-alpha.2`, code 2, minimum SDK 29, ARM64, the Parked Test label and no debuggable flag. Only package queries may refer to the Home category. Reject installer permissions, active production pins or connected origins.
-2. Check `zipalign -c -P 16 4` and `python3 tools/release/native.py` on the APK. Sign with `apksigner` and the dedicated preview keystore outside the checkout. Supply passwords with file or protected input. Keep separate protected backups of both signing identities and the stable update key.
-3. Repeat inspection on `velox-preview.apk`. Check `apksigner verify --verbose --print-certs` against the independently stored preview certificate, then generate `velox-preview.apk.sha256` using `sha256sum velox-preview.apk`.
-4. Tag the reviewed main commit `v0.1.0-alpha.2` and attach only the APK and checksum to a GitHub **prerelease**. Keep Latest disabled. Include the parked-only restriction, minimum requirements, package, certificate and SHA-256 in the notes.
-5. Download both assets anonymously. Verify the published bytes against the signed original before enabling the site. Remove the website offer if the release is withdrawn. A new preview needs an increased version code and the same preview signer to preserve its local data.
+1. Coordinate the next version with the development agent. Start at 0.1.0, use alpha, beta or rc and a sequence 1–99 without leading zeros. Code is `(stableCode - 1000) × 300 + stage × 100 + sequence` with stages 0, 1 and 2 respectively. The existing alpha.1 remains code 1. The Android ceiling still applies.
+2. Fetch main and tags, review the exact commit and pass both independent reviews. After approval only, set TAG to the agreed version including v, run `python3 tools/release/preview.py version "$TAG"`, then `git tag -a "$TAG" origin/main -m "Parked evaluation $TAG"` and `git push origin "refs/tags/$TAG"`. For a separately qualified stable use the same tag procedure with a numeric stable TAG, `GITHUB_REF_NAME="$TAG" python3 tools/release/release.py version` and an accurate stable tag message. Never reuse or move a published tag.
+3. GitHub restricts v tags to admins. Both Android environments require owner review with admin bypass disabled. Check the exact workflow and main ancestry before approving. Reserve android-preview for the three suffixed tag patterns. Reserve android-release for numeric tags only (one to four major digits and one to three digits each for minor and patch). Require all [release gates](../../docs/quality/release-criteria.md) before approving stable. A preview is for parked tests only.
+4. Gradle uses `-PparkedPreview=true` and optionally `-PpreviewAbi=x86_64`. Both builds must pass identity, compiled isolation, stripped ELF and ZIP alignment checks. An incompatible emulator dependency stops publication. Only the ARM64 APK belongs on a panel. The preview job signs on a separate VM, checks both signatures and publishes only two APKs and their SHA-256 files as a prerelease with Latest disabled.
+5. The job downloads the public ARM64 file anonymously, rechecks it against its checksum, package, code, name and pinned certificate, then emits the six-field website manifest as the reviewed-download-candidate artifact. Reproduce with `python3 tools/release/preview.py metadata "$TAG" > /tmp/parked-preview.json` using Build Tools 35 on PATH. Compare and submit only the verified JSON to web/site/src/parked-preview.json with a handoff update in a reviewed PR. Never redirect output directly over the tracked file. Check the deployed anonymous download. On withdrawal, immediately restrict the affected release at GitHub, clear the manifest to `{}`, redeploy both sites and purge caches. Never downgrade a panel.
+
+## Import and recover existing identities
+
+Run on the trusted machine holding the original offline backup, outside the checkout, with shell tracing disabled. Use a private temporary directory and the backup's existing recovery procedure. Verify the restored files against independently retained public fingerprints. Never regenerate keys to recover from missing credentials. Use an authenticated owner GitHub CLI. Check tag policies, reviewer and environment before writing. Pause releases during import and verify secret names with `gh secret list --env "$channel" -R iWasifAli/VELOX`.
+
+Set channel to android-preview or android-release and store to the corresponding local keystore path. Read the alias and passwords from protected files without trailing newlines. Use these Bash commands separately per environment.
+
+```bash
+set -euo pipefail
+set +x
+repo=iWasifAli/VELOX
+case "$channel" in android-preview|android-release) ;; *) exit 1 ;; esac
+# Compare the printed certificate digest with the offline record before importing.
+keytool -exportcert -keystore "$store" -alias "$(cat alias)" -storepass:file store-password | sha256sum
+```
+
+For preview the expected certificate is `24e23208e9f7c9b35d10dcd3df7e4283fde369877d7fcf96173bb94e99a6eea0`. Reject it for stable. After checking, import only the selected channel.
+
+```bash
+put_secret() { gh secret set "$1" --env "$channel" -R "$repo"; }
+base64 -w0 "$store" | put_secret ANDROID_KEYSTORE_B64
+put_secret ANDROID_KEY_ALIAS < alias
+put_secret ANDROID_STORE_PASSWORD < store-password
+put_secret ANDROID_KEY_PASSWORD < key-password
+if [[ "$channel" == android-release ]]; then
+  openssl pkey -in update-private.pem -pubout | cmp - update-public.pem
+  openssl rsa -pubin -in update-public.pem -noout
+  base64 -w0 update-private.pem | put_secret UPDATE_PRIVATE_KEY_B64
+  keytool -exportcert -keystore "$store" -alias "$(cat alias)" -storepass:file store-password |
+    sha256sum | cut -d' ' -f1 | tr -d '\n' | gh variable set ANDROID_SIGNER_SHA256 -R "$repo"
+  base64 -w0 update-public.pem | gh variable set UPDATE_PUBLIC_KEY_B64 -R "$repo"
+  gh variable set ANDROID_PACKAGE_NAME --env android-release -R "$repo" -b work.velox.launcher
+fi
+```
+
+Keep encrypted recovery copies offline and remove temporary cleartext securely. A suspected compromise requires stopping publication, revoking access and assessing installed clients before rotating credentials. A new certificate or update pin needs a tested migration from the old trust anchor. Never put private keys in Vercel, Gradle, workflow artifacts, logs or repository secrets.
