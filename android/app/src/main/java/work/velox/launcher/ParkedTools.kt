@@ -46,6 +46,9 @@ private fun Choice(title: String, action: () -> Unit) {
 fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
     if (s.page == Page.Appearance) return AppearanceEditor(s, cockpit)
     val layout = s.layout
+    var replacing by remember(s.page) { mutableStateOf<String?>(null) }
+    val missing = replacing?.takeIf { pin -> pin in layout.pins && s.applications.none { it.component == pin } }
+    var resetting by remember(s.page) { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = PaddingValues(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -130,20 +133,37 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                 }
             }
             Page.Apps -> {
-                item { Choice("Change Android Home") { cockpit.homeSettings() } }
                 if (s.applications.isEmpty()) item { Text("No launchable apps found") }
                 items(layout.pins, key = { "pin:$it" }) { pin ->
                     val app = s.applications.find { it.component == pin }
-                    val name = app?.title ?: "Unavailable shortcut"
+                    val selected = s.reviewedFavorite == pin
+                    if (selected) Text("Selected favorite", color = MaterialTheme.colorScheme.primary)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Button(
-                            enabled = app != null, modifier = Modifier.weight(1f),
-                            onClick = { if (app != null) cockpit.select(app) }
-                        ) { Text(name) }
-                        TextButton(onClick = { cockpit.save { it.pin(pin, false) } }) { Text("Unpin") }
+                        if (app != null) Button(
+                            modifier = Modifier.weight(1f), enabled = missing == null,
+                            onClick = { cockpit.select(app) }
+                        ) { Text("Open " + app.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                        else OutlinedButton(
+                            modifier = Modifier.weight(1f), onClick = { replacing = pin }
+                        ) { Text("Unavailable · Replace shortcut") }
+                        TextButton(onClick = {
+                            replacing = null
+                            cockpit.save { it.pin(pin, false) }
+                        }) { Text("Unpin") }
                     }
                 }
+                if (missing != null) item {
+                    Text("Choose a replacement for favorite ${layout.pins.indexOf(missing) + 1}. Other favorites stay in place.")
+                    TextButton(onClick = { replacing = null }) { Text("Cancel replacement") }
+                } else item { Choice("Change Android Home") { cockpit.homeSettings() } }
                 items(s.applications, key = { it.component }) { link ->
+                    if (missing != null) {
+                        if (link.component !in layout.pins) Choice("Use " + link.title) {
+                            replacing = null
+                            cockpit.save { it.replacePin(missing, link.component) }
+                        }
+                        return@items
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(
                             onClick = { cockpit.select(link) },
@@ -176,6 +196,16 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                     }
                 }
                 item { Choice("Restore order") { cockpit.save { it.copy(order = Dock.entries) } } }
+                if (layout.pins.isNotEmpty()) item {
+                    if (resetting) {
+                        Text("Restore the default driving controls and remove app favorites for this driver? Other settings stay the same.")
+                        Button(onClick = {
+                            resetting = false
+                            cockpit.save { it.restoreDock() }
+                        }) { Text("Confirm reset") }
+                        TextButton(onClick = { resetting = false }) { Text("Cancel") }
+                    } else OutlinedButton(onClick = { resetting = true }) { Text("Restore dock defaults") }
+                }
             }
             else -> Unit
         }

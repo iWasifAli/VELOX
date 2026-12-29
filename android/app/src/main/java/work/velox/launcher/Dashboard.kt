@@ -2,6 +2,7 @@ package work.velox.launcher
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,7 +17,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -55,15 +60,23 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
     }
     MaterialTheme(colorScheme = scheme) {
         Surface(color = scheme.background) {
-            Column(
-                Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 4.dp)
-            ) {
+            DashboardFrame(s, cockpit) { shallow ->
                 val route = cockpit.navigation.active
-                Header(s, cockpit)
-                if (s.page == Page.Drive) TripProgress(cockpit, s.layout.miles)
-                if (s.page == Page.Drive && route == null) BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    // Leave the dock and speed readout room on shallow displays.
-                    if (maxHeight >= (if (maxWidth < 440.dp) 280.dp else 216.dp)) DriveActions(cockpit)
+                val compactRoute = shallow && s.page == Page.Drive && route != null
+                Header(s, cockpit, compactRoute)
+                if (s.page == Page.Drive && !compactRoute) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    TripProgress(cockpit, s.layout.miles, maxHeight < 116.dp)
+                }
+                if (s.page == Page.Drive && route == null) {
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        if (maxHeight >= (if (maxWidth >= 520.dp) 294.dp else 220.dp)) DriveActions(cockpit)
+                    }
+                    if (s.layout.pins.isNotEmpty() && s.motion.stationary && !s.audioBusy && !s.listening) {
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            if (fitFavorites(maxWidth.value.toInt(), maxHeight.value.toInt()) && cockpit.favoritesVisible())
+                                HomeFavorites(s, cockpit)
+                        }
+                    }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (s.page) {
@@ -97,15 +110,27 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                         else -> ParkedTools(s, cockpit, requestVoice)
                     }
                 }
-                if (s.page.showDock) Controls(s, cockpit)
             }
         }
     }
 }
 
 @Composable
-private fun TripProgress(cockpit: Cockpit, miles: Boolean) {
+private fun DashboardFrame(s: Screen, cockpit: Cockpit, content: @Composable ColumnScope.(Boolean) -> Unit) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
+        // Compose measures the unweighted dock first, before any call or route content.
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val shallow = maxHeight < 194.dp
+            Column(Modifier.fillMaxSize()) { content(shallow) }
+        }
+        if (s.page.showDock) Controls(s, cockpit)
+    }
+}
+
+@Composable
+private fun TripProgress(cockpit: Cockpit, miles: Boolean, shallow: Boolean) {
     val trip by cockpit.trips.screen.collectAsState()
+    if (shallow && !trip.recording) return
     val line = trip.line(miles) ?: return
     val label = if (trip.recording) "Recording GPS" else "Trip"
     Text("$label · $line", color = MaterialTheme.colorScheme.primary, maxLines = 1,
@@ -113,7 +138,15 @@ private fun TripProgress(cockpit: Cockpit, miles: Boolean) {
 }
 
 @Composable
-private fun Header(s: Screen, cockpit: Cockpit) {
+private fun SmallControl(text: String, label: String, action: () -> Unit) {
+    TextButton(onClick = action, contentPadding = PaddingValues(0.dp),
+        modifier = Modifier.size(54.dp, 48.dp).semantics { contentDescription = label }) {
+        Text(text, maxLines = 1, fontSize = 12.sp, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean) {
     val assistant by cockpit.assistant.state.collectAsState()
     val prompt = assistant.confirm
     val confirmationId = assistant.confirmationId
@@ -156,7 +189,28 @@ private fun Header(s: Screen, cockpit: Cockpit) {
         val compact = maxWidth < 560.dp
         val sharing by cockpit.passengers.screen.collectAsState()
         val shared = s.page == Page.Drive && sharing.session != null
-        val stack = compact && (home || shared) || (prompt != null || fuel != null || s.phone.managed) && maxWidth < 760.dp
+        if (compactRoute) {
+            val trip by cockpit.trips.screen.collectAsState()
+            val controls = listOf(home, shared, s.phone.managed).count { it }
+            val reviewFits = canFitRouteReview(maxWidth.value.toInt(), controls, trip.recording,
+                LocalDensity.current.fontScale)
+            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (trip.recording) Text("REC", Modifier.width(36.dp).semantics {
+                    contentDescription = "Recording GPS"
+                }, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, maxLines = 1)
+                if ((prompt != null || fuel != null) && !reviewFits) {
+                    SmallControl("Cancel", "Cancel proposed action", cockpit::cancelVoice)
+                    Spacer(Modifier.weight(1f))
+                } else feedback(true)
+                if (shared) SmallControl("Stop", "Stop sharing", cockpit::endPassengers)
+                if (home) SmallControl("System", "System Home", cockpit::systemHome)
+                if (s.phone.managed) SmallControl("Calls", "Call controls", cockpit::callControls)
+            }
+            return@BoxWithConstraints
+        }
+        val shallow = maxHeight < 194.dp && maxWidth >= 280.dp
+        val stack = ((prompt != null || fuel != null) && maxWidth < 760.dp) || (compact && shared) ||
+            (!shallow && (compact && home || s.phone.managed && maxWidth < 760.dp))
         Column {
             if (stack) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 feedback(compact)
@@ -169,11 +223,15 @@ private fun Header(s: Screen, cockpit: Cockpit) {
                         TextButton(onClick = cockpit::endPassengers) { Text("Stop sharing") }
                     }
                     if (home) {
-                        TextButton(onClick = cockpit::systemHome) { Text("System Home") }
+                        TextButton(onClick = cockpit::systemHome) {
+                            Text(if (compact && shallow) "System" else "System Home", maxLines = 1)
+                        }
                         if (stack) Spacer(Modifier.weight(1f))
                     }
                     if (s.phone.managed) {
-                        FilledTonalButton(onClick = cockpit::callControls) { Text("Call controls") }
+                        FilledTonalButton(onClick = cockpit::callControls) {
+                            Text(if (compact && shallow) "Calls" else "Call controls", maxLines = 1)
+                        }
                     } else {
                         TextButton(onClick = { cockpit.open(Page.Apps) }) { Text("Apps") }
                         TextButton(onClick = { cockpit.open(Page.Settings) }) { Text("Settings") }
@@ -195,7 +253,7 @@ private fun Header(s: Screen, cockpit: Cockpit) {
 @Composable
 private fun StatusLine(message: String?, compact: Boolean, modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        if (!compact || message == null) {
+        if (!compact) {
             Text(
                 "VELOX", letterSpacing = 3.sp, fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, maxLines = 1
@@ -315,43 +373,74 @@ private fun Dock.symbol(s: Screen): String = when (this) {
 @Composable
 private fun Controls(s: Screen, cockpit: Cockpit) {
     val online by cockpit.assistant.state.collectAsState()
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        val rows = if (maxWidth < 440.dp) 2 else 1
-        val labels = maxHeight >= if (rows == 1) 330.dp else 480.dp
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            s.layout.displayedDock(rows).chunked(8 / rows).forEach { group ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    group.forEach { key ->
-                        val glyph = key.symbol(s)
-                        val path = remember(glyph) { PathParser().parsePathString(glyph).toPath() }
-                        val title = when {
-                            key == Dock.Mute && s.muted -> "Unmute"
-                            key == Dock.Play && s.playing -> "Pause"
-                            key == Dock.Voice && (s.listening || online.active) -> "Stop"
-                            else -> key.label
-                        }
-                        val selected = key == Dock.Voice && (s.listening || online.active) || key == Dock.Mute && s.muted
-                        val color = MaterialTheme.colorScheme
-                        val ink = if (selected) color.onPrimary else color.onSurface
-                        Column(
-                            Modifier.weight(1f).height(if (labels) 72.dp else 54.dp)
-                                .clip(RoundedCornerShape(s.layout.theme.corner))
-                                .background(if (selected) color.primary else color.surface)
-                                .semantics { contentDescription = title }
-                                .clickable(role = Role.Button) { cockpit.press(key) },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Canvas(Modifier.size(24.dp)) {
-                                scale(size.width / 24f, pivot = Offset.Zero) {
-                                    drawPath(path, ink, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                                }
-                            }
-                            if (labels) Text(title, color = ink, fontSize = 12.sp, maxLines = 1)
-                        }
+    val voiceActive = s.listening || online.active
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val size = dockLayout(maxWidth.value.toInt(), maxHeight.value.toInt(), LocalDensity.current.fontScale)
+        Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(size.gap.dp)) {
+            s.layout.displayedDock(size.rows).chunked(size.columns).forEach { actions ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(size.gap.dp)) {
+                    actions.forEach { dock ->
+                        key(dock) { DockButton(dock, s, cockpit, size, voiceActive) }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RowScope.DockButton(
+    dock: Dock, s: Screen, cockpit: Cockpit, layout: DockLayout, voiceActive: Boolean
+) {
+    val stopping = dock == Dock.Voice && voiceActive
+    val glyph = if (stopping) "M6 6 H18 V18 H6 Z" else dock.symbol(s)
+    val path = remember(glyph) { PathParser().parsePathString(glyph).toPath() }
+    val title = when {
+        stopping -> "Stop"
+        dock == Dock.Mute && s.muted -> "Unmute"
+        dock == Dock.Play && s.playing -> "Pause"
+        else -> dock.label
+    }
+    val name = when (dock) {
+        Dock.Voice -> if (stopping) "Cancel voice" else "Voice command"
+        Dock.Softer -> "Lower media volume"
+        Dock.Louder -> "Raise media volume"
+        Dock.Mute, Dock.Play -> "$title media"
+        Dock.Next -> "Next track"
+        else -> title
+    }
+    val status = when {
+        s.audioBusy && dock !in listOf(Dock.Home, Dock.Maps) -> "Call audio has priority"
+        dock == Dock.Mute -> if (s.muted) "Media muted" else "Media unmuted"
+        dock == Dock.Softer || dock == Dock.Louder -> volumeLabel(s)
+        stopping -> "Voice active"
+        else -> null
+    }
+    val active = stopping || dock == Dock.Mute && s.muted
+    val colors = MaterialTheme.colorScheme
+    val ink = if (active) colors.onPrimary else colors.onSurface
+    val shape = RoundedCornerShape(s.layout.theme.corner)
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        Modifier.weight(1f).height(layout.keyHeight.dp)
+            .clip(shape)
+            .background(if (active) colors.primary else colors.surface)
+            .then(if (focused) Modifier.border(3.dp, ink, shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .semantics {
+                contentDescription = name
+                if (status != null) stateDescription = status
+            }
+            .clickable(role = Role.Button) { cockpit.press(dock) },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Canvas(Modifier.size(if (layout.keyWidth >= 72) 28.dp else 24.dp)) {
+            scale(size.width / 24f, pivot = Offset.Zero) {
+                drawPath(path, ink, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+        if (layout.labels) Text(title, Modifier.clearAndSetSemantics { }, color = ink, fontSize = 13.sp,
+            lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }

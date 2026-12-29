@@ -57,7 +57,8 @@ data class Screen(
     val status: String? = null,
     val phone: PhoneState = PhoneState(),
     val callIndicator: Boolean = false,
-    val parkedHome: Boolean = false
+    val parkedHome: Boolean = false,
+    val reviewedFavorite: String? = null
 ) {
     val preferredMaps get() = applications.singleOrNull {
         it.navigator && !it.home && it.component == layout.navigator
@@ -202,7 +203,8 @@ class Cockpit internal constructor(
         }
         if (now.page == Page.Phone && !phoneAllowed()) drive()
         if (now.page == Page.Welcome && !welcomeAllowed()) drive()
-        if ((now.page == Page.Assistant || now.page == Page.Backups) && !unlocked()) drive()
+        if ((now.page == Page.Assistant || now.page == Page.Backups || now.page == Page.Apps ||
+                now.page == Page.Layout) && !unlocked()) drive()
         if (now.listening && (!panel.microphoneGranted || !unlocked())) stopListening()
         assistant.tick()
         val motion = window.current(nowMs())
@@ -242,7 +244,7 @@ class Cockpit internal constructor(
         confirmed = false
         trips.clearPosition()
         stopListening()
-        now = now.copy(page = Page.Drive, parkedHome = showVehicle)
+        now = now.copy(page = Page.Drive, parkedHome = showVehicle, reviewedFavorite = null)
     }
 
     private fun canEdit() = foreground && panel.locationGranted &&
@@ -341,6 +343,7 @@ class Cockpit internal constructor(
     }
 
     fun open(page: Page) {
+        if (now.reviewedFavorite != null) now = now.copy(reviewedFavorite = null)
         if (now.page == Page.Welcome && !welcomeAllowed()) return drive()
         if (owner == null && page in listOf(Page.Library, Page.Sound, Page.Passengers, Page.Account, Page.Assistant, Page.Backups, Page.Phone)) {
             notify("Select a driver to use personal controls")
@@ -493,9 +496,29 @@ class Cockpit internal constructor(
 
     fun homeSettings() = parked { launch?.invoke(panel.homeSettings()) }
 
-    fun select(link: AppLink) = parked {
-        panel.app(link)?.let { launch?.invoke(it) }
-            ?: notify("Shortcut unavailable")
+    internal fun favoritesVisible() = foreground && drivers.cockpit === this && now.page == Page.Drive &&
+        navigation.active == null && !now.listening && !assistant.state.value.active && unlocked()
+
+    internal fun reviewFavorite(component: String) {
+        if (!favoritesVisible() || component !in now.layout.pins) return
+        // Opening a favorite never launches an arbitrary app on return from a parking prompt.
+        open(Page.Apps)
+        if (now.page == Page.Parking || now.page == Page.Apps) now = now.copy(reviewedFavorite = component)
+    }
+
+    fun select(link: AppLink) {
+        if (!mayLaunchApp(now.page, confirmed && canEdit(), unlocked(), drivers.cockpit === this, now.listening))
+            return drive()
+        if (link !in now.applications) return notify("App unavailable")
+        val intent = panel.installedApp(link)
+        if (intent != null) {
+            if (!mayLaunchApp(now.page, confirmed && canEdit(), unlocked(), drivers.cockpit === this, now.listening) ||
+                calls.sample(panel.audioMode, phoneAccess()).busy) return drive()
+            launch?.invoke(intent)
+        } else {
+            now = now.copy(applications = now.applications - link)
+            notify("App unavailable. Choose another app while parked.")
+        }
     }
 
     fun press(key: Dock) {

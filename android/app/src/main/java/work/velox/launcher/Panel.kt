@@ -117,6 +117,15 @@ class Panel(private val context: Application) {
         else Intent.makeMainActivity(it)
     }
 
+    @Suppress("DEPRECATION")
+    fun installedApp(link: AppLink): Intent? {
+        val intent = app(link) ?: return null
+        val info = runCatching { context.packageManager.resolveActivity(intent, 0)?.activityInfo }.getOrNull()
+            ?: return null
+        return intent.takeIf { info.enabled && info.exported && info.applicationInfo.enabled &&
+            ComponentName(info.packageName, info.name) == intent.component }
+    }
+
     // The stream is registered only while the launcher is in the foreground.
     @SuppressLint("MissingPermission")
     fun observeGps(onFix: (Location?) -> Unit): () -> Unit {
