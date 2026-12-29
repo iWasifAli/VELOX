@@ -24,8 +24,11 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
     fun garage(catalog: Catalog) = store.data.map { it[vehicles] }.distinctUntilChanged()
         .map(catalog::restore)
 
-    suspend fun editGarage(catalog: Catalog, change: (Garage) -> Garage) {
-        store.edit { it[vehicles] = change(catalog.restore(it[vehicles])).encode() }
+    suspend fun editGarage(catalog: Catalog, change: (Garage) -> Garage, allowed: suspend () -> Boolean) {
+        store.edit {
+            val updated = change(catalog.restore(it[vehicles])).encode()
+            if (allowed()) it[vehicles] = updated
+        }
     }
 
     private val setup = stringPreferencesKey("welcome-v1")

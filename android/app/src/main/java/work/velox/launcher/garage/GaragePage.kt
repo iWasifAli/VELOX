@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,6 +53,18 @@ private fun Poster(model: Preview, modifier: Modifier, small: Boolean = false) {
     }
 }
 
+// A separate text plate, never a logo or part of the modeled vehicle.
+@Composable
+internal fun BoxScope.TextBadge(car: Choice) {
+    val name = car.badgeText ?: return
+    Text(name, Modifier.align(Alignment.TopStart).padding(8.dp).fillMaxWidth(.55f)
+        .wrapContentWidth(Alignment.Start).background(Color(0xE8101723), RoundedCornerShape(6.dp))
+        .padding(horizontal = 10.dp, vertical = 4.dp)
+        .clearAndSetSemantics { contentDescription = "Text badge · $name" },
+        maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White,
+        fontSize = 12.sp, fontWeight = FontWeight.Bold)
+}
+
 @Composable
 fun HomeVehicle(car: Choice, catalog: Catalog, modifier: Modifier, live: Boolean = false) {
     val model = remember(car, catalog) { catalog.preview(car) }
@@ -60,14 +74,18 @@ fun HomeVehicle(car: Choice, catalog: Catalog, modifier: Modifier, live: Boolean
             Box(Modifier.size(14.dp).background(Color(0xFF000000 or car.paint.rgb.toLong()), CircleShape))
             Text(" ${car.paint}", maxLines = 1, fontSize = 12.sp)
         }
-        key(model.asset, car.paint) {
+        key(model.asset, car.paint, car.finish, car.wheels) {
             var ready by remember(live) { mutableStateOf(false) }
             Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(18.dp))) {
-                if (live) HomeStudio(model, car.paint) { ready = it }
+                if (live) HomeStudio(model, car) { ready = it }
                 if (!ready) Poster(model, Modifier.fillMaxSize(), small = true)
+                TextBadge(car)
             }
-            Text(model.label + if (ready) " · 3D" else " · Reference image",
-                maxLines = 1, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val view = if (ready) "3D" else "Reference image"
+            Text("$view · ${model.label}", Modifier.clearAndSetSemantics {
+                contentDescription = "$view · ${model.label}. Selected appearance · ${car.appearance}"
+            }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -112,7 +130,8 @@ fun GaragePage(screen: Screen, cockpit: Cockpit) {
     LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Text("My garage", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Text("Saved on this panel. Other people using this panel can see these cars.", fontSize = 13.sp)
+            Text(if (cockpit.owner == null) "Guest garage · Changes last for this session."
+                else "Saved for this driver on this panel.", fontSize = 13.sp)
             OutlinedTextField(
                 query, { query = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Find a car · name, year, trim or nickname") }
@@ -162,6 +181,26 @@ fun GaragePage(screen: Screen, cockpit: Cockpit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> Options(
+    title: String, items: List<T>, selected: T, label: (T) -> String = { it.toString() },
+    swatch: (T) -> Int? = { null }, select: (T) -> Unit
+) {
+    Text(title, style = MaterialTheme.typography.titleSmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (item in items) {
+            val rgb = swatch(item)
+            FilterChip(
+                selected = item == selected, onClick = { select(item) }, modifier = Modifier.heightIn(min = 48.dp),
+                label = { Text(label(item)) }, leadingIcon = if (rgb == null) null else {
+                    { Box(Modifier.size(16.dp).background(Color(0xff000000.toInt() or rgb), CircleShape)) }
+                }
+            )
+        }
+    }
+}
+
 @Composable
 private fun Editor(
     car: Choice, catalog: Catalog, garage: Garage, cockpit: Cockpit,
@@ -169,6 +208,8 @@ private fun Editor(
 ) {
     val saved = garage.cars.find { it.id == car.id }
     val model = remember(car, catalog) { catalog.preview(car) }
+    val initial = remember(car.id) { car }
+    val reverted = car.appearanceOf(saved ?: initial)
     var interactive by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf(false) }
     var pendingRemoval by remember { mutableStateOf(false) }
@@ -181,10 +222,13 @@ private fun Editor(
                 Text(car.title, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Text(model.label, color = MaterialTheme.colorScheme.primary)
                 val stage = Modifier.fillMaxWidth().height(stageHeight)
-                if (interactive) key(model.asset) { Studio(model, car.paint, stage) { interactive = false } }
+                if (interactive) key(model.asset) { Studio(model, car, stage) { interactive = false } }
                 else {
-                    Poster(model, stage)
-                    Text("Reference image · Open 3D to preview paint", fontSize = 13.sp)
+                    Box(stage) {
+                        Poster(model, Modifier.fillMaxSize())
+                        TextBadge(car)
+                    }
+                    Text("Reference image · Open 3D for selected paint and wheel finishes", fontSize = 13.sp)
                 }
                 OutlinedButton(onClick = { interactive = !interactive }) {
                     Text(if (interactive) "Use still image" else "View in 3D")
@@ -201,19 +245,24 @@ private fun Editor(
                 Picker("Trim", car.variant.ifEmpty { "Unspecified" }, listOf("Unspecified") + series.variants) {
                     update(car.copy(variant = if (it == "Unspecified") "" else it))
                 }
-                Paint.entries.chunked(2).forEach { colors ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        colors.forEach { color ->
-                            FilterChip(
-                                selected = car.paint == color, onClick = { update(car.copy(paint = color)) },
-                                label = { Text(color.name, fontSize = 13.sp) },
-                                leadingIcon = {
-                                    Box(Modifier.size(14.dp).background(Color(0xFF000000.toInt() or color.rgb), CircleShape))
-                                }, modifier = Modifier.heightIn(min = 48.dp)
-                            )
-                        }
-                    }
+                Options("Paint color", Paint.entries, car.paint, swatch = { it.rgb }) {
+                    update(car.copy(paint = it))
                 }
+                if (supportsFinishes(model.asset)) {
+                    Options("Paint finish", PaintFinish.entries, car.finish) { update(car.copy(finish = it)) }
+                    Options("Wheel faces", WheelFinish.entries, car.wheels, swatch = { it.rgb }) {
+                        update(car.copy(wheels = it))
+                    }
+                } else Text("This preview supports paint color only. Saved finishes stay with the car.")
+                Options("Text badge", Badge.entries, car.badge, label = {
+                    when (it) {
+                        Badge.None -> "No badge"
+                        Badge.Make -> series.make
+                        Badge.Model -> series.model
+                    }
+                }) { update(car.copy(badge = it)) }
+                Text("A panel label only. No manufacturer logo.", style = MaterialTheme.typography.bodySmall)
+                if (car != reverted) TextButton(onClick = { update(reverted) }) { Text("Revert appearance") }
                 if (garage.cars.isEmpty()) Text("Your first saved car becomes primary.")
                 Button(
                     onClick = { cockpit.editGarage { it.save(car) } },
@@ -225,7 +274,7 @@ private fun Editor(
                 OutlinedButton(onClick = close) { Text(if (saved == car) "Back to garage" else "Discard changes") }
                 if (saved != null) {
                     if (remove) {
-                        Text("Remove ${saved.title} from this panel?")
+                        Text("Remove ${saved.title} from this garage?")
                         Row {
                             TextButton(onClick = { remove = false }) { Text("Keep car") }
                             Button(onClick = {

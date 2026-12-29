@@ -29,18 +29,18 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.android.filament.*
 import com.google.android.filament.gltfio.*
-import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.*
 
 private data class Frame(
-    val paint: Paint, val yaw: Double = -.735, val tilt: Double = .22,
+    val paint: Paint, val finish: PaintFinish = PaintFinish.Original,
+    val wheels: WheelFinish = WheelFinish.Original, val yaw: Double = -.735, val tilt: Double = .22,
     val zoom: Double = 1.0, val bright: Boolean = true
 )
 
 @Composable
-fun Studio(model: Preview, paint: Paint, modifier: Modifier, still: () -> Unit) {
-    var angle by remember { mutableStateOf(Frame(paint)) }
+fun Studio(model: Preview, car: Choice, modifier: Modifier, still: () -> Unit) {
+    var angle by remember { mutableStateOf(Frame(car.paint, car.finish, car.wheels)) }
     var failed by remember { mutableStateOf(false) }
     if (failed) {
         Text("3D unavailable on this panel. The reference image is still available.")
@@ -51,8 +51,9 @@ fun Studio(model: Preview, paint: Paint, modifier: Modifier, still: () -> Unit) 
         AndroidView(
             factory = { ctx -> StudioTexture(ctx, model.asset) { failed = true } },
             modifier = Modifier.fillMaxSize(),
-            update = { it.update(angle.copy(paint = paint)) }
+            update = { it.update(angle.copy(paint = car.paint, finish = car.finish, wheels = car.wheels)) }
         )
+        TextBadge(car)
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             detectTransformGestures { _, pan, scale, _ ->
                 angle = angle.copy(
@@ -65,7 +66,7 @@ fun Studio(model: Preview, paint: Paint, modifier: Modifier, still: () -> Unit) 
     }
     Text("Drag to orbit · Pinch to zoom")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { angle = Frame(paint) }) { Text("Reset view") }
+        TextButton(onClick = { angle = Frame(car.paint, car.finish, car.wheels) }) { Text("Reset view") }
         TextButton(onClick = { angle = angle.copy(bright = !angle.bright) }) {
             Text(if (angle.bright) "Soft light" else "Bright light")
         }
@@ -82,7 +83,7 @@ private fun Context.homeResourcesAvailable(): Boolean = try {
 
 // Home has no gesture layer. Show the reference until a frame has reached the texture.
 @Composable
-internal fun HomeStudio(model: Preview, paint: Paint, ready: (Boolean) -> Unit) {
+internal fun HomeStudio(model: Preview, car: Choice, ready: (Boolean) -> Unit) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     if (lifecycle != Lifecycle.State.RESUMED || !LocalWindowInfo.current.isWindowFocused) return
     val app = LocalContext.current.applicationContext
@@ -107,7 +108,7 @@ internal fun HomeStudio(model: Preview, paint: Paint, ready: (Boolean) -> Unit) 
             }
         },
         modifier = Modifier.fillMaxSize(),
-        update = { it.update(Frame(paint)) }
+        update = { it.update(Frame(car.paint, car.finish, car.wheels)) }
     )
 }
 
@@ -182,7 +183,7 @@ private class StudioTexture(
                         if (closed) return
                         Gltfio.init()
                         studio = RendererSession()
-                        studio!!.load(texture, bytes)
+                        studio!!.load(texture, prepareMesh(asset, bytes))
                     }
                     if (closed) return
                     val next = if (presented == null) latest else latest.copy(yaw = tier.yaw(step))
@@ -254,17 +255,24 @@ private class RendererSession {
     private var output: Surface? = null
     private var paint: MaterialInstance? = null
 
-    fun load(texture: SurfaceTexture, bytes: ByteArray) {
+    private var wheelFaces: List<MaterialInstance> = emptyList()
+    private var originalBody: SurfaceValues? = null
+    private var originalWheel: SurfaceValues? = null
+    private var applied: Frame? = null
+
+    fun load(texture: SurfaceTexture, model: StudioMesh) {
         val surface = Surface(texture)
         output = surface
         swap = engine.createSwapChain(surface)
-        val buffer = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); rewind() }
-        val car = checkNotNull(loader.createAsset(buffer))
+        val car = checkNotNull(loader.createAsset(model.buffer))
+        originalBody = model.paint
+        originalWheel = model.wheel
         asset = car
         check(car.resourceUris.isEmpty())
         resources.loadResources(car)
         paint = car.instance.materialInstances.firstOrNull { it.name == "Paint" }
         check(paint?.material?.hasParameter("baseColorFactor") == true)
+        wheelFaces = car.instance.materialInstances.filter { it.name == WHEEL_SURFACE }
         car.releaseSourceData()
         scene.addEntities(car.entities)
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
@@ -277,6 +285,46 @@ private class RendererSession {
         }
         view.scene = scene
         view.camera = camera
+    }
+
+    private fun MaterialInstance.tint(rgb: Int) {
+        check(material.hasParameter("baseColorFactor"))
+        setParameter("baseColorFactor", Colors.RgbaType.SRGB,
+            ((rgb shr 16) and 255) / 255f, ((rgb shr 8) and 255) / 255f, (rgb and 255) / 255f, 1f)
+    }
+
+    private fun MaterialInstance.finish(metallic: Float, roughness: Float) {
+        check(material.hasParameter("metallicFactor") && material.hasParameter("roughnessFactor"))
+        setParameter("metallicFactor", metallic)
+        setParameter("roughnessFactor", roughness)
+    }
+
+    private fun applyFinish(frame: Frame) {
+        val previous = applied
+        val body = checkNotNull(paint)
+        if (frame.paint != previous?.paint) body.tint(frame.paint.rgb)
+        if (frame.finish != (previous?.finish ?: PaintFinish.Original)) {
+            val original = checkNotNull(originalBody)
+            val finish = frame.finish
+            body.finish(finish.metallic ?: original.metallic, finish.roughness ?: original.roughness)
+            if (original.coat != null && body.material.hasParameter("clearCoatFactor")) {
+                body.setParameter("clearCoatFactor", finish.coat ?: original.coat)
+            }
+        }
+        if (frame.wheels != (previous?.wheels ?: WheelFinish.Original)) {
+            check(wheelFaces.isNotEmpty())
+            val original = checkNotNull(originalWheel)
+            val finish = frame.wheels
+            for (faces in wheelFaces) {
+                faces.finish(finish.metallic ?: original.metallic, finish.roughness ?: original.roughness)
+                if (finish.rgb != null) faces.tint(finish.rgb)
+                else {
+                    val c = original.color // glTF base color factors are already linear.
+                    faces.setParameter("baseColorFactor", c[0], c[1], c[2], c[3])
+                }
+            }
+        }
+        applied = frame
     }
 
     fun render(w: Int, h: Int, frame: Frame): Boolean {
@@ -292,9 +340,7 @@ private class RendererSession {
         camera.lookAt(x + horizontal * sin(frame.yaw), y + distance * sin(frame.tilt),
             z + horizontal * cos(frame.yaw), x, y, z, 0.0, 1.0, 0.0)
         camera.setExposure(if (frame.bright) 14f else 19f, 1f / 125f, 100f)
-        val rgb = frame.paint.rgb
-        paint!!.setParameter("baseColorFactor", Colors.RgbaType.SRGB,
-            ((rgb shr 16) and 255) / 255f, ((rgb shr 8) and 255) / 255f, (rgb and 255) / 255f, 1f)
+        applyFinish(frame)
         if (!renderer.beginFrame(swap!!, System.nanoTime())) return false
         renderer.render(view)
         renderer.endFrame()

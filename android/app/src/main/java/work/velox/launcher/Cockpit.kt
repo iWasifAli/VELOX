@@ -220,7 +220,7 @@ class Cockpit internal constructor(
         if (now.page == Page.Phone && !phoneAllowed()) drive()
         if (now.page == Page.Welcome && !welcomeAllowed()) drive()
         if ((now.page == Page.Assistant || now.page == Page.Backups || now.page == Page.Apps ||
-                now.page == Page.Layout) && !unlocked()) drive()
+                now.page == Page.Layout || now.page == Page.Garage) && !unlocked()) drive()
         if (now.listening && (!panel.microphoneGranted || !unlocked())) stopListening()
         assistant.tick()
         val motion = window.current(nowMs())
@@ -354,6 +354,7 @@ class Cockpit internal constructor(
         drivers.cockpit === this && voiceProfile() != null && !now.listening
 
     private fun showPage(page: Page) {
+        if (page == Page.Garage && (!unlocked() || drivers.cockpit !== this)) return drive()
         if (page != Page.Settings && page != Page.Welcome) {
             now = now.copy(page = page, parkedHome = false)
             return
@@ -431,13 +432,18 @@ class Cockpit internal constructor(
         }
     }
 
+    private fun garageAllowed() = now.page == Page.Garage && confirmed && canEdit() && unlocked() &&
+        drivers.cockpit === this && !now.listening && !calls.sample(panel.audioMode, phoneAccess()).busy
+
     fun editGarage(change: (Garage) -> Garage) = parked {
         val catalog = now.catalog ?: return@parked
-        if (now.page != Page.Garage) return@parked
+        if (!garageAllowed()) return@parked
         viewModelScope.launch {
             try {
-                preferences.editGarage(catalog, change)
-                notify("Garage saved on this panel")
+                preferences.editGarage(catalog, change) {
+                    withContext(Dispatchers.Main.immediate) { garageAllowed() }
+                }
+                if (garageAllowed()) notify(if (owner == null) "Guest garage · Temporary changes" else "Garage saved on this panel")
             } catch (_: IOException) {
                 notify("Could not save. Check panel storage")
             }

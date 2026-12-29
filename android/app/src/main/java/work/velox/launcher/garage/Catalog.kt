@@ -10,6 +10,17 @@ enum class Paint(val rgb: Int) {
     White(0xF2F4F6), Silver(0xB9C0C6), Red(0xD92C35), Blue(0x2465ED), Black(0x23262F), Green(0x118578)
 }
 
+enum class PaintFinish(val metallic: Float?, val roughness: Float?, val coat: Float?) {
+    Original(null, null, null), Gloss(.36f, .15f, 1f), Satin(.28f, .43f, .15f), Matte(.09f, .77f, 0f)
+}
+
+enum class WheelFinish(val rgb: Int?, val metallic: Float?, val roughness: Float?) {
+    Original(null, null, null), Bright(0xE4E8ED, .74f, .17f),
+    Graphite(0x525966, .61f, .39f), Bronze(0xBE8853, .65f, .32f)
+}
+
+enum class Badge { None, Make, Model }
+
 data class Series(
     val make: String, val model: String, val generation: String, val market: String,
     val from: Int, val to: Int, val variants: List<String>, val aliases: List<String>, val body: String
@@ -25,10 +36,23 @@ data class Choice(
     val year: Int,
     val variant: String = "",
     val paint: Paint = Paint.White,
-    val id: String = UUID.randomUUID().toString()
+    val id: String = UUID.randomUUID().toString(),
+    val finish: PaintFinish = PaintFinish.Original,
+    val wheels: WheelFinish = WheelFinish.Original,
+    val badge: Badge = Badge.None
 ) {
+    val badgeText get() = when (badge) {
+        Badge.None -> null
+        Badge.Make -> series.make
+        Badge.Model -> series.model
+    }
+
+    fun appearanceOf(other: Choice) = copy(paint = other.paint, finish = other.finish,
+        wheels = other.wheels, badge = other.badge)
+
+    val appearance get() = "$paint · $finish paint · $wheels wheels"
     val title get() = "$year ${series.make} ${series.model}"
-    val detail get() = "${series.generation} · ${variant.ifEmpty { "Trim unspecified" }} · $paint"
+    val detail get() = "${series.generation} · ${variant.ifEmpty { "Trim unspecified" }} · $appearance"
 }
 
 data class Preview(val asset: String, val label: String)
@@ -123,7 +147,10 @@ class Catalog(vehicles: String, artwork: String) {
                 val id = row.optString("id")
                 if (year !in series.from..series.to || (trim.isNotEmpty() && trim !in series.variants) ||
                     id.isBlank()) return@mapNotNull null
-                Choice(series, year, trim, color, id)
+                Choice(series, year, trim, color, id,
+                    PaintFinish.entries.find { it.name == row.opt("finish") } ?: PaintFinish.Original,
+                    WheelFinish.entries.find { it.name == row.opt("wheels") } ?: WheelFinish.Original,
+                    Badge.entries.find { it.name == row.opt("badge") } ?: Badge.None)
             }.distinctBy { it.id }
             Garage(cars, book.optString("primary").takeIf { id -> cars.any { it.id == id } })
         } catch (_: JSONException) { Garage() }
@@ -143,7 +170,8 @@ data class Garage(val cars: List<Choice> = emptyList(), val primary: String? = n
         val rows = JSONArray()
         cars.forEach { car ->
             rows.put(JSONObject().put("id", car.id).put("key", car.series.key)
-                .put("year", car.year).put("trim", car.variant).put("paint", car.paint.name))
+                .put("year", car.year).put("trim", car.variant).put("paint", car.paint.name)
+                .put("finish", car.finish.name).put("wheels", car.wheels.name).put("badge", car.badge.name))
         }
         return JSONObject().put("cars", rows).put("primary", primary.orEmpty()).toString()
     }
