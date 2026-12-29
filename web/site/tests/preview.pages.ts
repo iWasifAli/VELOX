@@ -1,0 +1,59 @@
+import { expect, test } from '@playwright/test'
+import { existsSync } from 'node:fs'
+
+test('static project routes survive refresh and load both models below /VELOX/', async ({ page, baseURL }) => {
+  expect(existsSync('dist-pages/VELOX/.nojekyll')).toBe(true)
+  expect(existsSync('dist-pages/VELOX/licenses.txt')).toBe(true)
+  const failures: string[] = []
+  page.on('response', response => {
+    if (response.status() >= 400) failures.push(response.url())
+  })
+  page.on('pageerror', error => failures.push(error.message))
+  await page.route('**/*', route => {
+    if (route.request().url().startsWith(baseURL!)) return route.continue()
+    failures.push(route.request().url())
+    return route.abort()
+  })
+  await page.goto('./')
+  await expect(page.locator('.landscape')).toHaveAttribute('src', '/VELOX/alpine.webp')
+  const header = page.getByRole('banner')
+  await header.getByRole('link', { name: 'Garage', exact: true }).click()
+  await expect(page).toHaveURL(baseURL + 'garage')
+  await page.reload()
+  await expect(page).toHaveURL(baseURL + 'garage/')
+  await expect(page).toHaveTitle(/Vehicle garage/)
+  await expect(page.locator('.badge img')).toHaveCount(0)
+  await expect(page.locator('.turntable img')).toHaveAttribute('src', '/VELOX/models/civic-x.webp')
+  for (const model of ['civic-x', 'cultus-2007']) {
+    const glb = page.waitForResponse(baseURL + 'models/' + model + '.glb')
+    const name = model === 'civic-x' ? '3D view' : 'Silver Cultus · 2007'
+    await page.getByRole('button', { name, exact: true }).click()
+    expect((await glb).ok()).toBe(true)
+    await expect(page.getByRole('button', { name: 'Reset view' })).toBeVisible({ timeout: 20000 })
+  }
+  await header.getByRole('link', { name: 'VELOX home' }).click()
+  await expect(page).toHaveURL(baseURL!)
+  await expect(page.locator('.landscape')).toBeVisible()
+  expect(failures).toEqual([])
+})
+
+test('preview has no account, API, badge or APK credentials', async ({ page, baseURL }) => {
+  const external: string[] = []
+  await page.route('**/*', route => {
+    if (route.request().url().startsWith(baseURL!)) return route.continue()
+    external.push(route.request().url())
+    return route.abort()
+  })
+  for (const path of ['signup/', 'login/', 'account/']) {
+    await page.goto('./' + path)
+    await expect(page.getByText(/Account access is unavailable/)).toBeVisible()
+    await expect(page).toHaveTitle(path === 'signup/' ? /Sign up/ : /Log in/)
+  }
+  await page.goto('./download/')
+  await expect(page.getByText(/signed APK isn’t available/)).toBeVisible()
+  await expect(page.locator('a[download]')).toHaveCount(0)
+  await page.goto('./scan/#pair=' + 'x'.repeat(22))
+  await expect(page.getByText(/pairing service is unavailable/)).toBeVisible()
+  await expect(page).toHaveURL(baseURL + 'scan/')
+  expect(external).toEqual([])
+})

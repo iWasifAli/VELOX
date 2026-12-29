@@ -1,0 +1,332 @@
+import { useState, type CSSProperties } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  Box,
+  Mic,
+  Map,
+  Music2,
+  Play,
+  Download,
+  ChevronRight,
+  ChevronDown,
+  X,
+  Bluetooth,
+  Wifi,
+  Sun,
+  Moon,
+  Gauge,
+  Navigation,
+  ArrowUpRight,
+  ArrowRight,
+  Compass,
+  AudioLines,
+  Layers3,
+} from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import * as Dialog from '@radix-ui/react-dialog'
+import { release } from './config'
+
+const paints = [
+  ['Velocity Blue', '#397bff', 'none'],
+  ['Arctic Silver', '#ced7e0', 'grayscale(1) brightness(1.65)'],
+  ['Racing Red', '#ed4049', 'hue-rotate(135deg) saturate(1.45)'],
+  ['Solar Gold', '#f2ad50', 'hue-rotate(190deg) brightness(1.3)'],
+  ['Glacier Mint', '#43d4c0', 'hue-rotate(-55deg)'],
+]
+const features = [
+  {
+    icon: Box,
+    title: '3D garage',
+    line: 'Make it yours',
+    text: 'Choose a body style, change the paint and swap the wheels. The parked garage lets you orbit the car and see your setup from every angle.',
+    detail:
+      'Import personal models and badges, or choose an original vehicle. Live door and lighting indicators depend on verified panel data.',
+  },
+  {
+    icon: Map,
+    title: 'Offline maps',
+    line: 'Navigate without signal',
+    text: 'Download a region before you go. Address search, turn-by-turn guidance and rerouting can then run on the panel without a hotspot.',
+    detail:
+      'Live traffic depends on regional coverage and connectivity. You can also hand a trip off to an installed navigator.',
+  },
+  {
+    icon: AudioLines,
+    title: 'AI copilot',
+    line: 'Control with your voice',
+    text: 'Ask for a stop along your route and turn down the music in one request. VELOX asks before changing your trip.',
+    detail:
+      'Basic voice controls work offline. Advanced requests use your chosen OpenAI, Gemini, Claude, Ollama or compatible connection.',
+  },
+  {
+    icon: Music2,
+    title: 'Smart media',
+    line: 'Every source, one place',
+    text: 'Switch between local tracks, USB, Bluetooth and supported music apps. Keep directions visible while taking a call.',
+    detail:
+      'A passenger can request a track from a shared selection by scanning a temporary invitation. You stay in control of playback.',
+  },
+]
+
+const themes = [
+  ['Modern', 'Satin finishes, cool light and a compact speed arc.', '#74acff'],
+  ['Clean', 'Open space with fine lines and a clear digital readout.', '#74cfdf'],
+  ['Futuristic', 'Luminous scales and a projected grid surround the car.', '#53ebff'],
+  ['Elegant', 'A warm metallic dial with fine analogue markings.', '#e5bd89'],
+  ['Simple', 'High contrast and oversized numbers put clarity first.', '#d4e2f7'],
+  ['Sport', 'A high-energy speed arc with bold timing marks.', '#ff6651'],
+]
+const faq = [
+  [
+    'Which Android panels will VELOX support?',
+    'The target is an aftermarket Android 9 or newer head unit with a 64-bit ARM system, at least 2 GB of RAM and compatible graphics. All six themes and 3D are planned for 2 GB devices. Exact compatibility will be listed after hardware testing.',
+  ],
+  [
+    'Is VELOX free?',
+    'Yes. VELOX is an open-source project with no ads or subscription. Hosted services have usage limits. If you connect an AI provider, it may charge for its own service.',
+  ],
+  [
+    'Will it work offline?',
+    'Home, local playback and basic voice commands are designed for offline use. Download map regions in advance for offline search and directions. Live traffic, cloud backup and passenger sessions need a connection.',
+  ],
+  [
+    'How will I install updates?',
+    'Install the first signed APK on your parked panel. VELOX will check for updates when you reconnect and download eligible releases automatically. Installation waits for a safe parked window. Some Android versions require an approval tap.',
+  ],
+  [
+    'What does the QR scanner do?',
+    'Scan a sign-in code shown by a parked panel, or join a passenger music session with the driver’s approval. A passenger invitation does not sign you into a driver account.',
+  ],
+]
+
+function Hero({ paint, select }: { paint: number; select: (value: number) => void }) {
+  const reduced = useReducedMotion()
+  return (
+    <section id="overview" className="hero">
+      <div className="horizon" aria-hidden="true">
+        <img fetchPriority="high" className="landscape" src={import.meta.env.BASE_URL + 'alpine.webp'} alt="" />
+        {/* Recolour the body only, leaving the mountains and red taillights unchanged. */}
+        <img className="bodywork" src={import.meta.env.BASE_URL + 'alpine.webp'} alt="" style={{ filter: paints[paint][2] }} />
+        <img className="tail-light" src={import.meta.env.BASE_URL + 'alpine.webp'} alt="" />
+      </div>
+      <div className="wrap hero-inner">
+        <motion.div
+          className="intro"
+          initial={reduced ? false : { opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.58, ease: 'easeOut' }}
+        >
+          <div className="eyebrow">
+            <span />
+            Android car launcher
+          </div>
+          <h1>
+            Your drive.
+            <br />
+            <em>Reimagined.</em>
+          </h1>
+          <p>
+            A personalized cockpit for your Android head unit, with 3D themes, offline navigation and AI
+            voice control.
+          </p>
+          <div className="hero-buttons">
+            <Link className="button" to="/download">
+              <Download />
+              Download APK
+            </Link>
+            <Link className="button glass" to="/#themes">
+              <Play size={18} fill="currentColor" />
+              Preview themes
+            </Link>
+          </div>
+          <div className="meta">
+            <span>{release ? 'Version ' + release.version : 'Pre-release'}</span>
+            <i />
+            Android 9+
+            <i />
+            Free &amp; open source
+          </div>
+        </motion.div>
+        <div className="paints" role="group" aria-label="Preview vehicle color">
+          <span aria-live="polite">{paints[paint][0]}</span>
+          <div>
+            {paints.map(([name, color], i) => (
+              <button
+                aria-label={name}
+                aria-pressed={paint === i}
+                key={name}
+                onClick={() => select(i)}
+                title={name}
+              >
+                <i style={{ background: color }} />
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function Features() {
+  return (
+    <section className="wrap strip" id="features" aria-label="Feature previews">
+      {features.map(({ icon: Icon, title, line, text, detail }) => (
+        <Dialog.Root key={title}>
+          <Dialog.Trigger className="feature">
+            <div className="feature-icon">
+              <Icon size={25} strokeWidth={1.8} />
+            </div>
+            <span>
+              <b>{title}</b>
+              <small>{line}</small>
+            </span>
+            <ChevronRight className="chevron" size={17} />
+          </Dialog.Trigger>
+          <Dialog.Portal>
+            <Dialog.Overlay className="overlay" />
+            <Dialog.Content className="sheet feature-sheet">
+              <Dialog.Close className="close icon" aria-label="Close">
+                <X />
+              </Dialog.Close>
+              <div className="feature-icon">
+                <Icon />
+              </div>
+              <Dialog.Title>{title}</Dialog.Title>
+              <Dialog.Description>{text}</Dialog.Description>
+              <p>{detail}</p>
+              <Dialog.Close asChild>
+                <Link to={title === '3D garage' ? '/garage' : '/download'} className="text-link">
+                  {title === '3D garage' ? 'Explore the garage' : 'Check availability'}{' '}
+                  <ArrowRight size={16} />
+                </Link>
+              </Dialog.Close>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      ))}
+    </section>
+  )
+}
+
+function Cockpit({ paint }: { paint: number }) {
+  const [index, setIndex] = useState(0)
+  const [day, setDay] = useState(false)
+  const [name, description, accent] = themes[index]
+  const reduced = useReducedMotion()
+  return (
+    <section className="wrap themes" id="themes">
+      <div className="theme-text">
+        <h2>
+          Six themes. <br />
+          One cockpit.
+        </h2>
+        <p>Switch the look while keeping familiar controls exactly where you left them.</p>
+        <div className="chooser" role="group" aria-label="Cockpit theme">
+          {themes.map(([item, , color], i) => (
+            <button key={item} onClick={() => setIndex(i)} aria-pressed={index === i}>
+              <span style={{ background: color }} />
+              {item}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="preview">
+        <div
+          className="display"
+          data-theme={name}
+          data-day={day}
+          style={{ '--tone': accent } as CSSProperties}
+        >
+          <div className="display-top">
+            <span>09:41</span>
+            <span>
+              <Bluetooth />
+              <Wifi />
+            </span>
+          </div>
+          <div className="meter">
+            <div className="dial" />
+            <b>68</b>km/h
+          </div>
+          <div className="grid-floor" />
+          <img
+            alt={'Concept cockpit with ' + paints[paint][0] + ' sports car'}
+            src={import.meta.env.BASE_URL + 'garage.webp'}
+            style={{ filter: paints[paint][2] }}
+            loading="lazy"
+          />
+          <div className="dock" aria-hidden="true">
+            <Gauge />
+            <Navigation />
+            <Music2 />
+            <Mic />
+            <Layers3 />
+          </div>
+        </div>
+        <div className="display-caption">
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={index}
+              aria-live="polite"
+              initial={reduced ? false : { opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+            >
+              <b>{name} concept</b> · {description}
+            </motion.p>
+          </AnimatePresence>
+          <button
+            className="icon"
+            aria-label={day ? 'Preview at night' : 'Preview by day'}
+            title={day ? 'Preview at night' : 'Preview by day'}
+            onClick={() => setDay((v) => !v)}
+          >
+            {day ? <Moon /> : <Sun />}
+          </button>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+export default function Home() {
+  const [paint, select] = useState(0)
+  return (
+    <>
+      <Hero paint={paint} select={select} />
+      <Features />
+      <Cockpit paint={paint} />
+      <section className="wrap faq" id="faq">
+        <div>
+          <h2>Common questions</h2>
+          <Link className="text-link" to="/download">
+            Installation guide <ArrowUpRight size={18} />
+          </Link>
+        </div>
+        <div>
+          {faq.map(([q, a]) => (
+            <details key={q}>
+              <summary>
+                {q}
+                <ChevronDown />
+              </summary>
+              <p>{a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+      <section className="closing wrap">
+        <Compass size={34} />
+        <div>
+          <h2>Ready for your panel?</h2>
+          <p>Check the requirements and release status.</p>
+        </div>
+        <Link to="/download" className="button">
+          Get VELOX <ArrowRight />
+        </Link>
+      </section>
+    </>
+  )
+}

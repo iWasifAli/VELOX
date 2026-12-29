@@ -1,0 +1,413 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { createStudio } from './studio'
+import {
+  Box,
+  Camera,
+  Check,
+  ChevronRight,
+  RotateCcw,
+  Save,
+  Search,
+  Maximize2,
+  Minimize2,
+} from 'lucide-react'
+import {
+  previewModel,
+  civic,
+  colors,
+  cultus,
+  families,
+  identity,
+  key,
+  makes,
+  modelYears,
+  restore,
+  search,
+  years,
+  type Selection,
+} from './catalog'
+import './garage.css'
+
+declare const __BADGES__: Record<string, string>
+function Badge({ make }: { make: string }) {
+  return __BADGES__[make] ? (
+    <span className="badge">
+      <img src={__BADGES__[make]} alt="" />
+    </span>
+  ) : (
+    <span className="badge letters" aria-hidden="true">
+      {make.slice(0, 2).toUpperCase()}
+    </span>
+  )
+}
+
+function Viewer({ asset, label, color, onFail }: { asset: string; label: string; color: string; onFail: () => void }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [viewer, setViewer] = useState<Awaited<ReturnType<typeof createStudio>> | null>(null)
+  const [large, enlarge] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    const display = canvas.current
+    display?.addEventListener('webglcontextlost', onFail)
+    import('./studio')
+      .then(async ({ createStudio }) => {
+        if (!canvas.current || controller.signal.aborted) return
+        const studio = await createStudio(canvas.current, asset, controller.signal)
+        if (!controller.signal.aborted) setViewer(studio)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) onFail()
+      })
+    function fullscreen() {
+      enlarge(Boolean(document.fullscreenElement))
+    }
+    document.addEventListener('fullscreenchange', fullscreen)
+    return () => {
+      document.removeEventListener('fullscreenchange', fullscreen)
+      display?.removeEventListener('webglcontextlost', onFail)
+      controller.abort()
+    }
+  }, [asset, onFail])
+  useEffect(() => {
+    viewer?.recolor(color)
+  }, [viewer, color])
+  return (
+    <>
+      <canvas
+        className="orbit"
+        ref={canvas}
+        tabIndex={0}
+        aria-label={label + '. Drag or use arrow keys to rotate, plus and minus to zoom, Home to reset.'}
+        onKeyDown={(event) => {
+          if (
+            ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', '+', '-', '=', 'Home'].includes(
+              event.key,
+            )
+          ) {
+            event.preventDefault()
+            viewer?.adjust(event.key)
+          }
+        }}
+      />
+      {large && <span className="frame-label">{label}</span>}
+      {viewer ? (
+        <div className="reset">
+          <button className="icon" aria-label="Reset view" onClick={viewer.reset}>
+            <RotateCcw />
+          </button>
+          {document.fullscreenEnabled && (
+            <button
+              className="icon"
+              aria-label={large ? 'Exit full screen' : 'Full screen'}
+              onClick={() => {
+                if (large) void document.exitFullscreen()
+                else
+                  void canvas.current?.parentElement
+                    ?.requestFullscreen()
+                    .catch(() => canvas.current?.focus())
+              }}
+            >
+              {large ? <Minimize2 /> : <Maximize2 />}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="loading" role="status">
+          Loading 3D…
+        </div>
+      )}
+    </>
+  )
+}
+
+function initialPreview() {
+  try {
+    return restore(localStorage.getItem(key))
+  } catch {
+    return null
+  }
+}
+
+export default function Garage() {
+  const [saved, setSaved] = useState(initialPreview)
+  const [choice, setChoice] = useState(saved ?? civic)
+  const [query, setQuery] = useState('')
+  const [make, setMake] = useState('')
+  const [yearFilter, setYearFilter] = useState(0)
+  const [three, setThree] = useState(false)
+  const [message, setMessage] = useState('')
+  const [badModel, fail] = useState(false)
+  const modelUnavailable = useCallback(() => fail(true), [])
+  const [limit, setLimit] = useState(24)
+  const preview = useRef<HTMLElement>(null)
+  const { car, year, variant, paint } = choice
+  const model = previewModel(car, year, variant)
+  const asset = model?.asset
+  const matches = search(query, make, yearFilter)
+  function select(next: Selection) {
+    setChoice(next)
+    setMessage('')
+    fail(false)
+    if (matchMedia('(max-width: 780px)').matches) preview.current?.scrollIntoView({ block: 'start' })
+  }
+  function clearFilters() {
+    setQuery('')
+    setMake('')
+    setYearFilter(0)
+    setLimit(24)
+  }
+  function save(next: Selection | null) {
+    try {
+      if (next)
+        localStorage.setItem(key, JSON.stringify({ ...next, car: undefined, id: identity(next.car) }))
+      else localStorage.removeItem(key)
+      setSaved(next)
+      setMessage(next ? 'Saved in this browser.' : 'Saved preview removed.')
+    } catch {
+      setMessage('Browser storage unavailable. Your changes are temporary.')
+    }
+  }
+  return (
+    <div className="garage wrap">
+      <div className="garage-heading">
+        <div>
+          <div className="eyebrow">
+            <span />
+            Pakistan collection
+          </div>
+          <h1>Vehicle garage</h1>
+        </div>
+        <div className="picks">
+          <button
+            onClick={() => {
+              clearFilters()
+              select(civic)
+            }}
+          >
+            White Civic X · 2016
+          </button>
+          <button
+            onClick={() => {
+              clearFilters()
+              select(cultus)
+            }}
+          >
+            Silver Cultus · 2007
+          </button>
+        </div>
+      </div>
+      <div className="garage-grid">
+        <div className="catalog">
+          <div className="search">
+            <Search size={19} />
+            <input
+              type="search"
+              value={query}
+              aria-label="Search vehicles"
+              placeholder="Search model, year or variant"
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setLimit(24)
+              }}
+            />
+          </div>
+          <div className="fields">
+            <select value={make} aria-label="Make" onChange={(e) => setMake(e.target.value)}>
+              <option value="">All {makes.length} makes</option>
+              {makes.map((m) => (
+                <option key={m}>{m}</option>
+              ))}
+            </select>
+            <select
+              value={yearFilter}
+              aria-label="Filter by year"
+              onChange={(e) => setYearFilter(+e.target.value)}
+            >
+              <option value={0}>All years</option>
+              {years.map((y) => (
+                <option key={y}>{y}</option>
+              ))}
+            </select>
+          </div>
+          <div className="count">
+            <span role="status">
+              {matches.length} entries · {families} models in collection
+            </span>
+            <button onClick={clearFilters}>Reset</button>
+          </div>
+          <section className="results" aria-label="Search results" key={query + make + yearFilter}>
+            {!matches.length && <p>No matches. Try a shorter name or remove a filter.</p>}
+            {matches.slice(0, limit).map(({ car: item, year: y }) => (
+              <button
+                key={identity(item)}
+                aria-pressed={car === item}
+                onClick={() => select({ car: item, year: y, variant: '', paint })}
+              >
+                <Badge make={item.make} />
+                <span>
+                  <b>
+                    {item.make} {item.model}
+                  </b>{' '}
+                  {item.generation}{' '}
+                  <small>
+                    {item.from}–{item.to} · {item.market === 'local' ? 'Local' : 'Import'} ·{' '}
+                    {item.variants.length} variants
+                  </small>
+                </span>
+                {car === item ? <Check /> : <ChevronRight />}
+              </button>
+            ))}
+            {matches.length > limit && (
+              <button className="more" onClick={() => setLimit(limit + 24)}>
+                Show more vehicles
+              </button>
+            )}
+          </section>
+        </div>
+        <section className="studio" ref={preview} aria-label="Vehicle preview">
+          <div className="stage">
+            <div className="car-title">
+              <Badge make={car.make} />
+              <div>
+                <h2>
+                  {car.make} {car.model}
+                </h2>
+                <p>
+                  {car.generation} · {year}
+                </p>
+              </div>
+            </div>
+            <div className="turntable">
+              {!asset ? (
+                <div className="pending-art">
+                  <Box />
+                  <strong>Model in preparation</strong>
+                  <span>You can save this selection while the artwork is being made.</span>
+                </div>
+              ) : three && !badModel ? (
+                <Viewer label={model.label} asset={asset} key={asset} color={colors[paint]} onFail={modelUnavailable} />
+              ) : (
+                <img
+                  key={asset}
+                  src={import.meta.env.BASE_URL + 'models/' + asset + '.webp'}
+                  alt={model.generic ? model.label + ' preview' : car.make + ' ' + car.model + ' ' + car.generation + ' studio render'}
+                />
+              )}
+            </div>
+            {asset && (
+              <div className="art-note">
+                <span>
+                  {model.label} ·{' '}
+                  {three && !badModel ? 'Drag to rotate' : 'Fixed image'}
+                </span>
+                <button
+                  className="button glass small"
+                  onClick={() => {
+                    setThree(!three || badModel)
+                    fail(false)
+                  }}
+                >
+                  {three && !badModel ? (
+                    <>
+                      <Camera />
+                      Image
+                    </>
+                  ) : (
+                    <>
+                      <Box />
+                      3D view
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+          {asset && badModel && (
+            <p role="alert">3D unavailable. The image and selection are still available.</p>
+          )}
+          <div className="settings">
+            <div className="fields">
+              <label>
+                Model year
+                <select
+                  value={year}
+                  onChange={(e) => {
+                    setChoice({ ...choice, year: +e.target.value })
+                    fail(false)
+                    setMessage('')
+                  }}
+                >
+                  {modelYears(car).map((y) => (
+                    <option key={y}>{y}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Variant
+                <select
+                  value={variant}
+                  onChange={(e) => {
+                    setChoice({ ...choice, variant: e.target.value })
+                    fail(false)
+                    setMessage('')
+                  }}
+                >
+                  <option value="">Unspecified</option>
+                  {car.variants.map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="paints" role="group" aria-label="Paint">
+              <span>Paint · {paint}</span>
+              <div>
+                {Object.entries(colors).map(([name, color]) => (
+                  <button
+                    key={name}
+                    title={name}
+                    aria-pressed={name === paint}
+                    aria-label={name}
+                    onClick={() => {
+                      setChoice({ ...choice, paint: name as Selection['paint'] })
+                      setMessage('')
+                    }}
+                  >
+                    <i style={{ background: color }} />
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p>
+              {!asset
+                ? 'Paint preview is limited to the swatch.'
+                : three && !badModel
+                  ? 'Paint is shown on the model.'
+                  : 'Switch to 3D to see your paint on the car.'}{' '}
+              {model?.generic
+                ? 'The body style represents this vehicle category. Details may differ from your car.'
+                : 'Years and trims are approximate.'}
+            </p>
+            <div className="save">
+              <button className="button small" onClick={() => save(choice)}>
+                <Save />
+                Save preview
+              </button>
+              {saved && (
+                <button className="text-link" onClick={() => save(null)}>
+                  Clear saved
+                </button>
+              )}
+              <span role="status">{message}</span>
+            </div>
+            <p>Visible to anyone using this browser. No changes to your panel.</p>
+          </div>
+        </section>
+      </div>
+      <p className="safety">
+        Use while parked. Trademarks belong to their respective owners. VELOX is independent of the
+        manufacturers.
+      </p>
+    </div>
+  )
+}

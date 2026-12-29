@@ -1,0 +1,312 @@
+import { expect, test as base, type Page, type Route } from '@playwright/test'
+import QRCode from 'qrcode'
+import { baseURL, fixture } from './environment'
+
+const email = 'driver@example.test'
+const secondEmail = 'other@example.test'
+const accessToken = 'test-access-token'
+const token = 'sample_panel_invitation_001'
+const pair = '/v1/auth/pairing/' + token
+const join = '/v1/passenger/invitations/' + token
+const headers = {
+  'access-control-allow-origin': baseURL,
+  'access-control-allow-credentials': 'true',
+}
+const panel = () => ({ panelName: 'Test panel', expiresAt: new Date(Date.now() + 120000).toISOString() })
+
+type MockServer = {
+  calls: { path: string; method: string; bearer?: string; body?: unknown }[]
+  inspect: () => ReturnType<typeof panel>
+  rejectApproval: boolean
+  rejectCode: boolean
+}
+
+async function mock(route: Route, server: MockServer, unexpected: string[]) {
+  const request = route.request()
+  const { origin, pathname: path } = new URL(request.url())
+  if (origin === baseURL) return route.continue()
+  const method = request.method()
+  const bearer = request.headers().authorization
+  const body = request.postData() ? request.postDataJSON() : undefined
+  server.calls.push({ path, method, bearer, body })
+  const reply = (status: number, json?: unknown) => route.fulfill({ status, headers, json })
+
+  if (origin === fixture.VITE_SUPABASE_URL && method === 'POST') {
+    if (path === '/auth/v1/otp') return reply(200, {})
+    if (path === '/auth/v1/verify') {
+      if (server.rejectCode) return reply(403, { code: 'otp_expired', msg: 'Expired' })
+      const other = body.email === secondEmail
+      return reply(200, {
+        access_token: other ? 'other-access' : accessToken,
+        refresh_token: 'fixture-refresh',
+        expires_in: 3600,
+        token_type: 'bearer',
+        user: other ? { id: 'other', email: secondEmail } : { id: 'driver-id', email },
+      })
+    }
+    if (path === '/auth/v1/logout') return reply(204)
+  }
+  if (origin === fixture.VITE_API_ORIGIN) {
+    if (path === join + '2' && method === 'GET') return reply(200, { ...panel(), panelName: 'Another panel' })
+    if ((path === pair || path === join) && method === 'GET') return reply(200, server.inspect())
+    if (path === pair + '/approve' && method === 'POST') return reply(server.rejectApproval ? 410 : 204)
+    if (path === join + '/join' && method === 'POST') return reply(202, { requestId: '6ba7b811-9dad-41d1-80b4-00c04fd430c8' })
+  }
+  if (origin === fixture.VITE_RELEASE_ORIGIN && path === fixture.VITE_APK_PATH && method === 'GET') {
+    return route.fulfill({
+      status: 200,
+      headers: { 'content-disposition': 'attachment; filename="velox-1.2.3.apk"' },
+      contentType: 'application/vnd.android.package-archive',
+      body: 'test download only',
+    })
+  }
+  unexpected.push(origin + path)
+  return route.abort()
+}
+
+const test = base.extend<{ server: MockServer }>({
+  server: [
+    async ({ context }, use) => {
+      const server = { calls: [], inspect: panel, rejectApproval: false, rejectCode: false }
+      const unexpected: string[] = []
+      await context.route('**/*', (route) => mock(route, server, unexpected))
+      await use(server)
+      expect(unexpected).toEqual([])
+    },
+    { auto: true },
+  ],
+})
+
+async function requestCode(page: Page, signup = false, address = email) {
+  await page.getByLabel('Email address').fill(address)
+  await page.getByRole('button', { name: signup ? 'Sign up with email' : 'Send login code' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+}
+
+async function verifyCode(page: Page, code = '123456') {
+  await page.getByLabel('Verification code').fill(code)
+  await page.getByRole('button', { name: 'Verify code' }).click()
+}
+
+for (const signup of [false, true]) {
+  test(
+    (signup ? 'signup' : 'login') + ' requires email verification and supports sign-out',
+    async ({ page, server }) => {
+      await page.goto(signup ? '/signup' : '/login')
+      await requestCode(page, signup)
+      expect(server.calls).toMatchObject([
+        { path: '/auth/v1/otp', body: { email, create_user: signup } },
+      ])
+      await verifyCode(page)
+      await expect(page).toHaveURL(baseURL + '/account')
+      await expect(page.getByText(email, { exact: true })).toBeVisible()
+      expect(server.calls[1]).toMatchObject({
+        path: '/auth/v1/verify',
+        body: { email, token: '123456', type: 'email' },
+      })
+      await page.getByRole('button', { name: 'Sign out' }).click()
+      await expect(page).toHaveURL(baseURL + '/login')
+      expect(server.calls.at(-1)).toMatchObject({
+        path: '/auth/v1/logout',
+        bearer: 'Bearer ' + accessToken,
+      })
+      await page.goto('/account')
+      await expect(page).toHaveURL(baseURL + '/login')
+    },
+  )
+}
+
+test('a rejected email code keeps the account locked and allows retry', async ({ page, server }) => {
+  server.rejectCode = true
+  await page.goto('/login')
+  await requestCode(page)
+  await verifyCode(page, '000000')
+  await expect(page.getByRole('alert')).toContainText('rejected or has expired')
+  await expect(page).toHaveURL(baseURL + '/login')
+  server.rejectCode = false
+  await verifyCode(page)
+  await expect(page).toHaveURL(baseURL + '/account')
+})
+
+test('a published APK exposes matching metadata and an account-free download', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/download')
+  const link = page.getByRole('link', { name: 'Download APK · v1.2.3' })
+  await expect(link).toHaveAttribute('href', fixture.VITE_RELEASE_ORIGIN + fixture.VITE_APK_PATH)
+  await expect(page.getByText(fixture.VITE_APK_SHA256, { exact: true })).toBeVisible()
+  const [download] = await Promise.all([page.waitForEvent('download'), link.click()])
+  expect(download.suggestedFilename()).toBe('velox-1.2.3.apk')
+  expect(await download.failure()).toBeNull()
+  expect(server.calls).toEqual([
+    { method: 'GET', path: fixture.VITE_APK_PATH, bearer: undefined, body: undefined },
+  ])
+})
+
+test('a panel link survives login and requires explicit approval for the named panel', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/scan#pair=' + token)
+  await expect(page.getByRole('link', { name: 'Log in to review' })).toBeVisible()
+  await expect(page).toHaveURL(baseURL + '/scan')
+  expect(server.calls).toHaveLength(0)
+  await page.getByRole('link', { name: 'Log in to review' }).click()
+  await requestCode(page)
+  await verifyCode(page)
+  await expect(page.getByRole('heading', { name: 'Test panel' })).toBeVisible()
+  expect(server.calls.slice(2)).toEqual([
+    { path: pair, method: 'GET', bearer: 'Bearer ' + accessToken, body: undefined },
+  ])
+  await page.getByRole('button', { name: 'Approve sign-in' }).click()
+  await expect(page.getByText(/Panel sign-in approved/)).toBeVisible()
+  expect(server.calls.at(-1)).toMatchObject({
+    path: pair + '/approve',
+    method: 'POST',
+    bearer: 'Bearer ' + accessToken,
+  })
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Start camera' })).toBeVisible()
+  expect(server.calls).toHaveLength(4)
+})
+
+test('the server can revoke a pairing between inspection and confirmation', async ({ page, server }) => {
+  server.rejectApproval = true
+  await page.goto('/login')
+  await requestCode(page)
+  await verifyCode(page)
+  await expect(page).toHaveURL(baseURL + '/account')
+  await page.goto('/scan#pair=' + token)
+  await page.getByRole('button', { name: 'Approve sign-in' }).click()
+  await expect(page.getByRole('alert')).toContainText('expired or has already been used')
+  await expect(page.getByText(/Panel sign-in approved/)).toHaveCount(0)
+})
+
+test('a passenger QR image is decoded locally and requests admission without an account', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/scan')
+  const buffer = await QRCode.toBuffer(baseURL + '/scan#join=' + token)
+  await page.getByLabel('QR image').setInputFiles({ name: 'invite.png', mimeType: 'image/png', buffer })
+  await expect(page.getByRole('heading', { name: 'Test panel' })).toBeVisible()
+  expect(server.calls).toEqual([{ method: 'GET', path: join, bearer: undefined, body: undefined }])
+  await page.getByRole('button', { name: 'Request to join' }).click()
+  await expect(page.getByText(/Waiting for the driver/)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open music session' })).toHaveAttribute(
+    'href', '/passenger/#request=6ba7b811-9dad-41d1-80b4-00c04fd430c8',
+  )
+  expect(server.calls[1]).toEqual({
+    method: 'POST',
+    path: join + '/join',
+    bearer: undefined,
+    body: undefined,
+  })
+})
+
+test('camera denial allows pasting a link and rejects foreign or ambiguous codes locally', async ({
+  page,
+  server,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      value: () => Promise.reject(new DOMException('Denied', 'NotAllowedError')),
+    })
+  })
+  await page.goto('/scan')
+  await page.getByRole('button', { name: 'Start camera' }).click()
+  await expect(page.getByRole('alert')).toContainText('Camera unavailable')
+  await page.getByRole('button', { name: 'Paste link' }).click()
+  for (const url of [
+    'https://other.test/scan#pair=' + token,
+    baseURL + '/scan#join=' + token + '&pair=' + token,
+  ]) {
+    await page.getByLabel('VELOX invitation link').fill(url)
+    await page.getByRole('button', { name: 'Review code' }).click()
+    await expect(page.getByRole('alert')).toContainText('valid VELOX code')
+    await expect(page).toHaveURL(baseURL + '/scan')
+  }
+  expect(server.calls).toHaveLength(0)
+  server.inspect = () => ({ panelName: 'Old panel', expiresAt: '2020-01-01T00:00:00Z' })
+  await page.getByLabel('VELOX invitation link').fill(baseURL + '/scan#join=' + token)
+  await page.getByRole('button', { name: 'Review code' }).click()
+  await expect(page.getByRole('alert')).toContainText('expired or has already been used')
+  await expect(page.getByRole('button', { name: 'Request to join' })).toHaveCount(0)
+  expect(server.calls).toHaveLength(1)
+})
+
+test('camera capture is opt-in, stops on decode and keeps passenger requests separate from a signed-in driver', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/login')
+  await requestCode(page)
+  await verifyCode(page)
+  await expect(page).toHaveURL(baseURL + '/account')
+
+  // Feed real QR pixels through a local video track, without camera hardware.
+  const image = await QRCode.toDataURL(baseURL + '/scan#join=' + token)
+  await page.evaluate(async (uri) => {
+    const qr = new Image()
+    qr.src = uri
+    await qr.decode()
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      value: async () => {
+        const canvas = document.createElement('canvas')
+        canvas.width = qr.naturalWidth
+        canvas.height = qr.naturalHeight
+        const feed = canvas.captureStream(10)
+        const track = feed.getVideoTracks()[0]
+        Object.defineProperty(window, 'fixtureTrack', { get: () => track.readyState })
+        canvas.getContext('2d')!.drawImage(qr, 0, 0)
+        return feed
+      },
+    })
+  }, image)
+  // A single-page navigation retains the camera fixture and the verified session.
+  await page.getByRole('main').getByRole('link', { name: 'Scan QR code' }).click()
+  await expect(page.getByRole('heading', { name: 'Scan QR code' })).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'fixtureTrack'))).toBeUndefined()
+  await page.getByRole('button', { name: 'Start camera' }).click()
+  await expect(page.getByRole('heading', { name: 'Test panel' })).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'fixtureTrack'))).toBe('ended')
+  await page.getByRole('button', { name: 'Request to join' }).click()
+  await expect(page.getByText(/Waiting for the driver/)).toBeVisible()
+  expect(server.calls.slice(2)).toEqual([
+    { method: 'GET', path: join, bearer: undefined, body: undefined },
+    { method: 'POST', path: join + '/join', bearer: undefined, body: undefined },
+  ])
+})
+
+
+test('independent tabs never swap driver identities or sign each other out', async ({ page, context, server }) => {
+  const other = await context.newPage()
+  for (const [tab, address] of [[page, email], [other, secondEmail]] as const) {
+    await tab.goto('/login')
+    await requestCode(tab, false, address)
+    await verifyCode(tab)
+    await expect(tab.getByText(address, { exact: true })).toBeVisible()
+  }
+  await page.bringToFront()
+  await expect(page.getByText(email, { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page).toHaveURL(baseURL + '/login')
+  expect(server.calls.at(-1)).toMatchObject({ path: '/auth/v1/logout', bearer: 'Bearer ' + accessToken })
+  await expect(other.getByText(secondEmail, { exact: true })).toBeVisible()
+  await other.reload()
+  await expect(other.getByText(secondEmail, { exact: true })).toBeVisible()
+})
+
+test('a replacement QR fragment clears previous approval and inspects the new panel', async ({ page, server }) => {
+  await page.goto('/scan#join=' + token)
+  await expect(page.getByRole('heading', { name: 'Test panel' })).toBeVisible()
+  await page.getByRole('button', { name: 'Request to join' }).click()
+  await expect(page.getByText(/Waiting for the driver/)).toBeVisible()
+  await page.goto('/scan#join=' + token + '2')
+  await expect(page.getByRole('heading', { name: 'Another panel' })).toBeVisible()
+  await expect(page).toHaveURL(baseURL + '/scan')
+  await expect(page.getByText(/Waiting for the driver/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Request to join' })).toBeVisible()
+  expect(server.calls.at(-1)).toMatchObject({ path: join + '2', method: 'GET' })
+})
