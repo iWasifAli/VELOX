@@ -34,6 +34,24 @@ class PreferencesTest {
         } finally { job.cancelAndJoin() }
     }
 
+    @Test fun reducedMotionIsLocalToEachDriverAndSurvivesReopening() = runBlocking {
+        val job = SupervisorJob()
+        fun store(name: String) = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + job)
+        ) { temp.root.resolve("$name.preferences_pb") }
+        val first = store("driver")
+        val other = Preferences(store("other"))
+        try {
+            val choices = Layout(Theme.Futuristic, LightMode.Day, brightness = 70, reducedMotion = true)
+            Preferences(first).save(choices.appearance::applyTo)
+            val again = Preferences(first)
+            assertEquals(choices, again.layouts.first())
+            assertEquals(Layout(), other.layouts.first())
+            again.save { it.copy(reducedMotion = false) }
+            assertEquals(choices.copy(reducedMotion = false), again.layouts.first())
+        } finally { job.cancelAndJoin() }
+    }
+
     @Test fun rapidEditsApplyToTheLatestStoredLayout() = runBlocking {
         val job = SupervisorJob()
         val store = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) {

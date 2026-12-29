@@ -44,6 +44,7 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
         return SceneBook.decode(saved[scenesKey])
     }
 
+    private val motion = stringPreferencesKey("reduced-motion")
     private val brightness = stringPreferencesKey("window-brightness")
     private val theme = stringPreferencesKey("theme")
     private val light = stringPreferencesKey("light")
@@ -55,6 +56,7 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
         navigator = data[navigator]?.takeIf { it.isNotBlank() },
         theme = Theme.entries.firstOrNull { it.name == data[theme] } ?: Theme.Modern,
         light = LightMode.entries.firstOrNull { it.name == data[light] } ?: LightMode.System,
+        reducedMotion = data[motion] == "reduced",
         brightness = data[brightness]?.toIntOrNull()?.takeIf { it in brightnessChoices },
         rightDriver = data[side] == "right",
         miles = data[unit] == "mph",
@@ -74,6 +76,7 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
             val previous = decode(it)
             val layout = update(previous)
             change = LayoutChange(previous, layout)
+            if (layout.reducedMotion) it[motion] = "reduced" else it.remove(motion)
             it[brightness] = layout.brightness?.toString().orEmpty()
             val maps = layout.navigator
             if (maps == null) it.remove(navigator) else it[navigator] = maps

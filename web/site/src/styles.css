@@ -724,22 +724,36 @@ h2 {
   line-height: 1;
   letter-spacing: -0.06em;
 }
-.dial,
-.dial:before {
+.motion-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  font-size: 14px;
+  margin-top: 8px;
+}
+.motion-toggle input[type='checkbox'] {
+  flex: none;
+  min-height: 0;
+  padding: 0;
+  accent-color: #91bdff;
+  width: 18px;
+  height: 18px;
+}
+.display .dial {
   position: absolute;
-  inset: 3%;
-  border-radius: 50%;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
-.dial {
-  border: solid 0.65cqw var(--tone);
-  border-bottom-color: transparent;
-  filter: drop-shadow(0 0 2cqw var(--tone));
-  transition: all 0.35s;
+.display .lit {
+  stroke: var(--tone);
 }
-.dial:before {
-  content: '';
-  border: 0.15cqw solid currentColor;
-  opacity: 0.35;
+.display[data-still='false']:not([data-theme='Simple']) .dial .lit {
+  animation: revealScale .2s ease-out;
+}
+@keyframes revealScale {
+  from { opacity: .4; }
 }
 .display img {
   position: absolute;
@@ -751,76 +765,95 @@ h2 {
     transform 0.4s,
     filter 0.4s;
 }
-.display:hover img {
+.display[data-still='false']:hover img {
   transform: translateY(-2%);
+}
+.display[data-still='true'] *,
+.display[data-still='true'] {
+  transition: none;
+}
+.display[data-right='true'] .meter {
+  left: auto;
+  right: 5%;
+}
+.display[data-right='true'] img {
+  left: 4.5%;
+  right: auto;
+}
+.display[data-right='true'] .dock {
+  flex-direction: row-reverse;
 }
 .dock {
   display: flex;
-  width: 60%;
+  width: 91%;
   position: absolute;
   bottom: 4.6%;
-  left: 20%;
+  left: 4.5%;
   justify-content: space-between;
-  font-size: 3.2cqw;
-  border: 1px solid #ffffff30;
-  border-radius: 5cqw;
-  padding: 1.45cqw 4cqw;
-  background: #ffffff1a;
+  font-size: 3cqw;
 }
-.dock svg:first-child {
-  color: var(--tone);
+.dock svg {
+  width: 11.5%;
+  height: 6.8cqw;
+  padding-block: 1.8cqw;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  border-radius: var(--edge, 1.8cqw);
 }
-.display[data-theme='Clean'] .dial {
-  inset: 12%;
-  border-width: 0.18cqw;
+.display[data-theme='Modern'] .meter {
+  background: radial-gradient(ellipse at 40% 35%, color-mix(in srgb, var(--tone) 16%, transparent), transparent 65%);
 }
-.display[data-theme='Futuristic'] .dial {
-  border-style: dashed;
+.display[data-theme='Clean'],
+.display[data-theme='Simple'] {
+  background: var(--surface);
+  --edge: .8cqw;
+}
+.display[data-theme='Clean'] .meter b {
+  font-weight: 300;
+}
+.display[data-theme='Futuristic'] {
+  --edge: .6cqw;
+}
+.display[data-theme='Futuristic'] .meter b {
+  font-family: monospace;
+  letter-spacing: -.045em;
 }
 .display[data-theme='Futuristic'] .grid-floor {
   position: absolute;
-  bottom: 6%;
-  left: 15%;
-  width: 120%;
-  height: 60%;
+  bottom: 18%;
+  left: 0;
+  width: 100%;
+  height: 45%;
   background:
-    linear-gradient(90deg, #47fcff45 1px, transparent 1px),
-    linear-gradient(#47fcff45 1px, transparent 1px);
+    linear-gradient(90deg, var(--tone) 1px, transparent 1px),
+    linear-gradient(var(--tone) 1px, transparent 1px);
   background-size: 6% 13%;
   transform: perspective(30cqw) rotateX(63deg);
   mask-image: linear-gradient(0deg, #000, transparent);
-}
-.display[data-theme='Elegant'] .dial {
-  border-style: double;
-  border-width: 1.4cqw;
-  border-color: var(--tone);
+  opacity: .18;
 }
 .display[data-theme='Elegant'] .meter b {
   font-family: Georgia, serif;
   font-weight: 400;
 }
-.display[data-theme='Simple'] .dial {
-  opacity: 0;
+.display[data-theme='Simple'] .meter {
+  top: 14%;
+  width: 30%;
+  outline: .45cqw solid currentColor;
+  border-radius: .6cqw;
 }
 .display[data-theme='Simple'] .meter b {
   font-size: 17cqw;
 }
-.display[data-theme='Sport'] .dial {
-  border-width: 1.4cqw;
-  transform: rotate(-25deg);
-  border-right-color: transparent;
+.display[data-theme='Sport'] {
+  --edge: .5cqw;
+  background: repeating-linear-gradient(115deg, transparent 0 1cqw, color-mix(in srgb, currentColor 4%, transparent) 1cqw 1.45cqw), var(--surface);
 }
 .display[data-theme='Sport'] .meter b {
   transform: skew(-12deg);
+  font-weight: 800;
 }
 .display[data-day='true'] {
-  --surface: #e0e7f2;
-  color: #080f1b;
-  --light: #84ace1;
-}
-.display[data-day='true'] .dock {
-  background: #182647;
-  color: white;
+  color: #090e16;
 }
 .display-caption {
   margin-top: 26px;
@@ -835,8 +868,12 @@ h2 {
 .display-caption b {
   color: white;
 }
-.display-caption button {
-  margin-left: auto;
+.display-caption p {
+  flex: 1;
+}
+.display-caption button[aria-pressed='true'] {
+  background: #315baf36;
+  border-color: #7fafff;
 }
 .faq {
   align-items: start;
@@ -1708,7 +1745,7 @@ select {
     transition-duration: 0s !important;
     animation: none !important;
   }
-  .display:hover img,
+  .display[data-still='false']:hover img,
   .feature:hover .feature-icon,
   .button:not(:disabled):hover {
     transform: none;

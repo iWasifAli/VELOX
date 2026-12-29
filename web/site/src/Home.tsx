@@ -14,13 +14,17 @@ import {
   Wifi,
   Sun,
   Moon,
-  Gauge,
+  House,
+  Volume1,
+  Volume2,
+  VolumeX,
+  SkipForward,
   Navigation,
   ArrowUpRight,
   ArrowRight,
   Compass,
   AudioLines,
-  Layers3,
+  ArrowLeftRight,
 } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import * as Dialog from '@radix-ui/react-dialog'
@@ -69,13 +73,14 @@ const features = [
 ]
 
 const themes = [
-  ['Modern', 'Satin finishes, cool light and a compact speed arc.', '#74acff'],
-  ['Clean', 'Open space with fine lines and a clear digital readout.', '#74cfdf'],
-  ['Futuristic', 'Luminous scales and a projected grid surround the car.', '#53ebff'],
-  ['Elegant', 'A warm metallic dial with fine analogue markings.', '#e5bd89'],
-  ['Simple', 'High contrast and oversized numbers put clarity first.', '#d4e2f7'],
-  ['Sport', 'A high-energy speed arc with bold timing marks.', '#ff6651'],
+  ['Modern', 'Satin finishes, cool light and a compact speed arc.', '#76deff', '#005b88', '#070d16', '#ebf2f8'],
+  ['Clean', 'Open space with fine lines and a clear digital readout.', '#9ab9ff', '#274a97', '#13161d', '#f4f7fa'],
+  ['Futuristic', 'A luminous segmented scale on glass.', '#5ef5dc', '#006154', '#041416', '#e3f5f4'],
+  ['Elegant', 'A warm metallic dial with fine analogue markings.', '#ffd39a', '#784620', '#191817', '#f6f1e7'],
+  ['Simple', 'High contrast and oversized numbers put clarity first.', '#ffffff', '#000000', '#000000', '#ffffff'],
+  ['Sport', 'A bold speed arc with precise timing marks.', '#ff9079', '#a22010', '#100f12', '#f0edec'],
 ]
+
 const faq = [
   [
     'Which Android panels will VELOX support?',
@@ -209,11 +214,47 @@ function Features() {
   )
 }
 
+// The static 68 km/h illustration uses the same scale and sweep as the panel.
+function Scale({ name }: { name: string }) {
+  const ticks = name === 'Futuristic' ? 60 : 40
+  const speed = 68
+  const arc = 'M20.3 79.7 A42 42 0 1 1 79.7 79.7'
+  return (
+    <svg className="dial" viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke="currentColor">
+      {name === 'Clean' && <>
+        <path d="M10 83H90" opacity=".25" strokeWidth=".5" />
+        <path d="M10 83H90" className="lit" pathLength="200" strokeDasharray={speed + ' 200'} />
+      </>}
+      {(name === 'Modern' || name === 'Sport') && (
+        <g strokeWidth={name === 'Sport' ? 4.5 : 2.7} strokeLinecap={name === 'Sport' ? 'butt' : 'round'}>
+          <path d={arc} opacity=".18" />
+          <path d={arc} className="lit" pathLength="200" strokeDasharray={speed + ' 200'} />
+        </g>
+      )}
+      {name === 'Elegant' && <g className="lit">
+        <circle cx="50" cy="50" r="42" strokeWidth="1.4" />
+        <circle cx="50" cy="50" r="32" strokeWidth=".5" opacity=".6" />
+        <path d="M50 9V22" strokeWidth="1.6" transform={`rotate(${-135 + 270 * speed / 200} 50 50)`} />
+      </g>}
+      {['Futuristic', 'Sport', 'Elegant'].includes(name) && Array.from({ length: ticks + 1 }, (_, index) => {
+        const active = name === 'Futuristic' && index / ticks < speed / 200
+        return <path key={index} d={index % 5 ? 'M50 11V14' : 'M50 11V17'}
+          transform={`rotate(${-135 + 270 * index / ticks} 50 50)`}
+          className={active ? 'lit' : ''} opacity={active ? 1 : index % 5 ? 0.22 : 0.58}
+          strokeWidth={name === 'Futuristic' ? 1.65 : 0.5} />
+      })}
+    </svg>
+  )
+}
+
 function Cockpit({ paint }: { paint: number }) {
   const [index, setIndex] = useState(0)
   const [day, setDay] = useState(false)
-  const [name, description, accent] = themes[index]
-  const reduced = useReducedMotion()
+  const [right, setRight] = useState(false)
+  const [still, setStill] = useState(false)
+  const [name, description, nightAccent, dayAccent, nightBase, dayBase] = themes[index]
+  const systemReduced = useReducedMotion()
+  const reduced = systemReduced || still
   return (
     <section className="wrap themes" id="themes">
       <div className="theme-text">
@@ -230,13 +271,20 @@ function Cockpit({ paint }: { paint: number }) {
             </button>
           ))}
         </div>
+        <label className="motion-toggle">
+          <input type="checkbox" checked={!!reduced} disabled={!!systemReduced}
+            onChange={(event) => setStill(event.target.checked)} />
+          Reduce motion{systemReduced ? ' · System' : ''}
+        </label>
       </div>
       <div className="preview">
         <div
           className="display"
           data-theme={name}
           data-day={day}
-          style={{ '--tone': accent } as CSSProperties}
+          data-right={right}
+          data-still={reduced}
+          style={{ '--tone': day ? dayAccent : nightAccent, '--surface': day ? dayBase : nightBase } as CSSProperties}
         >
           <div className="display-top">
             <span>09:41</span>
@@ -246,7 +294,7 @@ function Cockpit({ paint }: { paint: number }) {
             </span>
           </div>
           <div className="meter">
-            <div className="dial" />
+            <Scale name={name} key={name} />
             <b>68</b>km/h
           </div>
           <div className="grid-floor" />
@@ -257,11 +305,7 @@ function Cockpit({ paint }: { paint: number }) {
             loading="lazy"
           />
           <div className="dock" aria-hidden="true">
-            <Gauge />
-            <Navigation />
-            <Music2 />
-            <Mic />
-            <Layers3 />
+            <Mic /><House /><Navigation /><Volume1 /><Volume2 /><VolumeX /><Play /><SkipForward />
           </div>
         </div>
         <div className="display-caption">
@@ -272,11 +316,20 @@ function Cockpit({ paint }: { paint: number }) {
               initial={reduced ? false : { opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.16 }}
+              transition={{ duration: reduced ? 0 : 0.16 }}
             >
               <b>{name} concept</b> · {description}
             </motion.p>
           </AnimatePresence>
+          <button
+            className="icon"
+            aria-label="Right-hand drive"
+            aria-pressed={right}
+            title="Right-hand drive"
+            onClick={() => setRight((value) => !value)}
+          >
+            <ArrowLeftRight />
+          </button>
           <button
             className="icon"
             aria-label={day ? 'Preview at night' : 'Preview by day'}

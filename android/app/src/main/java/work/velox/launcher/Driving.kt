@@ -17,8 +17,11 @@ data class Layout(
     val order: List<Dock> = Dock.entries,
     val pins: List<String> = emptyList(),
     val navigator: String? = null,
-    val brightness: Int? = null
+    val brightness: Int? = null,
+    val reducedMotion: Boolean = false
 ) {
+    internal val appearance get() = Appearance(theme, light, brightness, reducedMotion)
+
     fun displayedDock(rows: Int = 1): List<Dock> =
         if (rightDriver) order.chunked(order.size / rows).flatMap { it.reversed() } else order
 
@@ -45,6 +48,16 @@ data class Layout(
             } else Dock.entries
         }
     }
+}
+
+// A preview never owns the live controls, units or shortcuts.
+internal data class Appearance(
+    val theme: Theme, val light: LightMode, val brightness: Int?, val reducedMotion: Boolean
+) {
+    fun applyTo(current: Layout) = current.copy(
+        theme = theme, light = light, brightness = brightness, reducedMotion = reducedMotion
+    )
+    fun reset() = Layout(reducedMotion = reducedMotion).appearance
 }
 
 data class Fix(

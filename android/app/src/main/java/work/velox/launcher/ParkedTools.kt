@@ -42,9 +42,9 @@ private fun Choice(title: String, action: () -> Unit) {
     ) { Text(title) }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
+    if (s.page == Page.Appearance) return AppearanceEditor(s, cockpit)
     val layout = s.layout
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = PaddingValues(10.dp),
@@ -155,36 +155,6 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                                 onClick = { cockpit.save { it.pin(link.component, true) } }
                             ) { Text("Pin") }
                         }
-                    }
-                }
-            }
-            Page.Appearance -> {
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LightMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = layout.light == mode,
-                                onClick = { cockpit.save { it.copy(light = mode) } },
-                                label = { Text(mode.name) }
-                            )
-                        }
-                    }
-                }
-                item { Text("VELOX window brightness") }
-                item {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        (listOf(null) + work.velox.launcher.scenes.brightnessChoices).forEach { level ->
-                            FilterChip(
-                                selected = level == layout.brightness,
-                                onClick = { cockpit.save { it.copy(brightness = level) } },
-                                label = { Text(level?.let { "$it%" } ?: "Auto") }
-                            )
-                        }
-                    }
-                }
-                items(Theme.entries) { theme ->
-                    Choice(if (theme == layout.theme) "✓  ${theme.name}" else theme.name) {
-                        cockpit.save { it.copy(theme = theme) }
                     }
                 }
             }

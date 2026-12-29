@@ -3,7 +3,6 @@ package work.velox.launcher
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -12,9 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -30,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import work.velox.launcher.garage.GaragePage
@@ -42,37 +37,9 @@ import work.velox.launcher.media.MusicPage
 import work.velox.launcher.media.PlayingTrack
 import work.velox.launcher.garage.HomeVehicle
 
-private fun colors(theme: Theme, dark: Boolean): ColorScheme {
-    val accent = when (theme) {
-        Theme.Clean -> if (dark) 0xFF9AB9FF else 0xFF274A97
-        Theme.Modern -> if (dark) 0xFF76DEFF else 0xFF005B88
-        Theme.Futuristic -> if (dark) 0xFF5EF5DC else 0xFF006154
-        Theme.Elegant -> if (dark) 0xFFFFD39A else 0xFF784620
-        Theme.Simple -> if (dark) 0xFFFFFFFF else 0xFF000000
-        Theme.Sport -> if (dark) 0xFFFF8065 else 0xFFAA2610
-    }
-    val warm = theme == Theme.Elegant
-    return if (dark) darkColorScheme(
-        primary = Color(accent), onPrimary = Color(0xFF07121D),
-        background = Color(if (warm) 0xFF191817 else 0xFF070D16),
-        surface = Color(if (warm) 0xFF2B2620 else 0xFF131F2F),
-        onBackground = Color.White, onSurface = Color.White, onSurfaceVariant = Color(0xFFC1CDDD)
-    ) else lightColorScheme(
-        primary = Color(accent), onPrimary = Color.White,
-        background = Color(if (warm) 0xFFF6F1E7 else 0xFFEBF2F8),
-        surface = Color.White, onSurface = Color(0xFF0A1929), onBackground = Color(0xFF0A1929),
-        onSurfaceVariant = Color(0xFF414F5D)
-    )
-}
-
 @Composable
 fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestVoice: () -> Unit, pickMusic: () -> Unit) {
-    val dark = when (s.layout.light) {
-        LightMode.Day -> false
-        LightMode.Night -> true
-        LightMode.System -> isSystemInDarkTheme()
-    }
-    val scheme = colors(s.layout.theme, dark)
+    val scheme = s.layout.appearance.scheme()
     val window = androidx.activity.compose.LocalActivity.current?.window
     DisposableEffect(window, s.layout.brightness) {
         val previous = window?.attributes?.screenBrightness
@@ -194,7 +161,9 @@ private fun Header(s: Screen, cockpit: Cockpit) {
                         TextButton(onClick = { cockpit.open(Page.Settings) }) { Text("Settings") }
                     }
                 } else {
-                    TextButton(onClick = cockpit::drive) { Text("Done") }
+                    TextButton(onClick = cockpit::drive) {
+                        Text(if (s.page == Page.Appearance) "Cancel" else "Done")
+                    }
                 }
             }
         }
@@ -248,29 +217,12 @@ private fun Instruments(s: Screen, cockpit: Cockpit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 520.dp && maxWidth > maxHeight
         val tall = maxHeight >= 230.dp
-        val radius = if (s.layout.theme == Theme.Sport) 10.dp else 26.dp
         val stage = if (wide) Modifier.fillMaxHeight().fillMaxWidth(.59f)
             .align(if (s.layout.rightDriver) Alignment.CenterEnd else Alignment.CenterStart)
             else Modifier.fillMaxSize()
-        BoxWithConstraints(
-            stage.clip(RoundedCornerShape(radius))
-                .background(Brush.radialGradient(listOf(c.primary.copy(.12f), c.surface))),
-            contentAlignment = Alignment.Center
-        ) {
+        BoxWithConstraints(stage, contentAlignment = Alignment.Center) {
             val size = minOf(maxWidth, maxHeight)
-            val large = s.layout.theme == Theme.Simple
-            val type = if (s.layout.theme == Theme.Elegant) FontFamily.Serif else FontFamily.SansSerif
-            val digits = s.motion.displaySpeed(s.layout.miles)
-            val unit = if (s.layout.miles) "mph" else "km/h"
-            Gauge(s.motion, s.layout.theme)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    digits, fontSize = (size.value * if (large) .37f else .29f).coerceIn(38f, 160f).sp,
-                    fontFamily = type, fontWeight = if (s.layout.theme == Theme.Clean)
-                        FontWeight.Light else FontWeight.Bold, maxLines = 1
-                )
-                Text(unit, fontSize = 16.sp, color = c.onSurfaceVariant, fontWeight = FontWeight.Bold)
-            }
+            Speedometer(s.layout, s.motion, Modifier.fillMaxSize())
             val action = if (!s.preciseLocation) Modifier.clickable(role = Role.Button) {
                 cockpit.open(Page.Location)
             } else Modifier
@@ -325,49 +277,6 @@ private fun volumeLabel(s: Screen) = when {
     else -> "Volume ${s.volume} / ${s.maximum}"
 }
 
-@Composable
-private fun Gauge(motion: Motion, theme: Theme) {
-    val c = MaterialTheme.colorScheme
-    if (theme == Theme.Simple) return
-    Canvas(Modifier.fillMaxSize()) {
-        val r = size.minDimension * .415f
-        val width = if (theme == Theme.Sport) r * .09f else r * .03f
-        val top = center - Offset(r, r)
-        val box = Size(r * 2, r * 2)
-        val fraction = motion.speedMps?.let { (it * 3.6f / 200).coerceIn(0f, 1f) }
-        if (theme == Theme.Clean) {
-            val d = size.width * .32f
-            val y = center.y + .54f * r
-            drawLine(c.primary.copy(.3f), Offset(center.x - d, y), Offset(center.x + d, y), 2f)
-            return@Canvas
-        }
-        val curve = Stroke(width, cap = StrokeCap.Round)
-        if (theme != Theme.Futuristic) {
-            drawArc(c.primary.copy(.2f), 135f, 270f, false, top, box, style = curve)
-            if (fraction != null) drawArc(c.primary, 135f, fraction * 270f, false, top, box, style = curve)
-        }
-        if (theme != Theme.Modern) {
-            val count = if (theme == Theme.Futuristic) 60 else 40
-            for (i in 0..count) {
-                val a = Math.toRadians(135.0 + 270.0 * i / count)
-                val unit = Offset(cos(a).toFloat(), sin(a).toFloat())
-                val long = i % 5 == 0
-                val active = fraction != null && i.toFloat() / count < fraction
-                drawLine(
-                    if (active) c.primary else c.onSurface.copy(if (long) .52f else .21f),
-                    center + unit * r * if (long) .79f else .86f,
-                    center + unit * r * .93f, if (theme == Theme.Futuristic) r * .03f else 2f
-                )
-            }
-        }
-        if (theme == Theme.Elegant && fraction != null) {
-            val a = Math.toRadians(135.0 + 270.0 * fraction)
-            val unit = Offset(cos(a).toFloat(), sin(a).toFloat())
-            drawLine(c.primary, center + unit * r * .61f, center + unit * r * .98f, 4f)
-        }
-    }
-}
-
 private fun Dock.symbol(s: Screen): String = when (this) {
     Dock.Home -> "M3 11 L12 3 L21 11 V21 H15 V14 H9 V21 H3 Z"
     Dock.Maps -> "M12 2 L21 22 L12 17 L3 22 Z"
@@ -403,7 +312,7 @@ private fun Controls(s: Screen, cockpit: Cockpit) {
                         val ink = if (selected) color.onPrimary else color.onSurface
                         Column(
                             Modifier.weight(1f).height(if (labels) 72.dp else 54.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(s.layout.theme.corner))
                                 .background(if (selected) color.primary else color.surface)
                                 .semantics { contentDescription = title }
                                 .clickable(role = Role.Button) { cockpit.press(key) },
