@@ -44,6 +44,7 @@ import work.velox.launcher.garage.HomeVehicle
 
 @Composable
 fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestVoice: () -> Unit, pickMusic: () -> Unit) {
+    val pickSpeech = work.velox.launcher.voice.rememberSpeechPicker(cockpit)
     val scheme = s.layout.appearance.scheme()
     val window = androidx.activity.compose.LocalActivity.current?.window
     DisposableEffect(window, s.layout.brightness) {
@@ -107,7 +108,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                             "Confirm only after parking. Access closes if GPS becomes uncertain or the car moves.",
                             "I’m parked", s.motion.stationary && !s.audioBusy, cockpit::confirmParked, cockpit::drive
                         )
-                        else -> ParkedTools(s, cockpit, requestVoice)
+                        else -> ParkedTools(s, cockpit, requestVoice, pickSpeech)
                     }
                 }
             }
@@ -155,6 +156,7 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean) {
     }
     val message = when {
         s.phone.busy -> s.status ?: s.phone.label
+        s.listening && cockpit.offline.preparing -> "Loading English… Tap Voice to cancel"
         s.listening -> "Listening… Tap Voice to stop"
         assistant.processing -> "${assistant.providerLabel} · Tap Voice to cancel"
         else -> s.status

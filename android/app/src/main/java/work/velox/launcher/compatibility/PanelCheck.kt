@@ -69,7 +69,8 @@ private fun inspect(context: Context): Inspection {
         volumeFixed = probe { context.getSystemService(AudioManager::class.java)?.isVolumeFixed },
         gps = probe { gps?.takeIf { LocationManager.GPS_PROVIDER in it.allProviders }
             ?.isProviderEnabled(LocationManager.GPS_PROVIDER) },
-        localSpeech = probe { Build.VERSION.SDK_INT >= 31 &&
+        localSpeech = probe { work.velox.launcher.voice.speechPack(context).isDirectory ||
+            Build.VERSION.SDK_INT >= 31 &&
             SpeechRecognizer.isOnDeviceRecognitionAvailable(context) },
         microphone = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
         installer = probe { pm.canRequestPackageInstalls() },

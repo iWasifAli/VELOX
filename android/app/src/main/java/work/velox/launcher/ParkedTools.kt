@@ -43,7 +43,7 @@ private fun Choice(title: String, action: () -> Unit) {
 }
 
 @Composable
-fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
+fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit, pickSpeech: () -> Unit) {
     if (s.page == Page.Appearance) return AppearanceEditor(s, cockpit)
     val layout = s.layout
     var replacing by remember(s.page) { mutableStateOf<String?>(null) }
@@ -102,12 +102,13 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                 if (cockpit.owner != null) item {
                     Choice("Phone and Bluetooth") { cockpit.open(Page.Phone) }
                 }
-                item {
-                    Text("Voice uses on-device English speech when available on Android 12 or later. Tap Voice to start or stop.")
+                if (cockpit.owner != null) item {
+                    work.velox.launcher.voice.SpeechSettings(cockpit, pickSpeech)
                 }
-                if (Build.VERSION.SDK_INT >= 31) {
-                    item { Choice("Allow microphone for local commands", requestVoice) }
-                }
+                item { Choice("Allow microphone for local commands") {
+                    if (cockpit.speechSettingsAllowed()) requestVoice()
+                    else cockpit.notify("Select and unlock a driver to grant microphone access")
+                } }
                 item { Choice("App updates") { cockpit.open(Page.Updates) } }
             }
             Page.Navigator -> {

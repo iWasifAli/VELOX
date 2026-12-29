@@ -97,6 +97,9 @@ tasks.named("preBuild") { dependsOn(bundleGarage) }
 kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
 
 dependencies {
+    // Reviewed ARM64 artifacts. Both native libraries have 16 KiB ELF segment alignment.
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation("org.maplibre.gl:android-sdk:12.3.1")
     implementation("io.github.rallista:valhalla-mobile:0.3.1")
     implementation("androidx.room:room-runtime:2.7.2")

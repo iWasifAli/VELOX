@@ -94,6 +94,7 @@ class Cockpit internal constructor(
     private var stopGps: (() -> Unit)? = null
     private var refresh: Job? = null
     private var message: Job? = null
+    internal val offline = work.velox.launcher.voice.OfflineSpeech(app, viewModelScope)
     private var voice: SpeechRecognizer? = null
     private var voiceTimeout: Job? = null
     private var request = 0
@@ -242,6 +243,7 @@ class Cockpit internal constructor(
     )
 
     fun drive() {
+        offline.cancelSetup()
         if (navigation.active == null) navigation.pause()
         scenes.cancelRequests()
         if (now.page == Page.Sound) tuning.cancelPreview()
@@ -610,6 +612,7 @@ class Cockpit internal constructor(
     }
 
     private fun stopListening(keepFuel: Boolean = false) {
+        offline.stop()
         if (!keepFuel) navigation.cancelFuel()
         assistant.close()
         request++
@@ -620,6 +623,14 @@ class Cockpit internal constructor(
         now = now.copy(listening = false)
     }
 
+    internal fun speechSettingsAllowed() = now.page == Page.Settings && confirmed && canEdit() &&
+        voiceProfile() != null && drivers.cockpit === this && !now.listening
+
+    internal fun speechArchive() {
+        if (speechSettingsAllowed()) launch?.invoke(Intent(Intent.ACTION_VIEW,
+            android.net.Uri.parse(work.velox.launcher.voice.EnglishModel.ARCHIVE)).addCategory(Intent.CATEGORY_BROWSABLE))
+    }
+
     private fun listen() {
         val pending = navigation.fuel?.takeIf { it.heard }
         val route = navigation.active?.plan
@@ -627,8 +638,9 @@ class Cockpit internal constructor(
         navigation.silence()
         if (!unlocked()) return notify("Unlock this panel to use voice")
         val profile = voiceProfile()
-        if (Build.VERSION.SDK_INT < 31 || !panel.voiceAvailable) {
-            notify("On-device speech unavailable. Use the dock")
+        val system = Build.VERSION.SDK_INT >= 31 && runCatching { panel.voiceAvailable }.getOrDefault(false)
+        if (!system && !offline.installed) {
+            notify("Install offline English in parked Settings or use the dock")
             return
         }
         if (!panel.microphoneGranted) {
@@ -636,13 +648,22 @@ class Cockpit internal constructor(
             return
         }
         val started = ++request
+        val deadline = nowMs() + 10_000
         now = now.copy(listening = true)
         try {
-            voice = panel.listen result@{ phrase ->
+            fun allowed() = request == started && nowMs() < deadline && foreground && !panel.busy && panel.microphoneGranted &&
+                unlocked() && drivers.cockpit === this && profile == voiceProfile() &&
+                !calls.sample(panel.audioMode, phoneAccess()).busy
+            val finish: (String?) -> Unit = result@{ phrase ->
                 if (started != request || !foreground) return@result
                 stopListening(keepFuel = true)
-                if (panel.busy || !panel.microphoneGranted || !unlocked() || profile != voiceProfile() ||
-                    drivers.cockpit !== this) return@result navigation.cancelFuel()
+                if (nowMs() >= deadline || panel.busy || !panel.microphoneGranted || !unlocked() || profile != voiceProfile() ||
+                    drivers.cockpit !== this || calls.sample(panel.audioMode, phoneAccess()).busy)
+                    return@result navigation.cancelFuel()
+                if (!system && phrase == null) {
+                    navigation.cancelFuel()
+                    return@result notify("No clear offline command. Use the dock")
+                }
                 val query = phrase?.let(::afterActivation)
                 val local = query?.text ?: phrase
                 val phone = local?.let(::phoneRequest)
@@ -668,6 +689,8 @@ class Cockpit internal constructor(
                     else -> notify("Try “mute”, “next song” or “scene Night drive”")
                 }
             }
+            if (Build.VERSION.SDK_INT >= 31 && system) voice = panel.listen(finish)
+            else offline.listen(::allowed, ::cancelVoice, finish)
             voiceTimeout = viewModelScope.launch {
                 delay(10_000)
                 if (request == started) stopListening()

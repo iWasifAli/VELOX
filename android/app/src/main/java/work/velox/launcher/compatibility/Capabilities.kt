@@ -75,7 +75,7 @@ data class PanelFacts(
                 null -> Access.Offline
                 false -> Access.Unsupported
                 true -> if (microphone) Access.Direct else Access.Permission
-            }, "Requires Android 12+, on-device recognition and microphone access. Language support varies."),
+            }, "Requires a microphone and Android on-device speech or the optional English fallback in Settings. Availability depends on memory."),
             Capability("Update installation", when (installer) {
                 null -> Access.Unknown
                 false -> Access.Permission

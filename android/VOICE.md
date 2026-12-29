@@ -1,6 +1,26 @@
-# Optional voice providers
+# Offline English and optional voice providers
 
-Tap **Voice** on a supported Android 12 or newer panel and speak one short command. Tap again to cancel. “Volume down”, “mute”, “next track”, “show dashboard”, scene names and other supported local commands work with the on-device recognizer. Touch controls remain available without microphone access, a compatible recognizer or internet. Online interpretation starts disabled.
+Tap **Voice** and speak one short command after the listening indicator appears. Tap again to cancel. Touch controls remain available without microphone access, a compatible recognizer or internet. Online interpretation starts disabled.
+
+## Install optional offline English
+
+VELOX uses Android’s on-device recognizer first on supported Android 12 and newer panels. It needs no imported model. If it is unavailable, including on Android 9 to 11, a local driver can install an English fallback without linking an account.
+
+1. Park, unlock the panel, select a personal driver and open **Settings → Offline English**. Open the [pinned Alpha Cephei ZIP](https://github.com/alphacep/vosk-android-demo/archive/a5e58ec399135f78325bd3e289849fc3fb57ce96.zip) in a browser, or download it separately and copy it to the panel. Keep it zipped. The download is about 40 MiB. Allow at least 85 MiB free after download.
+2. Choose **Choose local ZIP**. After the file picker closes, return to parked Settings. Choose **Verify and install for all drivers**. The 14 English files occupy 70,898,965 bytes in private, no-backup storage. The selection grants no permanent storage access. You may delete the downloaded archive. **Remove English fallback** and confirm to remove the shared model.
+3. Grant microphone access while parked. Tap **Voice**, wait through **Loading English** and speak after **Listening** appears. Try “turn it down”, “volume up”, “mute”, “sound on”, “play music”, “pause”, “next track”, “home” or “cancel”. Use touch if the panel is busy or the phrase is unclear. Vosk handles just these local command categories. Provider requests, phone tools, maps, scenes and fuel stops require Android recognition.
+
+Only an explicit tap can start capture. The fallback requests transient exclusive audio focus, accepts one final high-confidence phrase and takes at most seven seconds of 16 kHz mono input within a ten-second interaction. Audio and words stay in memory. Cancelling, leaving the cockpit, losing focus, a call or a locked panel stops the session. Active playback behavior depends on the panel’s audio focus implementation.
+
+### Software and resource checks
+
+- The [US English mobile model](https://github.com/alphacep/vosk-android-demo/tree/a5e58ec399135f78325bd3e289849fc3fb57ce96/models/src/main/assets/model-en-us) is copyright 2020 Alpha Cephei Inc under [Apache 2.0](https://github.com/alphacep/vosk-android-demo/blob/a5e58ec399135f78325bd3e289849fc3fb57ce96/COPYING). Only the listed files and their pinned lengths and SHA-256 digests are accepted. The installer streams at most 42 MiB, limits extra expanded data to 2 MiB and never runs code from the archive. Model integrity is checked again on each use.
+- [Vosk Android 0.3.75](https://repo.maven.apache.org/maven2/com/alphacephei/vosk-android/0.3.75/) and [JNA 5.18.1](https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.18.1/) use Apache 2.0. See **Speech software licenses** for [notices](app/src/main/assets/voice/NOTICE.txt). Reviewed AAR SHA-256 values are `ab2f8b91ac8051561aa325546b35fed9a68b36b8121bac5c6fb927525c4adfad` and `7f053e3ec99e14dd71259c82c1c8a02738d64a13c31226b2acc170f3060951e0` respectively. ARM64 native libraries add about 9.75 MiB before packaging. All ARM64 load segments in both AARs have 16 KiB alignment. Verify the final APK separately.
+- For low-memory panels the recognizer loads only on demand. The start check requires at least 384 MiB of available memory above Android’s low-memory threshold. Only one model can run at once, and it closes after each request. This safety margin is an estimate. Measure cold start, native peak memory, command accuracy, call interruption, audio focus and 16 KiB page operation on stationary hardware before claiming panel support.
+
+## Android on-device recognition
+
+Android recognition can also handle scene names and other supported local commands.
 
 “Find a petrol station on my route” uses the current offline map and local speech. A [fuel stop review](MAPS.md#ask-for-a-fuel-stop) requires active offline guidance and explicit approval after the spoken proposal. Each follow-up needs another tap on **Voice**. The search works independently of provider configuration or key validity.
 
