@@ -1,0 +1,17 @@
+{
+  "region": "synthetic-harbour",
+  "edition": 1,
+  "minVersionCode": 1,
+  "bounds": [0.095, 0.095, 0.125, 0.115],
+  "source": {
+    "kind": "synthetic",
+    "name": "VELOX test grid",
+    "sha256": "06d6ce385d67da7ee5c798b56488c1aa8377482ecd94bbc64abe9bdc310b1b76",
+    "license": "Project fixture",
+    "attribution": "Fictional roads for testing only"
+  },
+  "checks": {
+    "query": "Market",
+    "route": [[0.1001, 0.1], [0.1199, 0.1]]
+  }
+}

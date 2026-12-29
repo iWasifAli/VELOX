@@ -18,6 +18,8 @@ See the [MapLibre PMTiles implementation](https://github.com/maplibre/maplibre-n
 
 ## Build, publish and update
 
+Use the [local region pilot](../../tools/navigation/README.md) to build and verify one small map, search index and routing graph from the same snapshot. Synthetic and private pilot editions stay outside the production catalog.
+
 ```text
 Authorized regional OSM snapshot
   ├─ vector tiles → PMTiles + styles, fonts and sprites

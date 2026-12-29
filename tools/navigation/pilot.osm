@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="VELOX synthetic test, never import into OSM">
+  <node id="1" lat="0.100" lon="0.100">
+    <tag k="name" v="Pilot Market"/><tag k="shop" v="convenience"/>
+    <tag k="addr:street" v="Pilot Road"/><tag k="addr:housenumber" v="1"/>
+    <tag k="addr:city" v="Test Harbour"/>
+  </node>
+  <node id="2" lat="0.100" lon="0.110"/>
+  <node id="3" lat="0.100" lon="0.120">
+    <tag k="name" v="Voyage Station"/><tag k="amenity" v="fuel"/>
+    <tag k="addr:city" v="Test Harbour"/>
+  </node>
+  <node id="4" lat="0.110" lon="0.100"/>
+  <node id="5" lat="0.110" lon="0.110"/>
+  <node id="6" lat="0.110" lon="0.120"/>
+  <way id="11"><nd ref="1"/><nd ref="2"/><nd ref="3"/>
+    <tag k="highway" v="residential"/><tag k="name" v="Pilot Road"/>
+  </way>
+  <way id="12"><nd ref="4"/><nd ref="5"/><nd ref="6"/>
+    <tag k="highway" v="residential"/><tag k="name" v="Beacon Way"/>
+  </way>
+  <way id="13"><nd ref="1"/><nd ref="4"/>
+    <tag k="highway" v="residential"/><tag k="name" v="Western Loop"/>
+  </way>
+  <way id="14"><nd ref="2"/><nd ref="5"/>
+    <tag k="highway" v="residential"/><tag k="name" v="Centre Lane"/>
+  </way>
+  <way id="15"><nd ref="3"/><nd ref="6"/>
+    <tag k="highway" v="residential"/><tag k="name" v="Eastern Loop"/>
+  </way>
+</osm>
