@@ -22,12 +22,14 @@ use uuid::Uuid;
 mod account;
 mod admin;
 mod auth;
+mod conditions;
 mod passenger;
 mod sync;
 mod usage;
 
 #[derive(Clone)]
 struct App {
+    feeds: conditions::Catalog,
     db: PgPool,
     auth: auth::Supabase,
     origin: HeaderValue,
@@ -231,6 +233,10 @@ fn router(app: App) -> Router {
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
         .merge(auth::routes())
         .merge(account::routes())
+        .route(
+            "/v1/conditions",
+            post(conditions::lookup).layer(DefaultBodyLimit::max(1024)),
+        )
         .merge(passenger::routes())
         .merge(sync::routes())
         .route("/v1/usage", get(usage::own))
@@ -304,6 +310,10 @@ async fn main() -> std::result::Result<(), vercel_runtime::Error> {
         )
         .await;
     }
+    let feeds = conditions::catalog(include_str!("../conditions/catalog.json"));
+    if env::args().nth(1).as_deref() == Some("refresh-conditions") {
+        return conditions::refresh(&db, &feeds?).await;
+    }
     let public = origin("SITE_ORIGIN")?;
     let staff = env::var_os("ADMIN_ORIGIN")
         .filter(|v| !v.is_empty())
@@ -313,6 +323,7 @@ async fn main() -> std::result::Result<(), vercel_runtime::Error> {
         return Err("A separate staff origin is required".into());
     }
     let app = router(App {
+        feeds: feeds.unwrap_or_default(),
         db,
         admin_origin: staff.map(|v| v.parse()).transpose()?,
         vercel,

@@ -1,6 +1,8 @@
 #[cfg(feature = "postgres-tests")]
 #[path = "tests_account.rs"]
 mod account_cases;
+#[path = "tests_conditions.rs"]
+mod condition_cases;
 #[cfg(feature = "postgres-tests")]
 #[path = "tests_sync.rs"]
 mod sync_cases;
@@ -78,6 +80,7 @@ async fn request(api: &Router, method: &str, path: &str, credential: &str, body:
 }
 fn test_app(db: PgPool, auth: auth::Supabase) -> Router {
     router(App {
+        feeds: Default::default(),
         db,
         auth,
         vercel: false,

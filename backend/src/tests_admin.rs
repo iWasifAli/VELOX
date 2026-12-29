@@ -73,6 +73,7 @@ async fn fixture(db: &PgPool) -> (Router, Uuid, Uuid) {
         }));
     tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
     let api = router(App {
+        feeds: Default::default(),
         db: db.clone(),
         auth: auth::Supabase::new(origin, "sb_publishable_fixture".into()).unwrap(),
         origin: HeaderValue::from_static("https://site.velox.test"),

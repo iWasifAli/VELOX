@@ -1,6 +1,6 @@
 use super::*;
 
-async fn role(db: &PgPool, name: &str, script: &str) -> (String, PgPool) {
+pub(super) async fn role(db: &PgPool, name: &str, script: &str) -> (String, PgPool) {
     let role = format!("{name}_{}", Uuid::new_v4().simple());
     sqlx::raw_sql(&format!(
         "CREATE ROLE {role} NOLOGIN; {}",
@@ -25,7 +25,7 @@ async fn role(db: &PgPool, name: &str, script: &str) -> (String, PgPool) {
     (role, pool)
 }
 
-async fn release(db: &PgPool, role: String, pool: PgPool) {
+pub(super) async fn release(db: &PgPool, role: String, pool: PgPool) {
     pool.close().await;
     sqlx::raw_sql(&format!("DROP OWNED BY {role}; DROP ROLE {role}"))
         .execute(db)
