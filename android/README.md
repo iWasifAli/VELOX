@@ -25,13 +25,19 @@ adb shell am start -n work.velox.launcher/.MainActivity
 
 ## First drive through the interface
 
-- **Home** starts without an account, internet or GPS. Eight controls provide voice, dashboard, external map launch, music volume down and up, mute, play or pause and next. Android sends media keys to the active player. A dispatch message does not confirm playback. A fixed-volume device may require its own controls.
+- **Home** starts without an account, internet or GPS. Eight controls provide voice, dashboard, external map launch, music volume down and up, mute, play or pause and next. Choose a local or USB track in the [music library](MEDIA.md) or use the active panel player. In panel mode, Android sends media keys and a dispatch message cannot confirm playback. A fixed-volume device may require its own controls.
 - **GPS** is opt-in. While parked, tap Enable GPS and grant precise permission to use supplemental speed and parking checks. Approximate, missing, mock, stale and unreliable fixes cannot authorize parked controls. An em dash means unknown speed. No route or location history is saved. The dock remains available on GPS and parking prompts. When Android reports busy audio, the cockpit dismisses these prompts and blocks new permission requests.
 - **Apps and Settings** require sustained stationary evidence followed by explicit confirmation. The launcher lists installed activities and alternate Home apps. Up to three pins appear first in Apps. Android Home selection and Bluetooth open system settings. The dashboard exposes System Home at every width when one unambiguous system launcher is available, even without a GPS fix. A panel without such a launcher needs another way back to its factory interface.
 - **Appearance** offers six local instrument styles and system, day or night light modes. Settings also controls units, driver side and dock order. Preference changes apply to the latest layout in one local DataStore, including consecutive taps while a previous change is saving. The app disables Android cloud backup.
 - **Voice** uses the Android on-device recognizer when available on Android 12 or later. Grant microphone permission in parked Settings. Tap Voice to start or stop. Try “next song”, “turn it down”, “mute”, “unmute”, “pause”, “play” or “open maps”. Recognition ends on interruption or timeout. There is no continuous listening or cloud fallback.
 
 - **App updates** opens a parked page under Settings. The [updater](UPDATES.md) requires configured public verification pins and a signed release. The ordinary development build leaves online updates disabled.
+
+## Panel check
+
+Open **Settings → Panel check and paired devices** while parked. Review the local firmware build, Android level, display, RAM, graphics and available handoffs. Recheck after changing permissions or connecting a phone. Results are a local snapshot. They cannot qualify a panel or certify its safety equipment.
+
+Android 12 and later require the optional nearby devices permission to read pairing names. System prompts can interrupt parking confirmation. Reopen the page while safely parked. Android Bluetooth profiles report aggregate state only. A connected headset profile cannot confirm the factory phone or music assignment. A vendor Bluetooth module can be invisible to Android. Use the system or factory app for pairing, switching, calls and disconnection. **Open phone app** opens an empty dialer where available. VELOX stores no device names, hardware addresses, contacts or call history from this check.
 
 ## Offline garage
 
@@ -56,7 +62,7 @@ Run the [acceptance journeys](../docs/product/user-journeys.md) on a stationary 
 
 ## Remaining work
 
-More dedicated models are deferred. Licensed badges, custom wheels, integrated offline navigation, owned media player, multi-profile protection, advanced assistant, paired devices and hosted services remain outstanding. Maps and media use Android handoff. The [release gates](../docs/quality/release-criteria.md) remain open.
+More dedicated models are deferred. Licensed badges, custom wheels, integrated offline navigation, passenger queue integration, multi-profile protection, advanced assistant, paired devices and hosted services remain outstanding. External maps and factory audio use Android handoff. The [release gates](../docs/quality/release-criteria.md) remain open.
 
 ## Verification of this slice
 

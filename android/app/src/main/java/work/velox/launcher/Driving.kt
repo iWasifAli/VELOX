@@ -114,7 +114,7 @@ class MotionWindow {
 }
 
 enum class Page {
-    Drive, Apps, Settings, Appearance, Layout, Garage, Updates, Parking, Location;
+    Drive, Apps, Settings, PanelCheck, Appearance, Layout, Garage, Updates, Library, Parking, Location;
 
     val showDock get() = this == Drive || this == Parking || this == Location
 

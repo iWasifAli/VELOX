@@ -35,6 +35,8 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 import work.velox.launcher.garage.GaragePage
 import work.velox.launcher.updates.UpdatePage
+import work.velox.launcher.media.MusicPage
+import work.velox.launcher.media.PlayingTrack
 import work.velox.launcher.garage.HomeVehicle
 
 private fun colors(theme: Theme, dark: Boolean): ColorScheme {
@@ -61,7 +63,7 @@ private fun colors(theme: Theme, dark: Boolean): ColorScheme {
 }
 
 @Composable
-fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestVoice: () -> Unit) {
+fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestVoice: () -> Unit, pickMusic: () -> Unit) {
     val dark = when (s.layout.light) {
         LightMode.Day -> false
         LightMode.Night -> true
@@ -77,8 +79,10 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (s.page) {
                         Page.Drive -> Instruments(s, cockpit)
+                        Page.PanelCheck -> work.velox.launcher.compatibility.PanelCheck(s, cockpit)
                         Page.Garage -> GaragePage(s, cockpit)
                         Page.Updates -> UpdatePage(cockpit)
+                        Page.Library -> MusicPage(cockpit, pickMusic)
                         Page.Location -> PermissionCard(
                             "GPS speed and parking",
                             "While stopped, allow precise GPS for speed and parking checks. Locations stay on this panel.",
@@ -224,11 +228,7 @@ private fun Instruments(s: Screen, cockpit: Cockpit) {
                 val showCar = tall && car != null && s.catalog != null
                 if (showCar) HomeVehicle(car!!, s.catalog!!, Modifier.weight(1f))
                 else Text("MEDIA", color = c.primary, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                Text(
-                    if (s.audioBusy) "Audio in use" else if (s.playing) "Playing" else "No playback",
-                    fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                PlayingTrack(cockpit.music, s.audioBusy, s.playing, tall)
                 LinearProgressIndicator(
                     progress = { (s.volume.toFloat() / s.maximum.coerceAtLeast(1)).coerceIn(0f, 1f) },
                     color = c.primary, trackColor = c.primary.copy(.15f), modifier = Modifier.fillMaxWidth()
@@ -239,7 +239,7 @@ private fun Instruments(s: Screen, cockpit: Cockpit) {
                         if (s.audioBusy) "Use factory controls" else "Panel audio",
                         color = c.onSurfaceVariant, fontSize = 14.sp
                     )
-                    FilledTonalButton(onClick = { cockpit.open(Page.Apps) }) { Text("Open apps") }
+                    FilledTonalButton(onClick = { cockpit.open(Page.Library) }) { Text("Music library") }
                 }
             }
         }

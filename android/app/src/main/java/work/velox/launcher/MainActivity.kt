@@ -16,6 +16,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
     private val cockpit by viewModels<Cockpit>()
+    private val musicFolder = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        cockpit.music.receivedFolder(uri)
+        if (uri != null) cockpit.notify("Return to parked Music to confirm access")
+    }
     private val location = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
@@ -44,6 +50,20 @@ class MainActivity : ComponentActivity() {
                             Manifest.permission.ACCESS_COARSE_LOCATION,
                             Manifest.permission.ACCESS_FINE_LOCATION
                         ))
+                    }
+                },
+                pickMusic = {
+                    cockpit.parked {
+                        cockpit.music.requestingFolder()
+                        try {
+                            musicFolder.launch(null)
+                        } catch (_: ActivityNotFoundException) {
+                            cockpit.music.receivedFolder(null)
+                            cockpit.notify("No folder picker on this panel")
+                        } catch (_: SecurityException) {
+                            cockpit.music.receivedFolder(null)
+                            cockpit.notify("Folder picker blocked by this panel")
+                        }
                     }
                 },
                 requestVoice = {

@@ -1,0 +1,54 @@
+package work.velox.launcher.compatibility
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class CapabilitiesTest {
+    private val panel = PanelFacts(
+        home = true, mapApp = true, bluetoothSettings = true, dialer = true,
+        volumeFixed = false, gps = true, localSpeech = true, microphone = true,
+        installer = false, phones = PhoneStatus(Access.ReadOnly)
+    )
+
+    private fun PanelFacts.access(name: String, precise: Boolean = true, fresh: Boolean = true,
+                                  stationary: Boolean = true): Access =
+        report(precise, fresh, stationary).single { it.name == name }.access
+
+    @Test fun handoffsNeverReportDirectVehicleOrPhoneControl() {
+        for (name in listOf("Bluetooth settings", "Home selection", "Phone application", "Navigation")) {
+            assertEquals(Access.Handoff, panel.access(name))
+        }
+        assertEquals(Access.Unknown, panel.copy(dialer = false).access("Phone application"))
+        assertEquals(Access.Unknown, panel.access("Doors, lights and camera"))
+        assertEquals(Access.Permission, panel.access("Update installation"))
+        assertEquals(Access.Handoff, panel.copy(installer = true).access("Update installation"))
+        assertEquals(Access.Unknown, panel.copy(installer = null).access("Update installation"))
+    }
+
+    @Test fun lostFixOrPermissionNeverKeepsParkingAvailable() {
+        assertEquals(Access.ReadOnly, panel.access("Parking"))
+        assertEquals(Access.Offline, panel.access("Parking", fresh = false))
+        assertEquals(Access.Permission, panel.access("Parking", precise = false))
+        assertEquals(Access.Offline, panel.access("Parking", stationary = false))
+        assertEquals(Access.Unsupported, panel.copy(gps = null).access("Parking"))
+        assertEquals(Access.Offline, panel.copy(gps = false).access("Parking"))
+    }
+
+    @Test fun distinguishMissingHardwareAndOptionalPermissions() {
+        assertEquals(Access.Direct, panel.access("Local voice"))
+        assertEquals(Access.Permission, panel.copy(microphone = false).access("Local voice"))
+        assertEquals(Access.Unsupported, panel.copy(localSpeech = false).access("Local voice"))
+        assertEquals(Access.Offline, panel.copy(localSpeech = null).access("Local voice"))
+        assertEquals(Access.Handoff, panel.copy(volumeFixed = true).access("Music volume"))
+        assertEquals(Access.Offline, panel.copy(volumeFixed = null).access("Music volume"))
+    }
+
+    @Test fun bluetoothDoesNotTurnUnknownOrPendingIntoConnected() {
+        assertEquals("Unknown", connectionName(-1))
+        assertEquals("Disconnected", connectionName(0))
+        assertEquals("Connecting", connectionName(1))
+        assertEquals("Connected", connectionName(2))
+        assertEquals("Disconnecting", connectionName(3))
+        assertEquals("Unknown", connectionName(4))
+    }
+}

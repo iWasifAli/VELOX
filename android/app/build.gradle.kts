@@ -82,6 +82,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
     implementation("androidx.activity:activity-ktx:1.10.1")
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation("androidx.media3:media3-session:1.8.0")
     // The newer 1.77 renderer requires compile SDK 37. Keep the Java bindings paired on SDK 35.
     implementation("com.google.android.filament:filament-android:1.70.0")
     implementation("com.google.android.filament:gltfio-android:1.70.0")

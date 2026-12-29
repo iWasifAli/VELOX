@@ -61,6 +61,8 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                     Text("Local panel  ·  Android ${Build.VERSION.RELEASE}  ·  ${Build.MODEL}")
                     Text("GPS speed is supplemental. Always follow the vehicle instruments.")
                 }
+                item { Choice("Music library") { cockpit.open(Page.Library) } }
+                item { Choice("Panel check and paired devices") { cockpit.open(Page.PanelCheck) } }
                 item { Choice("My garage") { cockpit.open(Page.Garage) } }
                 item { Choice("Android Home selection") { cockpit.settings(true) } }
                 item { Choice("Installed apps and factory launchers") { cockpit.open(Page.Apps) } }

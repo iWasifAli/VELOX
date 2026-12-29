@@ -16,6 +16,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import work.velox.launcher.garage.Catalog
 import work.velox.launcher.garage.Garage
+import work.velox.launcher.media.Music
+import work.velox.launcher.media.Transport
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,6 +45,7 @@ data class Screen(
 
 class Cockpit(app: Application) : AndroidViewModel(app) {
     private val panel = Panel(app)
+    val music = Music.get(app)
     private val preferences = Preferences(app)
     private val window = MotionWindow()
     private val state = MutableStateFlow(Screen())
@@ -127,7 +130,8 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
         if (now.page.mustReturnToDrive(motion.stationary, busy)) drive()
         if (busy && now.listening) stopListening()
         now = now.copy(
-            motion = motion, preciseLocation = panel.locationGranted, playing = panel.playing,
+            motion = motion, preciseLocation = panel.locationGranted,
+            playing = if (music.screen.value.local) music.screen.value.playRequested else panel.playing,
             audioBusy = busy, volume = panel.volume, maximum = panel.maximum, muted = panel.muted
         )
     }
@@ -149,6 +153,22 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
 
     private fun canEdit() = foreground && panel.locationGranted &&
         !panel.busy && window.current(nowMs()).stationary
+
+    fun musicAllowed() = now.page == Page.Library && confirmed && canEdit() && !now.listening
+
+    fun transport(command: Transport) {
+        if (!foreground) return
+        if (music.screen.value.local) {
+            music.transport(command, panel.busy)?.let(::notify)
+        } else if (panel.busy) notify("Use call or factory controls")
+        else notify(panel.sendMedia(when (command) {
+            Transport.Toggle -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            Transport.Pause -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            Transport.Play -> KeyEvent.KEYCODE_MEDIA_PLAY
+            Transport.Next -> KeyEvent.KEYCODE_MEDIA_NEXT
+            Transport.Previous -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+        }))
+    }
 
     fun updateAllowed() = now.page == Page.Updates && confirmed && canEdit() && !now.listening
 
@@ -222,6 +242,8 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
         if (foreground && target != null) panel.app(target)?.let { launch?.invoke(it) }
     }
 
+    fun openDialer() = parked { launch?.invoke(Intent(Intent.ACTION_DIAL)) }
+
     fun settings(home: Boolean) = parked { launch?.invoke(panel.settings(home)) }
 
     fun select(link: AppLink) = parked {
@@ -236,6 +258,8 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
             launch?.invoke(panel.maps())
             return
         }
+        if (key == Dock.Play) return transport(Transport.Toggle)
+        if (key == Dock.Next) return transport(Transport.Next)
         if (key == Dock.Voice && now.listening) return stopListening()
         if (panel.busy) return notify("Use call or factory controls")
         when (key) {
@@ -243,8 +267,6 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
             Dock.Louder -> adjust(AudioManager.ADJUST_RAISE)
             Dock.Softer -> adjust(AudioManager.ADJUST_LOWER)
             Dock.Mute -> adjust(AudioManager.ADJUST_TOGGLE_MUTE)
-            Dock.Play -> notify(panel.sendMedia(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
-            Dock.Next -> notify(panel.sendMedia(KeyEvent.KEYCODE_MEDIA_NEXT))
             else -> Unit
         }
     }
@@ -284,8 +306,8 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
                     LocalCommand.Quieter -> press(Dock.Softer)
                     LocalCommand.Mute -> adjust(AudioManager.ADJUST_MUTE)
                     LocalCommand.Unmute -> adjust(AudioManager.ADJUST_UNMUTE)
-                    LocalCommand.Play -> notify(panel.sendMedia(KeyEvent.KEYCODE_MEDIA_PLAY))
-                    LocalCommand.Pause -> notify(panel.sendMedia(KeyEvent.KEYCODE_MEDIA_PAUSE))
+                    LocalCommand.Play -> transport(Transport.Play)
+                    LocalCommand.Pause -> transport(Transport.Pause)
                     LocalCommand.Next -> press(Dock.Next)
                     LocalCommand.Home -> drive()
                     LocalCommand.Maps -> press(Dock.Maps)

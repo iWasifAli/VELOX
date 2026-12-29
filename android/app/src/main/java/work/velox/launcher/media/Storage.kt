@@ -1,0 +1,130 @@
+package work.velox.launcher.media
+
+import android.content.Context
+import android.content.Intent
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.io.IOException
+
+private const val AUTHORITY = "com.android.externalstorage.documents"
+
+fun folderFor(uri: Uri): Folder? {
+    if (uri.scheme != "content" || uri.authority != AUTHORITY || !DocumentsContract.isTreeUri(uri)) return null
+    if (uri.pathSegments.size != 2 || uri.pathSegments.first() != "tree") return null
+    val root = DocumentsContract.getTreeDocumentId(uri)
+    val volume = root.substringBefore(':')
+    if (volume.isBlank() || ':' !in root) return null
+    val label = root.substringAfter(':').substringAfterLast('/').take(90)
+    return Folder(uri.toString(), volume, label.ifBlank { "Music folder" })
+}
+
+internal fun abandonedRoots(saved: List<Folder>, grants: List<Folder>): List<Folder> {
+    val retained = saved.mapTo(mutableSetOf()) { it.uri }
+    return grants.filterNot { it.uri in retained }
+}
+
+class Storage(private val app: Context) {
+    private val resolver = app.contentResolver
+    private val fields = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+
+    // Music is the only owner of persistent, read-only external-storage tree grants.
+    // An interrupted scan or failed book write can leave a grant with no Forget button.
+    fun reconcile(saved: List<Folder>): Boolean = try {
+        val roots = resolver.persistedUriPermissions.mapNotNull {
+            if (it.isReadPermission && !it.isWritePermission) folderFor(it.uri) else null
+        }
+        abandonedRoots(saved, roots).forEach(::release)
+        true
+    } catch (_: RuntimeException) {
+        false
+    }
+
+    fun acquireRead(folder: Folder): Boolean {
+        val uri = Uri.parse(folder.uri)
+        if (resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }) return false
+        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return true
+    }
+
+    fun release(folder: Folder) {
+        try { resolver.releasePersistableUriPermission(Uri.parse(folder.uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        catch (_: SecurityException) { /* Permission was already revoked. */ }
+    }
+
+    suspend fun scan(folder: Folder): List<Track> {
+        val grant = Uri.parse(folder.uri)
+        check(folderFor(grant) == folder)
+        if (resolver.persistedUriPermissions.none { it.uri == grant && it.isReadPermission }) throw SecurityException()
+        val root = DocumentsContract.getTreeDocumentId(grant)
+        val pending = ArrayDeque<String>().apply { add(root) }
+        val seen = mutableSetOf<String>()
+        val songs = mutableListOf<Track>()
+        while (pending.isNotEmpty()) {
+            currentCoroutineContext().ensureActive()
+            val parent = pending.removeFirst()
+            if (!seen.add(parent)) continue
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(grant, parent)
+            val cursor = resolver.query(children, fields, null, null, null) ?: throw IOException()
+            cursor.use {
+                while (it.moveToNext()) {
+                    currentCoroutineContext().ensureActive()
+                    val id = it.getString(0) ?: continue
+                    val name = it.getString(1) ?: continue
+                    val mime = it.getString(2) ?: continue
+                    if (mime == Document.MIME_TYPE_DIR) pending.add(id)
+                    else if (mime.startsWith("audio/")) {
+                        val uri = DocumentsContract.buildDocumentUriUsingTree(grant, id)
+                        songs.add(track(uri, name, folder))
+                    }
+                }
+            }
+        }
+        return songs.sortedBy { it.title.lowercase() }
+    }
+
+    private fun track(uri: Uri, file: String, source: Folder): Track {
+        val title = file.substringBeforeLast('.').ifBlank { file }.take(160)
+        val reader = MediaMetadataRetriever()
+        return try {
+            reader.setDataSource(app, uri)
+            fun text(key: Int) = reader.extractMetadata(key)?.trim()?.take(160).orEmpty()
+            Track(uri.toString(), source.uri,
+                text(MediaMetadataRetriever.METADATA_KEY_TITLE).ifBlank { title },
+                text(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                text(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                text(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes")
+        } catch (_: RuntimeException) {
+            Track(uri.toString(), source.uri, title, available = false)
+        } finally { try { reader.release() } catch (_: IOException) { } }
+    }
+}
+
+// Cancellation can occur after the provider returns but before its result reaches the UI thread.
+// Keep ownership until the library has actually accepted the folder.
+internal suspend fun scanWithGrant(
+    acquireRead: () -> Boolean,
+    scan: suspend () -> List<Track>,
+    accept: (List<Track>) -> Unit,
+    release: () -> Unit
+) {
+    var acquired = false
+    var accepted = false
+    try {
+        val tracks = withContext(Dispatchers.IO) {
+            acquired = acquireRead()
+            scan()
+        }
+        currentCoroutineContext().ensureActive()
+        accept(tracks)
+        accepted = true
+    } finally {
+        if (acquired && !accepted) withContext(Dispatchers.IO + NonCancellable) { release() }
+    }
+}

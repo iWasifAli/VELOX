@@ -1,0 +1,88 @@
+package work.velox.launcher.compatibility
+
+enum class Access(val label: String) {
+    Direct("Direct controls"),
+    ReadOnly("Read only"),
+    Handoff("Factory or Android app"),
+    Permission("Permission needed"),
+    Offline("Temporarily unavailable"),
+    Unsupported("Unsupported"),
+    Unknown("Unverified")
+}
+
+data class Capability(val name: String, val access: Access, val detail: String)
+
+data class PhoneStatus(
+    val access: Access,
+    val paired: List<String> = emptyList(),
+    val music: String = "Unknown",
+    val calls: String = "Unknown"
+)
+
+data class PanelFacts(
+    val home: Boolean,
+    val mapApp: Boolean,
+    val bluetoothSettings: Boolean,
+    val dialer: Boolean,
+    val volumeFixed: Boolean?,
+    val gps: Boolean?,
+    val localSpeech: Boolean?,
+    val microphone: Boolean,
+    val installer: Boolean?,
+    val phones: PhoneStatus
+) {
+    fun report(precise: Boolean, fresh: Boolean, stationary: Boolean): List<Capability> {
+        val position = when {
+            gps == null -> Access.Unsupported
+            !precise -> Access.Permission
+            !gps || !fresh -> Access.Offline
+            else -> Access.ReadOnly
+        }
+        fun handoff(found: Boolean) = if (found) Access.Handoff else Access.Unknown
+        return listOf(
+            Capability("Home selection", handoff(home),
+                "While parked, open Android Home settings to select VELOX or restore the original launcher."),
+            Capability("Position and speed", position,
+                "Precise GPS is required. A missing reading never counts as zero speed."),
+            Capability("Parking", when {
+                position != Access.ReadOnly -> position
+                !stationary -> Access.Offline
+                else -> Access.ReadOnly
+            }, "No verified gear input. Needs 15 seconds of steady GPS, readings within 2 seconds and confirmation."),
+            Capability("Navigation", handoff(mapApp), "Uses a map app installed on this panel."),
+            Capability("Music volume", when (volumeFixed) {
+                true -> Access.Handoff
+                false -> Access.Direct
+                null -> Access.Offline
+            }, if (volumeFixed == false) "Android music stream only." else "Use factory audio controls."),
+            Capability("Local music", Access.Direct, "Choose a readable on-panel or removable music folder."),
+            Capability("External players", Access.Handoff, "Android sends media keys to the active player."),
+            Capability("Radio and sound tuning", Access.Unknown, "Check the factory app in Apps."),
+            Capability("Bluetooth settings", handoff(bluetoothSettings),
+                "Pair, switch or forget devices in the panel's own settings."),
+            Capability("Phone application", handoff(dialer),
+                "Use the dialer or factory phone controls. No private contacts are read."),
+            Capability("Local voice", when (localSpeech) {
+                null -> Access.Offline
+                false -> Access.Unsupported
+                true -> if (microphone) Access.Direct else Access.Permission
+            }, "Requires Android 12+, on-device recognition and microphone access. Language support varies."),
+            Capability("Update installation", when (installer) {
+                null -> Access.Unknown
+                false -> Access.Permission
+                true -> Access.Handoff
+            }, "Android controls installation. A signed release and parked confirmation are still required."),
+            Capability("Steering controls and projection", Access.Unknown, "Use factory functions where available."),
+            Capability("Doors, lights and camera", Access.Unknown,
+                "No verified vehicle signals. Test factory warnings and reversing camera before changing Home.")
+        )
+    }
+}
+
+fun connectionName(state: Int) = when (state) {
+    0 -> "Disconnected"
+    1 -> "Connecting"
+    2 -> "Connected"
+    3 -> "Disconnecting"
+    else -> "Unknown"
+}
