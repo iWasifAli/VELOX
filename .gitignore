@@ -21,3 +21,13 @@ web/site/playwright-report/
 
 # Local Graphify output and staged review receipts
 /graphify-out/
+
+# Local builds and test artifacts from the additional services
+web/*/dist/
+web/*/.vite/
+web/*/test-results/
+web/*/playwright-report/
+backend/target/
+android/.gradle/
+android/.kotlin/
+android/**/build/
