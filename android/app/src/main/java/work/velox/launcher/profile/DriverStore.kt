@@ -84,6 +84,7 @@ internal class DriverStore(private val app: Application) : PinSigner {
             deleteEntry("velox.journal.v1.$owner")
         }
         PanelLink.clearProfile(app, owner)
+        check(work.velox.launcher.voice.OpenAiVoice.clearProfile(app, owner))
         check(Music.erase(app, owner))
         check(SoundTuning.erase(app, owner))
         return write(roster.cleaned())

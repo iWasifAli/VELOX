@@ -21,6 +21,9 @@ import org.json.JSONException
 import work.velox.launcher.garage.Catalog
 import work.velox.launcher.garage.Garage
 import work.velox.launcher.audio.SoundTuning
+import work.velox.launcher.voice.OpenAiVoice
+import work.velox.launcher.voice.Target
+import work.velox.launcher.voice.afterActivation
 import work.velox.launcher.scenes.SceneControls
 import work.velox.launcher.media.Music
 import work.velox.launcher.media.Transport
@@ -83,6 +86,7 @@ class Cockpit internal constructor(
     private var request = 0
     private var launch: ((Intent) -> Unit)? = null
 
+    val assistant = OpenAiVoice(app, this, viewModelScope)
     val scenes = SceneControls(this, preferences, viewModelScope)
 
     init {
@@ -152,7 +156,9 @@ class Cockpit internal constructor(
         }
         trips.tick(nowMs())
         if ((now.page == Page.Trips || now.page == Page.Scenes) && keyguard?.isKeyguardLocked != false) drive()
-        if (now.listening && !panel.microphoneGranted) stopListening()
+        if (now.page == Page.Assistant && !unlocked()) drive()
+        if (now.listening && (!panel.microphoneGranted || !unlocked())) stopListening()
+        assistant.tick()
         val motion = window.current(nowMs())
         if (!window.observing) origin = null
         val busy = panel.busy
@@ -243,7 +249,7 @@ class Cockpit internal constructor(
     }
 
     fun open(page: Page) {
-        if (owner == null && page in listOf(Page.Library, Page.Sound, Page.Passengers, Page.Account)) {
+        if (owner == null && page in listOf(Page.Library, Page.Sound, Page.Passengers, Page.Account, Page.Assistant)) {
             notify("Select a driver to use personal controls")
             return
         }
@@ -338,6 +344,10 @@ class Cockpit internal constructor(
 
     fun press(key: Dock) {
         if (!foreground) return
+        if (assistant.state.value.active) {
+            cancelVoice()
+            if (key == Dock.Voice) return
+        }
         if (key == Dock.Home) return drive()
         if (key == Dock.Maps) {
             if (now.layout.navigator == null) launch?.invoke(panel.maps())
@@ -367,7 +377,46 @@ class Cockpit internal constructor(
         tick()
     }
 
+    private fun unlocked() = keyguard?.isKeyguardLocked == false && !keyguard.isDeviceLocked
+
+    // A profile switch cancels voice before recreating this cockpit with its new owner.
+    internal fun voiceProfile(): String? =
+        if (!unlocked() || trips.screen.value.journal?.guest == true) null else owner
+
+    internal fun voiceSettingsAllowed(owner: String) = now.page == Page.Assistant && confirmed &&
+        canEdit() && !now.listening && voiceProfile() == owner
+
+    internal fun onlineAllowed(owner: String) = now.page == Page.Drive && foreground && !now.listening &&
+        !panel.busy && panel.microphoneGranted && keyguard?.isDeviceSecure == true && voiceProfile() == owner
+
+    internal fun voiceTarget(): Target {
+        val local = music.screen.value
+        return Target(local.local, local.cursor.track, local.playRequested,
+            now.preferredMaps?.component, panel.volume, panel.muted, local.book.queue)
+    }
+
+    internal fun performVoice(command: LocalCommand) {
+        if (!foreground || panel.busy || !panel.microphoneGranted || !unlocked()) return
+        when (command) {
+            LocalCommand.Louder -> press(Dock.Louder)
+            LocalCommand.Quieter -> press(Dock.Softer)
+            LocalCommand.Mute -> adjust(AudioManager.ADJUST_MUTE)
+            LocalCommand.Unmute -> adjust(AudioManager.ADJUST_UNMUTE)
+            LocalCommand.Play -> transport(Transport.Play)
+            LocalCommand.Pause -> transport(Transport.Pause)
+            LocalCommand.Next -> press(Dock.Next)
+            LocalCommand.Home -> drive()
+            LocalCommand.Maps -> press(Dock.Maps)
+        }
+    }
+
+    fun cancelVoice() {
+        stopListening()
+        notify("Voice cancelled")
+    }
+
     private fun stopListening() {
+        assistant.close()
         request++
         voiceTimeout?.cancel()
         voice?.cancel()
@@ -377,6 +426,8 @@ class Cockpit internal constructor(
     }
 
     private fun listen() {
+        if (!unlocked()) return notify("Unlock this panel to use voice")
+        val profile = voiceProfile()
         if (Build.VERSION.SDK_INT < 31 || !panel.voiceAvailable) {
             notify("On-device speech unavailable. Use the dock")
             return
@@ -391,20 +442,17 @@ class Cockpit internal constructor(
             voice = panel.listen result@{ phrase ->
                 if (started != request || !foreground) return@result
                 stopListening()
-                if (panel.busy || !panel.microphoneGranted) return@result
-                when (phrase?.let(::localCommand)) {
-                    LocalCommand.Louder -> press(Dock.Louder)
-                    LocalCommand.Quieter -> press(Dock.Softer)
-                    LocalCommand.Mute -> adjust(AudioManager.ADJUST_MUTE)
-                    LocalCommand.Unmute -> adjust(AudioManager.ADJUST_UNMUTE)
-                    LocalCommand.Play -> transport(Transport.Play)
-                    LocalCommand.Pause -> transport(Transport.Pause)
-                    LocalCommand.Next -> press(Dock.Next)
-                    LocalCommand.Home -> drive()
-                    LocalCommand.Maps -> press(Dock.Maps)
-                    null -> if (phrase == null || !scenes.hear(phrase)) {
-                        notify("Try “mute”, “next song” or “scene Night drive”")
-                    }
+                if (panel.busy || !panel.microphoneGranted || !unlocked() || profile != voiceProfile()) return@result
+                val query = phrase?.let(::afterActivation)
+                val local = query ?: phrase
+                val command = local?.let(::localCommand)
+                when {
+                    local?.trim()?.lowercase()?.trimEnd('.', '?', '!') in listOf("cancel", "never mind") ->
+                        notify("Voice cancelled")
+                    command != null -> performVoice(command)
+                    profile != null && local != null && scenes.hear(local) -> Unit
+                    query != null -> assistant.ask(query)
+                    else -> notify("Try “mute”, “next song” or “scene Night drive”")
                 }
             }
             voiceTimeout = viewModelScope.launch {

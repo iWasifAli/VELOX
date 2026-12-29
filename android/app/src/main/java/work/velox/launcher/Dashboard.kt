@@ -104,6 +104,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                         Page.Garage -> GaragePage(s, cockpit)
                         Page.Passengers -> work.velox.launcher.passenger.PassengerPage(cockpit)
                         Page.Profiles -> work.velox.launcher.profile.DriverPage(cockpit)
+                        Page.Assistant -> work.velox.launcher.voice.VoicePage(cockpit)
                         Page.Account -> work.velox.launcher.link.PanelLinkPage(cockpit)
                         Page.Updates -> UpdatePage(cockpit)
                         Page.Trips -> work.velox.launcher.trip.TripPage(s.layout.miles, cockpit)
@@ -139,20 +140,37 @@ private fun TripProgress(cockpit: Cockpit, miles: Boolean) {
 
 @Composable
 private fun Header(s: Screen, cockpit: Cockpit) {
-    val message = if (s.listening) "Listening… Tap Voice to stop" else s.status
+    val assistant by cockpit.assistant.state.collectAsState()
+    val prompt = assistant.confirm
+    val confirmationId = assistant.confirmationId
+    val message = when {
+        s.listening -> "Listening… Tap Voice to stop"
+        assistant.processing -> "OpenAI · Tap Voice to cancel"
+        else -> s.status
+    }
+    @Composable
+    fun RowScope.feedback(compact: Boolean) {
+        if (prompt == null) StatusLine(message, compact, Modifier.weight(1f))
+        else {
+            FilledTonalButton(modifier = Modifier.weight(1f), onClick = { cockpit.assistant.confirm(confirmationId) }) {
+                Text("OpenAI · " + work.velox.launcher.voice.labels.getValue(prompt) + "?", maxLines = 2)
+            }
+            TextButton(onClick = cockpit::cancelVoice) { Text("Cancel") }
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val home = s.page == Page.Drive && s.systemHome != null
         val compact = maxWidth < 560.dp
         val sharing by cockpit.passengers.screen.collectAsState()
         val shared = s.page == Page.Drive && sharing.session != null
-        val stack = compact && (home || shared)
+        val stack = compact && (home || shared) || prompt != null && maxWidth < 760.dp
         Column {
             if (stack) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                StatusLine(message, compact, Modifier.weight(1f))
+                feedback(compact)
                 if (shared) TextButton(onClick = cockpit::endPassengers) { Text("Stop sharing") }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (!stack) StatusLine(message, compact, Modifier.weight(1f))
+                if (!stack) feedback(compact)
                 if (s.page == Page.Drive) {
                     if (shared && !stack) {
                         TextButton(onClick = cockpit::endPassengers) { Text("Stop sharing") }
@@ -352,6 +370,7 @@ private fun Dock.symbol(s: Screen): String = when (this) {
 
 @Composable
 private fun Controls(s: Screen, cockpit: Cockpit) {
+    val online by cockpit.assistant.state.collectAsState()
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         val rows = if (maxWidth < 440.dp) 2 else 1
         val labels = maxHeight >= if (rows == 1) 330.dp else 480.dp
@@ -364,10 +383,10 @@ private fun Controls(s: Screen, cockpit: Cockpit) {
                         val title = when {
                             key == Dock.Mute && s.muted -> "Unmute"
                             key == Dock.Play && s.playing -> "Pause"
-                            key == Dock.Voice && s.listening -> "Stop"
+                            key == Dock.Voice && (s.listening || online.active) -> "Stop"
                             else -> key.label
                         }
-                        val selected = key == Dock.Voice && s.listening || key == Dock.Mute && s.muted
+                        val selected = key == Dock.Voice && (s.listening || online.active) || key == Dock.Mute && s.muted
                         val color = MaterialTheme.colorScheme
                         val ink = if (selected) color.onPrimary else color.onSurface
                         Column(

@@ -47,7 +47,8 @@ class MainActivity : ComponentActivity() {
                     if (hasWindowFocus() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) activate()
                 }
                 val screen = selected.screen.collectAsStateWithLifecycle().value
-                BackHandler(enabled = screen.page != Page.Drive || screen.listening) { selected.drive() }
+                val online = selected.assistant.state.collectAsStateWithLifecycle().value.active
+                BackHandler(enabled = screen.page != Page.Drive || screen.listening || online) { selected.drive() }
                 Dashboard(
                     screen, selected,
                     requestLocation = {

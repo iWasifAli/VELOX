@@ -13,7 +13,7 @@ The PIN controls local access inside VELOX. Android app isolation, a non-exporta
 
 ## Remove a driver
 
-Revoke the panel link from the website or sign out in the account settings first. Open the driver, tap **Remove this driver**, enter the current PIN if protected and confirm local removal. This removes the local preferences, journal entries, linked credential, library, playback progress and sound presets for that driver. Source audio, other drivers, cloud copies and external apps remain independent. A deletion marker lets VELOX retry incomplete removal without reopening that driver. Guest controls remain available if private storage cannot be read.
+Revoke the panel link from the website or sign out in the account settings first. Open the driver, tap **Remove this driver**, enter the current PIN if protected and confirm local removal. This removes the local preferences, journal entries, linked credential, OpenAI key and settings, library, playback progress and sound presets for that driver. Source audio, other drivers, cloud copies and external apps remain independent. A deletion marker lets VELOX retry incomplete removal without reopening that driver. Guest controls remain available if private storage cannot be read.
 
 ## Verify a shared panel
 
