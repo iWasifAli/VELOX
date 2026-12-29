@@ -9,12 +9,37 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import work.velox.launcher.greeting.GreetingChoice
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class PreferencesTest {
     @get:Rule val temp = TemporaryFolder()
+
+    @Test fun greetingAndLastSpokenLineAreLocalAndNeverEnableTheMicrophone() = runBlocking {
+        val job = SupervisorJob()
+        fun store(name: String) = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + job)
+        ) { temp.root.resolve("$name.preferences_pb") }
+        val local = store("local")
+        val one = Preferences(local)
+        val choice = GreetingChoice(true, "Mr. Wasif")
+        try {
+            assertEquals(GreetingChoice() to null, one.greeting())
+            assertFalse(one.saveGreeting(choice) { false })
+            assertFalse(one.saveGreeting(GreetingChoice(true)) { true })
+            assertTrue(one.saveGreeting(choice) { true })
+            one.rememberGreeting(2)
+            one.save { it.copy(rightDriver = true) }
+            assertEquals(choice to 2, Preferences(local).greeting())
+            assertEquals(GreetingChoice() to null, Preferences(store("other")).greeting())
+            assertFalse(one.voiceButton())
+            assertNull(one.wakePhrase.first())
+            assertTrue(one.saveGreeting(GreetingChoice()) { true })
+            assertEquals(GreetingChoice() to 2, one.greeting())
+        } finally { job.cancelAndJoin() }
+    }
 
     @Test fun callIndicatorRequiresAnIndependentChoiceForEachDriver() = runBlocking {
         val job = SupervisorJob()

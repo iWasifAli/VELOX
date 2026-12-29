@@ -1,6 +1,8 @@
 package work.velox.launcher
 
 import android.content.Context
+import work.velox.launcher.greeting.GreetingChoice
+import work.velox.launcher.greeting.GREETING_LINES
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences as StoredPreferences
 import androidx.datastore.preferences.core.edit
@@ -58,6 +60,33 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
 
     internal suspend fun setWakePhrase(phrase: work.velox.launcher.voice.WakePhrase?) {
         store.edit { if (phrase == null) it.remove(wake) else it[wake] = phrase.words }
+    }
+
+    private val welcomeName = stringPreferencesKey("greeting-name")
+    private val greet = stringPreferencesKey("greeting-enabled")
+    private val lastLine = stringPreferencesKey("greeting-last")
+
+    internal suspend fun greeting(): Pair<GreetingChoice, Int?> {
+        val data = store.data.first()
+        val choice = GreetingChoice(data[greet] == "yes", data[welcomeName].orEmpty())
+        return (choice.normalized() ?: GreetingChoice()) to data[lastLine]?.toIntOrNull()
+    }
+
+    internal suspend fun saveGreeting(choice: GreetingChoice, allowed: suspend () -> Boolean): Boolean {
+        val clean = choice.normalized() ?: return false
+        var saved = false
+        store.edit {
+            if (!allowed()) return@edit
+            if (clean.name.isBlank()) it.remove(welcomeName) else it[welcomeName] = clean.name
+            if (clean.enabled) it[greet] = "yes" else it.remove(greet)
+            saved = true
+        }
+        return saved
+    }
+
+    internal suspend fun rememberGreeting(index: Int) {
+        require(index in 0 until GREETING_LINES)
+        store.edit { it[lastLine] = index.toString() }
     }
 
     private val phoneKey = stringPreferencesKey("call-indicator")

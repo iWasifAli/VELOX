@@ -31,16 +31,33 @@ internal fun finalWords(raw: String, minimum: Double, limit: Int = 3): String? =
 
 // The separate wake detector never enters this path. Push-to-talk and an explicitly
 // extended post-wake session use the same dispatch and consent checks on every OS.
-internal fun offlineCommand(raw: String, extended: Boolean = false): String? {
-    val text = finalWords(raw, 0.85, if (extended) 28 else 3) ?: return null
+internal fun offlineCommand(raw: String, extended: Boolean = false, appReview: Boolean = false): String? {
+    val text = finalWords(raw, 0.85, if (extended || appReview) 28 else 3) ?: return null
     return when (text) {
         "home" -> "dashboard"
         "silence music" -> "mute"
         "sound on", "sound back on" -> "unmute"
         "stop music" -> "pause"
         "cancel", "never mind" -> "cancel"
-        else -> text.takeIf { extended || localCommand(it) !in listOf(null, LocalCommand.Maps) }
+        else -> text.takeIf { extended || (appReview && quickVoice(it) != null) ||
+            (it.count { ch -> ch == ' ' } < 3 && localCommand(it) !in listOf(null, LocalCommand.Maps)) }
     }
+}
+
+// A second, narrow decoder may recover only the parked Home proposal. Both
+// transcripts must independently name Home. Never infer an arbitrary place.
+internal val homeGrammar = org.json.JSONArray(listOf(
+    "open map and set navigation to home", "open maps and set navigation to home",
+    "navigate to home", "take me home", "do not", "phone", "or the airport", "[unk]"
+)).toString()
+
+internal fun homeReview(raw: String, secondPass: () -> String?): String? {
+    val words = finalWords(raw, 0.0, 12) ?: return null
+    if (!(words.endsWith("navigation to home") || words == "navigate to home" ||
+            words == "navigate home" || words == "take me home")) return null
+    if (words.split(" ").any { it in listOf("not", "don't", "cancel", "never", "stop", "or", "ask") }) return null
+    val second = secondPass()?.let { finalWords(it, .9, 10) } ?: return null
+    return second.takeIf { quickVoice(it) == QuickVoice.Navigate(null) }
 }
 
 internal fun speechHeadroom(availableMiB: Long, thresholdMiB: Long, low: Boolean) =

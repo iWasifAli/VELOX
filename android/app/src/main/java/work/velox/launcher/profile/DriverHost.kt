@@ -21,9 +21,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import work.velox.launcher.Cockpit
+import work.velox.launcher.greeting.StartupGreeting
 
 // One active cockpit. Switching replaces its whole Compose subtree, scope and private stores.
 internal class DriverHost(private val app: Application) : AndroidViewModel(app) {
+    private companion object {
+        // The deadline starts with the first host, even when a profile unlock is delayed.
+        val startup = StartupGreeting(SystemClock.elapsedRealtime())
+    }
+
     private val store = DriverStore(app)
     // A restricted OEM boot counter may restart the bounded pause on process restart.
     private val boot by lazy {
@@ -43,9 +49,15 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
         private set
     private var epoch = 0L
 
+    internal fun takeGreeting(active: Cockpit) =
+        !busy && active === cockpit && active.owner != null && startup.take(SystemClock.elapsedRealtime())
+
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_ON) startup.screenOn(SystemClock.elapsedRealtime())
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                startup.screenOff(SystemClock.elapsedRealtime())
+                cockpit.greetingPlayer.stop()
                 epoch++
                 if (cockpit.driver?.protected == true || choices.size > 1) replace(null)
             }
@@ -53,13 +65,16 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
     }
 
     init {
-        ContextCompat.registerReceiver(app, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF),
+        ContextCompat.registerReceiver(app, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+        },
             ContextCompat.RECEIVER_NOT_EXPORTED)
         load(initial = true)
     }
 
     private fun release(old: Cockpit) {
         old.pause()
+        old.greetingPlayer.close()
         old.navigation.end()
         old.endPassengers()
         old.music.leave()

@@ -118,7 +118,7 @@ private fun WakeSettings(cockpit: Cockpit) {
         if (saved != null) TextButton(onClick = { cockpit.saveWake(null) }) { Text("Forget") }
     }
     Text("The mic listens locally for up to five minutes. Say your phrase, wait for Listening, " +
-        "then give one command. Anyone nearby can speak. No audio is saved or sent. Tap Stop to cancel.")
+        "then give one command. Tap the orb to skip the wake phrase. App requests need a parked tap. Anyone nearby can speak. No audio is saved or sent. Tap Stop to cancel.")
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Checkbox(checked = extended, onCheckedChange = { extended = it })
         Text("Allow a named AI request after wake for this session. Only the approved command text goes to your enabled provider.")

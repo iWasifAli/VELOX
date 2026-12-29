@@ -33,9 +33,12 @@ class VoiceJourneyTest {
         val orb = panel.onNodeWithTag("voice-orb")
         orb.assertDoesNotExist()
         for (lock in listOf(false, true)) {
-            panel.onNodeWithContentDescription("Voice command").performClick()
+            panel.onNodeWithContentDescription("Voice command").assertHasClickAction()
+            panel.onNodeWithTag("idle-voice-orb", useUnmergedTree = true)
+                .assertIsDisplayed().performTouchInput { click() }
             panel.onNodeWithText("Listening… Tap Voice to stop").assertIsDisplayed()
             orb.assertIsDisplayed()
+            panel.onNodeWithTag("idle-voice-orb", useUnmergedTree = true).assertDoesNotExist()
             val recognizer = shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
             panel.runOnIdle { recognizer.triggerOnRmsChanged(8f) }
             panel.onNodeWithContentDescription("Cancel voice").assertHasClickAction()
@@ -47,6 +50,7 @@ class VoiceJourneyTest {
             } else panel.onNodeWithContentDescription("Cancel voice").performClick()
             orb.assertDoesNotExist()
             panel.onNodeWithContentDescription("Voice command").assertIsDisplayed()
+            panel.onNodeWithTag("idle-voice-orb", useUnmergedTree = true).assertIsDisplayed()
             assertTrue(recognizer.isDestroyed)
         }
     }

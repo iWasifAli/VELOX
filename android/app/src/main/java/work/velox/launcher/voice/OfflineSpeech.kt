@@ -29,6 +29,16 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
         private set
     var waiting by mutableStateOf<WakePhrase?>(null)
         private set
+    // A tap advances the current detector. Do not queue a second session while
+    // native code still owns the engine, or mix passive samples into the command.
+    @Volatile private var tapped = false
+    fun tapWake() {
+        if (waiting != null && !preparing) {
+            tapped = true
+            preparing = true
+        }
+    }
+
     private var releaseWatcher: (() -> Unit)? = null
     private var releaseRecordingWatch: (() -> Unit)? = null
     var importing by mutableStateOf(false)
@@ -181,6 +191,7 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
                         remaining -= count
                         job.ensureActive()
                         checkWakeMode()
+                        if (tapped) return
                         if (decoder.acceptWaveForm(samples, count) && phrase.matches(decoder.result)) return
                     }
                 }
@@ -215,6 +226,8 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
             Recognizer(model, RATE.toFloat()).use { recognizer ->
                 recognizer.setWords(true)
                 val samples = ShortArray(1_280)
+                // At most 224 kB of active command audio. Never include wake samples.
+                val command = ShortArray(RATE * 7)
                 try {
                     val input = withContext(Dispatchers.Main.immediate) { startMic(allowed, interrupted) }
                     var remaining = RATE * 7
@@ -226,16 +239,31 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
                         job.ensureActive()
                         if (wake != null) checkWakeMode()
                         pulse.pcm(samples, n)
-                        if (recognizer.acceptWaveForm(samples, n)) return offlineCommand(recognizer.result, extended)
+                        samples.copyInto(command, command.size - remaining - n, 0, n)
+                        if (recognizer.acceptWaveForm(samples, n)) {
+                            val raw = recognizer.result
+                            val word = offlineCommand(raw, extended, wake != null)
+                            if (word != null && (!word.endsWith("navigation to home") || quickVoice(word) != null))
+                                return word
+                            return homeReview(raw) {
+                                job.ensureActive()
+                                Recognizer(model, RATE.toFloat(), homeGrammar).use { narrow ->
+                                    narrow.setWords(true)
+                                    if (narrow.acceptWaveForm(command, command.size - remaining)) narrow.result
+                                    else narrow.finalResult
+                                }
+                            }
+                        }
                     }
                     return null // No finalized utterance. Never act on a partial phrase.
-                } finally { samples.fill(0) }
+                } finally { samples.fill(0); command.fill(0) }
             }
         }
     }
 
     fun listen(pulse: VoicePulse, allowed: () -> Boolean, interrupted: () -> Unit, result: (String?) -> Unit, wake: WakePhrase? = null, extended: Boolean = false) {
         stop()
+        tapped = false
         waiting = wake
         preparing = true
         listening = scope.launch(start = CoroutineStart.LAZY) {

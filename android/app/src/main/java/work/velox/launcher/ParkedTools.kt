@@ -102,6 +102,14 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit, pickSpeec
                 if (cockpit.owner != null) item {
                     Choice("Phone and Bluetooth") { cockpit.open(Page.Phone) }
                 }
+                if (cockpit.owner != null && Build.VERSION.SDK_INT >= 29) item {
+                    val choice = cockpit.greeting
+                    if (choice == null) Text(cockpit.greetingMessage ?: "Loading greeting…")
+                    else work.velox.launcher.greeting.GreetingControls(
+                        choice, cockpit.greetingPlayer.active, cockpit.greetingMessage,
+                        cockpit::saveGreeting, { cockpit.playGreeting(it) }, cockpit.greetingPlayer::stop
+                    )
+                }
                 if (cockpit.owner != null) item {
                     work.velox.launcher.voice.SpeechSettings(cockpit, pickSpeech)
                 }

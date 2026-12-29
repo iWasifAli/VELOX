@@ -19,6 +19,29 @@ class OfflineSpeechTest {
         return JSONObject().put("text", phrase).put("result", words).toString()
     }
 
+    @Test fun appReviewNeverApprovesAmbientAudioOrAnUnrequestedAiProvider() {
+        for (phrase in listOf("play music rain on spotify", "open map and set navigation to home",
+            "play jazz on you tube music", "take me home")) {
+            assertNull(offlineCommand(result(phrase)))
+            assertEquals(phrase, offlineCommand(result(phrase), appReview = true))
+            assertNull(offlineCommand(result(phrase, .8), appReview = true))
+        }
+        assertNull(offlineCommand(result("ask open ai play music"), appReview = true))
+        assertNull(offlineCommand(result("take me home and play music"), appReview = true))
+    }
+
+    @Test fun focusedHomeReviewNeedsAgreementAndCannotSubstituteAnotherDestination() {
+        val heard = result("open maps and said navigation to home", .74)
+        val exact = "open map and set navigation to home"
+        assertEquals(exact, homeReview(heard) { result(exact) })
+        assertNull(homeReview(heard) { result(exact, .89) })
+        assertNull(homeReview(heard) { result("navigate to the airport") })
+        for (words in listOf("do not navigate to home", "navigate to the airport",
+            "take me home or the airport", "ask open ai set navigation to home", "play music")) {
+            assertNull(homeReview(result(words)) { error("No second pass for $words") })
+        }
+    }
+
     @Test fun onlyFinalHighConfidenceLocalActionsMayPass() {
         for (text in listOf("turn it down", "volume up", "mute music", "play music", "pause", "next track", "home")) {
             assertNotNull(localCommand(requireNotNull(offlineCommand(result(text)))))

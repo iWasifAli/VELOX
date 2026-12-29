@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.os.Looper
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +21,9 @@ class DashboardJourneyTest {
 
     @Test fun firstLaunchKeepsTheDockAvailableAndProtectsParkedSettingsWithoutGps() {
         panel.onNodeWithText("Settings").assertIsDisplayed()
+        panel.onNodeWithTag("idle-voice-orb", useUnmergedTree = true).assertIsDisplayed()
+        panel.onNodeWithContentDescription("Voice command")
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         for (label in listOf("Home", "Maps", "Voice command", "Raise media volume",
             "Lower media volume", "Mute media", "Play media", "Next track")) {
             panel.onNodeWithContentDescription(label).assertIsDisplayed().assertHasClickAction()

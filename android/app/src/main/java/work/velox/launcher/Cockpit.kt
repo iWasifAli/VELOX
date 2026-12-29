@@ -1,6 +1,11 @@
 package work.velox.launcher
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import work.velox.launcher.greeting.GreetingChoice
+import work.velox.launcher.greeting.GreetingPlayer
 import work.velox.launcher.navigation.FuelCommand
 import work.velox.launcher.navigation.fuelCommand
 import android.app.KeyguardManager
@@ -27,6 +32,13 @@ import work.velox.launcher.garage.parkedPreview
 import work.velox.launcher.audio.SoundTuning
 import work.velox.launcher.calls.*
 import work.velox.launcher.voice.OpenAiVoice
+import work.velox.launcher.voice.QuickVoice
+import work.velox.launcher.voice.QuickReview
+import work.velox.launcher.voice.quickVoice
+import work.velox.launcher.voice.resolveQuickVoice
+import work.velox.launcher.voice.homeDestination
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import work.velox.launcher.voice.VoiceButton
 import work.velox.launcher.voice.VoiceKeyAction
 import work.velox.launcher.voice.WakePhrase
@@ -87,6 +99,12 @@ class Cockpit internal constructor(
     private val keyguard = app.getSystemService(KeyguardManager::class.java)
     val tuning = SoundTuning.get(app, owner)
     private val preferences = Preferences(app, owner)
+    internal val greetingPlayer = GreetingPlayer(app)
+    internal var greeting by mutableStateOf<GreetingChoice?>(null)
+        private set
+    internal var greetingMessage by mutableStateOf<String?>(null)
+        private set
+    private var lastGreeting: Int? = null
     private val window = MotionWindow()
     private val state = MutableStateFlow(Screen())
     val screen = state.asStateFlow()
@@ -110,6 +128,8 @@ class Cockpit internal constructor(
     private var voiceTimeout: Job? = null
     private var request = 0
     private var wakeDriver: String? = null
+    internal var appReview by mutableStateOf<QuickReview?>(null)
+        private set
     private var launch: ((Intent) -> Unit)? = null
 
     internal val navigation = work.velox.launcher.navigation.Navigation(app, this, viewModelScope)
@@ -117,6 +137,15 @@ class Cockpit internal constructor(
     val scenes = SceneControls(this, preferences, viewModelScope)
 
     init {
+        if (owner != null && Build.VERSION.SDK_INT >= 29) viewModelScope.launch {
+            try {
+                val (choice, last) = preferences.greeting()
+                lastGreeting = last
+                greeting = choice
+            } catch (_: IOException) {
+                greetingMessage = "Cannot load greetings. Check panel storage."
+            }
+        }
         if (owner != null) viewModelScope.launch {
             val enabled = preferences.voiceButton()
             now = now.copy(wheelVoice = enabled)
@@ -140,6 +169,50 @@ class Cockpit internal constructor(
             } catch (_: JSONException) {
                 now = now.copy(catalogFailed = true)
             }
+        }
+    }
+
+    internal fun saveGreeting(choice: GreetingChoice) {
+        if (!speechSettingsAllowed() || greetingPlayer.active) return
+        val clean = choice.normalized() ?: return
+        viewModelScope.launch {
+            try {
+                if (preferences.saveGreeting(clean) { withContext(Dispatchers.Main.immediate) { speechSettingsAllowed() } }) {
+                    greeting = clean
+                    greetingMessage = if (clean.enabled) "Startup greeting saved." else "Startup greeting off."
+                }
+            } catch (_: IOException) {
+                greetingMessage = "Could not save. Check panel storage."
+            }
+        }
+    }
+
+    internal fun playGreeting(choice: GreetingChoice, preview: Boolean = true) {
+        if (!choice.enabled || greetingPlayer.active) return
+        fun allowed(): Boolean {
+            val player = music.screen.value
+            return foreground && drivers.cockpit === this && !drivers.busy && voiceProfile() != null &&
+                !panel.busy && !calls.sample(panel.audioMode, phoneAccess()).busy &&
+                !now.listening && appReview == null && !assistant.state.value.active &&
+                navigation.active == null && !navigation.speaking &&
+                !player.playRequested && !player.connecting && !music.resumePending && !trips.running &&
+                if (preview) speechSettingsAllowed() else now.page == Page.Drive && choice == greeting &&
+                    // An audio welcome can precede GPS. Stop at the first evidence of motion.
+                    window.current(nowMs()).speedMps?.let { it > .2f } != true
+        }
+        if (!allowed()) {
+            if (preview) greetingMessage = "Pause playback and finish guidance before previewing."
+            return
+        }
+        greetingMessage = null
+        greetingPlayer.start(choice, ::allowed, lastGreeting, onSpoken = { line ->
+            lastGreeting = line
+            viewModelScope.launch {
+                try { preferences.rememberGreeting(line) }
+                catch (_: IOException) { greetingMessage = "Could not remember the last greeting." }
+            }
+        }) { result ->
+            if (preview && greetingMessage == null) greetingMessage = result.message
         }
     }
 
@@ -231,6 +304,7 @@ class Cockpit internal constructor(
         if (now.page == Page.Welcome && !welcomeAllowed()) drive()
         if (now.listening && (!panel.microphoneGranted || !unlocked())) stopListening()
         wakeDriver?.let { if (!wakeReady(it, phone)) stopListening() }
+        appReview?.let { if (!canSend(it)) appReview = null }
         assistant.tick()
         val motion = window.current(nowMs())
         if (!window.observing) origin = null
@@ -247,6 +321,7 @@ class Cockpit internal constructor(
                 else panel.playing,
             audioBusy = busy, phone = phone, volume = panel.volume, maximum = panel.maximum, muted = panel.muted
         )
+        greeting?.let { if (drivers.takeGreeting(this)) playGreeting(it, preview = false) }
     }
 
     fun notify(text: String) {
@@ -264,6 +339,7 @@ class Cockpit internal constructor(
     )
 
     fun drive() {
+        greetingPlayer.stop()
         offline.cancelSetup()
         if (navigation.active == null) navigation.pause()
         scenes.cancelRequests()
@@ -343,6 +419,7 @@ class Cockpit internal constructor(
     }
 
     fun transport(command: Transport) {
+        greetingPlayer.stop()
         if (!foreground) return
         if (music.screen.value.local) {
             val cancel = music.resumePending && (command == Transport.Pause || command == Transport.Toggle)
@@ -408,6 +485,7 @@ class Cockpit internal constructor(
     }
 
     fun open(page: Page) {
+        greetingPlayer.stop()
         if (!unlocked() || drivers.cockpit !== this) return drive()
         if (now.reviewedFavorite != null) now = now.copy(reviewedFavorite = null)
         if (now.page == Page.Welcome && !welcomeAllowed()) return drive()
@@ -603,8 +681,9 @@ class Cockpit internal constructor(
     }
 
     fun press(key: Dock) {
+        greetingPlayer.stop()
         if (!foreground) return
-        if (assistant.state.value.active) {
+        if (appReview != null || assistant.state.value.active) {
             cancelVoice()
             if (key == Dock.Voice) return
         }
@@ -685,6 +764,7 @@ class Cockpit internal constructor(
     }
 
     private fun stopListening(keepFuel: Boolean = false) {
+        appReview = null
         wheel.disarm()
         wakeDriver = null
         offline.stop()
@@ -750,6 +830,48 @@ class Cockpit internal constructor(
         }
     }
 
+    internal fun tapVoiceOrb() {
+        if (offline.waiting == null) return press(Dock.Voice)
+        val driver = wakeDriver
+        if (driver == null || !wakeReady(driver)) return cancelVoice()
+        offline.tapWake()
+    }
+
+    private fun canSend(review: QuickReview): Boolean =
+        appReview === review && review.current(nowMs()) && owner != null && onlineAllowed(owner, false) &&
+            canEdit() && !drivers.busy && navigation.active == null && !assistant.state.value.active
+
+    private fun reviewApp(command: QuickVoice) {
+        if (owner == null || !onlineAllowed(owner, false)) return notify("Select and unlock your driver profile")
+        if (navigation.active != null) return notify("End guidance before opening another app")
+        if (!canEdit()) return notify("Park safely and wait for 15 seconds of steady GPS")
+        // Only resolve the handler here. No saved place is opened or shared before confirmation.
+        val preview = resolveQuickVoice(getApplication(), command, "Home", true, preview = true)
+        if (preview.intent == null) return notify(preview.message)
+        appReview = QuickReview(command, preview, nowMs())
+    }
+
+    internal fun sendApp(review: QuickReview) {
+        if (!canSend(review) || !review.accept(nowMs())) return
+        viewModelScope.launch {
+            val command = review.command
+            val home = if (command is QuickVoice.Navigate && command.destination == null) {
+                trips.open()
+                val state = withTimeoutOrNull(3000) {
+                    trips.screen.first { it.journal != null || it.error != null }
+                }
+                if (state == null || state.error != null || state.pending) null else homeDestination(state.journal)
+            } else null
+            if (!canSend(review)) return@launch
+            val result = resolveQuickVoice(getApplication(), command, home, canEdit())
+            if (!canSend(review)) return@launch
+            appReview = null
+            val target = result.intent ?: return@launch notify(result.message)
+            if (!review.matches(target)) return@launch notify("App changed. Ask again")
+            launch?.invoke(target)
+        }
+    }
+
     internal val savedWake = preferences.wakePhrase
     internal fun saveWake(phrase: WakePhrase?) {
         if (!speechSettingsAllowed()) return
@@ -795,8 +917,10 @@ class Cockpit internal constructor(
             // Only the fresh command can reach this point. A wake phrase never grants consent.
             val query = text?.takeIf { extended }?.let(::afterActivation)
             val command = (query?.text ?: text)?.let(::localCommand)
+            val direct = text?.let(::quickVoice)
             when {
                 !valid || !wakeReady(profile) || text == "cancel" -> notify("Wake off")
+                direct != null -> reviewApp(direct)
                 command == LocalCommand.Maps -> notify("Wake off · Use the dock")
                 command != null -> performVoice(command)
                 query != null -> assistant.ask(query)
@@ -840,6 +964,7 @@ class Cockpit internal constructor(
                     navigation.cancelFuel()
                     return@result notify("No clear offline command. Use the dock")
                 }
+                val direct = phrase?.let(::quickVoice)
                 val query = phrase?.let(::afterActivation)
                 val local = query?.text ?: phrase
                 val phone = local?.let(::phoneRequest)
@@ -849,6 +974,7 @@ class Cockpit internal constructor(
                 when {
                     local?.trim()?.lowercase()?.trimEnd('.', '?', '!') in listOf("cancel", "never mind") ->
                         notify("Voice cancelled")
+                    direct != null -> reviewApp(direct)
                     fuel != null -> {
                         if (now.page != Page.Drive || calls.sample(panel.audioMode, phoneAccess()).busy)
                             return@result navigation.cancelFuel()

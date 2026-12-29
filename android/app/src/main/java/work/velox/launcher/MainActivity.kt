@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val screen = selected.screen.collectAsStateWithLifecycle().value
                 val online = selected.assistant.state.collectAsStateWithLifecycle().value.active
-                BackHandler(enabled = screen.page != Page.Drive || screen.listening || online) { selected.drive() }
+                BackHandler(enabled = screen.page != Page.Drive || screen.listening || online || selected.appReview != null) { selected.drive() }
                 Dashboard(
                     screen, selected,
                     requestLocation = {
@@ -117,6 +117,8 @@ class MainActivity : ComponentActivity() {
                 cockpit.notify("No compatible app installed")
             } catch (_: SecurityException) {
                 cockpit.notify("Access restricted by this panel")
+            } catch (_: RuntimeException) {
+                cockpit.notify("Could not open the requested app")
             }
         }
     }

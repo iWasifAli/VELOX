@@ -20,10 +20,13 @@ class LegacyVoiceJourneyTest {
 
     @Test fun missingPackNeverFallsThroughToNetworkSpeechOrHidesTouchControls() {
         shadowOf(panel.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
-        panel.onNodeWithContentDescription("Voice command").performClick()
+        panel.onNodeWithContentDescription("Voice command").assertHasClickAction()
+        panel.onNodeWithTag("idle-voice-orb", useUnmergedTree = true)
+            .assertIsDisplayed().performTouchInput { click() }
         panel.onNodeWithText("Install offline English in parked Settings or use the dock").assertIsDisplayed()
         panel.onNodeWithContentDescription("Lower media volume").assertIsDisplayed()
         panel.onNodeWithTag("voice-orb").assertDoesNotExist()
+        panel.onNodeWithTag("idle-voice-orb", useUnmergedTree = true).assertIsDisplayed()
         assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
     }
 }

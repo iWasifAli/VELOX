@@ -1,6 +1,24 @@
 # Offline English and optional voice providers
 
-Tap **Voice** and speak one short command after the listening indicator appears. Tap again to cancel. Touch controls remain available without microphone access, a compatible recognizer or internet. Online interpretation starts disabled.
+Tap the two-color **Voice** orb in the dock and speak one short command after the listening indicator appears. Tap again to cancel. Touch controls remain available without microphone access, a compatible recognizer or internet. Online interpretation starts disabled.
+
+## Set a personal greeting
+
+On Android 10 and newer, open **Settings → Welcome greeting** in your personal profile while parked. Enter a spoken name such as **Mr. Wasif** and tap **Preview**. Switch on **Greet me at startup** and tap **Save**. Switch it off and clear the name to remove it. The name and last line stay local to this driver. The installed Android speech engine handles the name. Use an engine you trust with an installed offline English voice. Quality and pronunciation vary.
+
+> Good morning, Mr. Wasif. I’m ready to assist you on a calm drive. Please fasten your seat belt.
+
+Morning runs from midnight to noon, afternoon until 5 pm, then evening. The panel clock controls the greeting. One of eight reminders is picked at random, excluding the last line that started playing. A quiet original ascending chime accompanies the first 2.45 seconds. No microphone access or AI account is needed.
+
+The welcome is off by default. It can play once at a cold launcher start or when the panel wakes after at least one minute of screen sleep. These events are proxies for a car startup. VELOX cannot read ignition on an unidentified panel. Select VELOX as Android Home only after qualifying the panel. A profile must be available within 30 seconds. Guest, a locked panel, a busy audio system, active guidance, a call or known motion can prevent playback. A welcome can start before GPS is ready. Dock controls, loss of focus and audio interruptions stop the welcome.
+
+## Ask for a track or a destination
+
+On Home, tap the orb or use an active wake session. Try **“Play music Blue River on Spotify”**, **“Play jazz on YouTube Music”**, **“Play Morning Light on YouTube”**, **“Open map and set navigation to Islamabad”** or **“Take me home”**. To keep a title beginning with Music, say “Play the song Music Box on Spotify”. Save exactly one place named **Home** in Trips before using that shortcut.
+
+VELOX parses these requests locally without asking an AI provider. A stationary, unlocked personal driver can review the exact request and tap **I’m parked · Send** within 15 seconds. Check what was heard, especially proper names, or tap **Skip**. Leaving the cockpit, moving, cancelling or starting a call discards the review. End built-in guidance first.
+
+The named installed app receives the title or destination and may use its own network, account and retention settings. Google Maps receives coordinates for Home only after confirmation. A supported player receives a playback request, otherwise **Search only** opens results in the same app where available. The app decides whether playback or guidance begins. There is no browser fallback. English speech accuracy varies by device, accent and cabin noise. Short requests such as “Take me home” can be easier for the local English model.
 
 ## Read the voice indicator
 
@@ -41,7 +59,7 @@ Wake listening is disabled by default. Each session requires Android 10 or newer
 1. In **Settings → Offline English**, open **Local wake phrase**. Use a preset or enter **Hey Cultus**, **Hey XYZ** or another English phrase starting with Hey or Hello. Use one to three words after the introduction. Tap **Save phrase**. The phrase stays with this driver and is excluded from layout backup. Saving it never turns on the microphone.
 2. Choose **Listen for** beside the phrase. Wait for **Mic on**. Say the phrase alone, pause, then wait for **Listening** before the command. VELOX discards the wake audio and opens a separate capture. No action or provider request can originate from the wake phrase alone.
 3. Local commands are the default. To allow a named AI request, select the optional checkbox for that session before starting. Configure the provider separately while parked. Never use this option when other people or recordings could speak unwanted requests. Only an explicitly named, supported command can reach the enabled provider. The driver reviews its proposed action separately.
-4. Tap **Stop** on the dock to cancel. The session ends after one command, five minutes, a call, lock, focus loss or leaving the cockpit. Returning does not restart it. If the English model misses a name, try another spelling or a preset.
+4. If the wake phrase is missed, tap the dock orb once and wait for **Listening**. Tap **Stop** beside **Mic on** to switch off wake listening, or **Stop** on the dock during a command. The session ends after one command, five minutes, a call, lock, focus loss or leaving the cockpit. Returning does not restart it. If the English model misses a name, try another spelling or a preset.
 
 Android 10 and 11 use the verified local English pack for push-to-talk, supported wheel events and wake activation. During wake, the panel observes phone and screen events, recording silencing and audio mode. Android 12 and later can also report mode changes directly. A panel without reliable call detection must use push-to-talk.
 
@@ -76,7 +94,7 @@ A different computer on your own network still requires trusted HTTPS. Only a ke
 
 ## Privacy and safety
 
-- Local commands take priority. Only recognized words for one supported command may leave the panel after explicit activation. Names, addresses, routes, contact lists, stored context, playback IDs, profile IDs and audio stay off the request. Keys are sent only in the authentication header for the selected destination. The panel rejects redirects and uses no VELOX relay. OpenAI requests set `store` to false. Provider retention policies still apply.
+- Local commands take priority. For AI requests, only recognized words for one supported command may leave the panel after explicit activation. Names, addresses, routes, contact lists, stored context, playback IDs, profile IDs and audio stay off the request. Keys are sent only in the authentication header for the selected destination. The panel rejects redirects and uses no VELOX relay. OpenAI requests set `store` to false. Provider retention policies still apply.
 - One completed response from the requested model can propose a media volume, mute, local playback, dashboard or map-app action. Multiple responses, tool calls, malformed replies and commands outside the requested category fail closed. No provider can place calls, issue vehicle commands, edit routes, share data or change credentials.
 - Confirmation rechecks the request, active driver, foreground and lock state, microphone permission, call state, elapsed time and current playback or navigation target. Cancellation, interruption, profile changes and stale targets discard pending actions. Nothing retries against a different destination.
 - Private no-backup storage encrypts the provider, destination, model, optional key and successful test time together under a driver-specific Android Keystore key. Stored API keys require hardware-backed protection and recent Android screen-lock authentication, currently five minutes. A driver PIN alone cannot authorize this key. Keyless configurations use a separate encryption key and remain usable without a secure device credential on an unlocked personal profile. Existing OpenAI records retain their original destination.

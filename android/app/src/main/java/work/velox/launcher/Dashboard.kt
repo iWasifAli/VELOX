@@ -1,6 +1,8 @@
 package work.velox.launcher
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,11 +16,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
@@ -29,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.ColorUtils
 import java.time.Instant
 import kotlin.math.sin
 import kotlinx.coroutines.delay
@@ -40,6 +45,7 @@ import work.velox.launcher.scenes.DriveActions
 import work.velox.launcher.media.MusicPage
 import work.velox.launcher.media.PlayingTrack
 import work.velox.launcher.garage.HomeVehicle
+import work.velox.launcher.voice.LiquidMetal
 import work.velox.launcher.voice.OrbFrame
 import work.velox.launcher.voice.rememberVoiceOrb
 
@@ -48,6 +54,14 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
     val pickSpeech = work.velox.launcher.voice.rememberSpeechPicker(cockpit)
     val scheme = s.layout.appearance.scheme()
     val window = androidx.activity.compose.LocalActivity.current?.window
+    if (window != null && (cockpit.appReview != null || s.page == Page.Settings)) {
+        DisposableEffect(window) {
+            val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+            val already = window.attributes.flags and flag != 0
+            window.addFlags(flag)
+            onDispose { if (!already) window.clearFlags(flag) }
+        }
+    }
     DisposableEffect(window, s.layout.brightness) {
         val previous = window?.attributes?.screenBrightness
         val brightness = s.layout.brightness
@@ -63,6 +77,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
     MaterialTheme(colorScheme = scheme) {
         Surface(color = scheme.background) {
             DashboardFrame(s, cockpit) { shallow ->
+                val review = cockpit.appReview
                 val route = cockpit.navigation.active
                 val compactRoute = shallow && s.page == Page.Drive && route != null
                 val orb = rememberVoiceOrb(s, cockpit)
@@ -70,7 +85,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                 if (s.page == Page.Drive && !compactRoute) BoxWithConstraints(Modifier.fillMaxWidth()) {
                     TripProgress(cockpit, s.layout.miles, maxHeight < 116.dp)
                 }
-                if (s.page == Page.Drive && route == null && s.unlocked) {
+                if (s.page == Page.Drive && route == null && s.unlocked && review == null) {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         if (fitDriveActions(maxWidth.value.toInt(), maxHeight.value.toInt(), LocalDensity.current.fontScale))
                             DriveActions(cockpit)
@@ -84,8 +99,13 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (s.page) {
-                        Page.Drive -> if (route == null) Instruments(s, cockpit, orb)
-                            else work.velox.launcher.navigation.GuidanceView(s, cockpit, route)
+                        Page.Drive -> when {
+                            route != null -> work.velox.launcher.navigation.GuidanceView(s, cockpit, route)
+                            review != null && s.unlocked && !s.audioBusy && s.motion.stationary ->
+                                PermissionCard(review.preview.message, review.disclosure, "I’m parked · Send",
+                                    true, { cockpit.sendApp(review) }, cockpit::cancelVoice)
+                            else -> Instruments(s, cockpit, orb)
+                        }
                         Page.Route -> work.velox.launcher.navigation.RoutePage(cockpit, s.layout.miles)
                         Page.Regions -> work.velox.launcher.navigation.RegionPage(cockpit)
                         Page.Phone -> work.velox.launcher.calls.PhonePage(cockpit)
@@ -149,6 +169,9 @@ private fun SmallControl(text: String, label: String, action: () -> Unit) {
     }
 }
 
+private fun Cockpit.waitingForWake(s: Screen) =
+    s.listening && !offline.preparing && offline.waiting != null
+
 @Composable
 private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean, orb: OrbFrame?) {
     val assistant by cockpit.assistant.state.collectAsState()
@@ -157,17 +180,21 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean, orb: OrbF
     val fuel = cockpit.navigation.fuel?.takeIf {
         !s.listening && s.page == Page.Drive && !s.phone.busy && !assistant.active
     }
+    val waiting = cockpit.waitingForWake(s)
     val message = when {
         s.phone.busy -> s.status ?: s.phone.label
         s.listening && cockpit.offline.preparing -> "Loading English… Tap Voice to cancel"
-        s.listening && cockpit.offline.waiting != null -> "Mic on · Say “${cockpit.offline.waiting?.words}”"
+        waiting -> "Mic on · Say “${cockpit.offline.waiting?.words}”"
         s.listening -> "Listening… Tap Voice to stop"
         assistant.processing -> "Thinking · ${assistant.providerLabel} · Tap Voice to cancel"
         else -> s.status
     }
     @Composable
     fun RowScope.feedback(compact: Boolean, showOrb: Boolean = true) {
-        if (fuel != null) {
+        if (waiting) {
+            StatusLine(message, true, Modifier.weight(1f), null)
+            SmallControl("Stop", "Stop wake listening", cockpit::cancelVoice)
+        } else if (fuel != null) {
             val station = fuel.offer?.pick
             if (fuel.heard && station != null) {
                 FilledTonalButton(modifier = Modifier.weight(1f),
@@ -220,7 +247,7 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean, orb: OrbF
             return@BoxWithConstraints
         }
         val shallow = maxHeight < 194.dp && maxWidth >= 280.dp
-        val stack = ((prompt != null || fuel != null) && maxWidth < 760.dp) || (compact && shared) ||
+        val stack = ((prompt != null || fuel != null) && maxWidth < 760.dp) || (compact && (shared || waiting)) ||
             (!shallow && (compact && home || s.phone.managed && maxWidth < 760.dp))
         Column {
             if (stack) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -375,7 +402,7 @@ private fun volumeLabel(s: Screen) = when {
 private fun Dock.symbol(s: Screen): String = when (this) {
     Dock.Home -> "M3 11 L12 3 L21 11 V21 H15 V14 H9 V21 H3 Z"
     Dock.Maps -> "M12 2 L21 22 L12 17 L3 22 Z"
-    Dock.Voice -> "M9 5 A3 3 0 0 1 15 5 V11 A3 3 0 0 1 9 11 Z M5 10 V11 A7 7 0 0 0 19 11 V10 M12 18 V22"
+    Dock.Voice -> "M6 6 H18 V18 H6 Z"
     Dock.Softer -> "M4 12 H20"
     Dock.Louder -> "M4 12 H20 M12 4 V20"
     Dock.Mute -> "M3 9 H7 L12 4 V20 L7 15 H3 Z " + if (s.muted)
@@ -384,10 +411,26 @@ private fun Dock.symbol(s: Screen): String = when (this) {
     Dock.Next -> "M5 5 L16 12 L5 19 Z M19 5 V19"
 }
 
+// One shared 25 KiB image. A diagonal blend keeps the metal reflections and soft
+// halo from both live colors without a frame loop, microphone or audio-level data.
+private val idleOrb by lazy {
+    val side = 80
+    val surface = LiquidMetal(side)
+    surface.render(.68f, .52f, 0f)
+    val pixels = surface.pixels.copyOf()
+    surface.render(.68f, .52f, 1f)
+    for (i in pixels.indices) {
+        val diagonal = (i % side + i / side).toFloat() / side
+        val violet = ((diagonal - .65f) / .7f).coerceIn(0f, 1f)
+        pixels[i] = ColorUtils.blendARGB(pixels[i], surface.pixels[i], violet)
+    }
+    Bitmap.createBitmap(pixels, side, side, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
 @Composable
 private fun Controls(s: Screen, cockpit: Cockpit) {
     val online by cockpit.assistant.state.collectAsState()
-    val voiceActive = s.listening || online.active
+    val voiceActive = cockpit.appReview != null || (s.listening && !cockpit.waitingForWake(s)) || online.active
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val size = dockLayout(maxWidth.value.toInt(), maxHeight.value.toInt(), LocalDensity.current.fontScale)
         Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(size.gap.dp)) {
@@ -407,8 +450,7 @@ private fun RowScope.DockButton(
     dock: Dock, s: Screen, cockpit: Cockpit, layout: DockLayout, voiceActive: Boolean
 ) {
     val stopping = dock == Dock.Voice && voiceActive
-    val glyph = if (stopping) "M6 6 H18 V18 H6 Z" else dock.symbol(s)
-    val path = remember(glyph) { PathParser().parsePathString(glyph).toPath() }
+    val showOrb = dock == Dock.Voice && !stopping
     val title = when {
         stopping -> "Stop"
         dock == Dock.Mute && s.muted -> "Unmute"
@@ -445,13 +487,21 @@ private fun RowScope.DockButton(
                 contentDescription = name
                 if (status != null) stateDescription = status
             }
-            .clickable(role = Role.Button) { cockpit.press(dock) },
+            .clickable(role = Role.Button) {
+                if (showOrb) cockpit.tapVoiceOrb() else cockpit.press(dock)
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Canvas(Modifier.size(if (layout.keyWidth >= 72) 28.dp else 24.dp)) {
-            scale(size.width / 24f, pivot = Offset.Zero) {
-                drawPath(path, ink, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        if (showOrb) {
+            Image(idleOrb, contentDescription = null, modifier = Modifier.size(40.dp).testTag("idle-voice-orb"))
+        } else {
+            val glyph = dock.symbol(s)
+            val path = remember(glyph) { PathParser().parsePathString(glyph).toPath() }
+            Canvas(Modifier.size(if (layout.keyWidth >= 72) 28.dp else 24.dp)) {
+                scale(size.width / 24f, pivot = Offset.Zero) {
+                    drawPath(path, ink, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
             }
         }
         if (layout.labels) Text(title, Modifier.clearAndSetSemantics { }, color = ink, fontSize = 13.sp,
