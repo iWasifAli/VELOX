@@ -51,6 +51,15 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
         store.edit { if (enabled) it[wheel] = "enabled" else it.remove(wheel) }
     }
 
+    private val wake = stringPreferencesKey("wake-phrase-v1")
+    internal val wakePhrase = store.data.map { it[wake] }.distinctUntilChanged().catch {
+        if (it is IOException) emit(null) else throw it
+    }
+
+    internal suspend fun setWakePhrase(phrase: work.velox.launcher.voice.WakePhrase?) {
+        store.edit { if (phrase == null) it.remove(wake) else it[wake] = phrase.words }
+    }
+
     private val phoneKey = stringPreferencesKey("call-indicator")
     val callIndicator = store.data.map { it[phoneKey] == "enabled" }.distinctUntilChanged().catch {
         if (it is IOException) emit(false) else throw it

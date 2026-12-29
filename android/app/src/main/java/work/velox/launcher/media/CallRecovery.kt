@@ -4,8 +4,8 @@ import work.velox.launcher.calls.AudioHint
 import work.velox.launcher.calls.PhoneState
 
 // Main thread, session lifetime only. Never persist or log the track or output.
-internal data class LocalSound(val owner: String, val id: String, val index: Int, val session: Int, val output: Int)
-internal enum class RecoveryAction { None, Pause, Resume }
+internal data class LocalSound(val owner: String, val id: String, val index: Int, val session: Int, val output: Int?)
+internal enum class RecoveryAction { None, Pause, OfferPlay, Resume }
 
 internal class CallRecovery {
     private var previous: LocalSound? = null
@@ -16,6 +16,7 @@ internal class CallRecovery {
     var blocked = false
         private set
     val watching get() = paused != null
+    val automaticPending get() = paused?.output != null
 
     fun discard() {
         previous = null
@@ -54,6 +55,8 @@ internal class CallRecovery {
         }
         val start = quietSince ?: now.also { quietSince = it }
         if (now - start < 1_000) return RecoveryAction.None
+        // A manual cue lasts only while the same checks pass, within the five-second window.
+        if (!automaticPending) return RecoveryAction.OfferPlay
         discard()
         return RecoveryAction.Resume
     }

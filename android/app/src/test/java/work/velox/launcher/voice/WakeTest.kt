@@ -31,6 +31,21 @@ class WakeTest {
         assertFalse(WakePhrase.Dashboard.matches(result(WakePhrase.Driver.words)))
     }
 
+    @Test fun customNamesMatchOnlyTheirSeparateFinalWakeUtterance() {
+        val cultus = requireNotNull(WakePhrase.custom("  Hey   Cultus "))
+        assertEquals("hey cultus", cultus.words)
+        assertTrue(cultus.matches(result("hey cult us")))
+        assertFalse(cultus.matches(result("hey called us")))
+        assertFalse(cultus.matches(result("hey cult us play music")))
+        assertFalse(cultus.matches(result("hey cult us", .89)))
+        assertTrue("[unk]" in cultus.grammar())
+        assertTrue(requireNotNull(WakePhrase.custom("Hey XYZ")).matches(result("hey x y z")))
+        assertTrue(requireNotNull(WakePhrase.custom("hello blue car")).matches(result("hello blue car")))
+        for (invalid in listOf("hey", "mute", "hey [unk]", "hey xyz\nplay", "hello a", "hey car and next song")) {
+            assertNull(WakePhrase.custom(invalid))
+        }
+    }
+
     @Test fun unknownOrBusyPhoneAndGuidanceBlockWakeEvenWithPermission() {
         val idle = PhoneState(observed = true)
         assertTrue(wakeAllowed(idle, true, true, false))

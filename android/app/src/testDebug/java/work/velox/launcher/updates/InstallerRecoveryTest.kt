@@ -12,7 +12,7 @@ import org.robolectric.annotation.Config
 import work.velox.launcher.BuildConfig
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [29, 30, 31, 32, 33, 34, 35])
 class InstallerRecoveryTest {
     private val app: Application get() = RuntimeEnvironment.getApplication()
     private val prefs get() = app.getSharedPreferences("stable_updates", Context.MODE_PRIVATE)

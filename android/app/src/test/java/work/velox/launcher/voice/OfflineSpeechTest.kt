@@ -42,6 +42,23 @@ class OfflineSpeechTest {
         assertNull(offlineCommand("bad"))
     }
 
+    @Test fun activeOfflineSpeechCanUseEveryNamedProtocolWithoutBroadeningWakeListening() {
+        for ((name, service) in mapOf("open a i" to Service.OpenAI, "open ai" to Service.OpenAI,
+            "gemini" to Service.Gemini, "claude" to Service.Claude, "o llama" to Service.Ollama,
+            "custom" to Service.Compatible)) {
+            val words = "ask $name please make it a little quieter"
+            assertNull(offlineCommand(result(words)))
+            val activation = afterActivation(requireNotNull(offlineCommand(result(words), extended = true)))
+            assertEquals(service, activation?.service)
+            assertNotNull(classify(requireNotNull(activation).text))
+            assertNull(offlineCommand(result(words, .84), extended = true))
+        }
+        assertNull(offlineCommand(result("ask custom [unk] music"), extended = true))
+        assertNull(offlineCommand(result("play ".repeat(29).trim()), extended = true))
+        assertNull(afterActivation("hello driver ask gemini lower the music"))
+        assertNull(classify("send a text to the owner"))
+    }
+
     @Test fun pressureAndUnknownMemoryKeepTheModelUnloaded() {
         assertTrue(speechHeadroom(900, 200, false))
         assertFalse(speechHeadroom(500, 200, false))

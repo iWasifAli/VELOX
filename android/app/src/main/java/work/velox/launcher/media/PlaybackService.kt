@@ -25,9 +25,8 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         // Main thread, same process. Also shut down disconnected or system-held sessions.
         private var running: PlaybackService? = null
-        internal fun callState(phone: PhoneState, song: String?, quiet: Boolean, now: Long) {
-            running?.calls?.sample(phone, song, quiet, now)
-        }
+        internal fun callState(phone: PhoneState, song: String?, quiet: Boolean, now: Long) =
+            running?.calls?.sample(phone, song, quiet, now) == true
         internal val resumePending get() = running?.calls?.pending == true
         internal fun cancelResume() { running?.calls?.discard() }
 

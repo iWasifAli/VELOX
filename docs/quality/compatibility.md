@@ -7,6 +7,15 @@
 | Owner's 2025 aftermarket Android panel | Aftermarket installation running Android | Model, firmware, Android API, resolution, RAM, graphics support, steering controls, sensors, cameras and factory integrations | Awaiting physical qualification |
 | Launch regions | International scope, English interface | Country coverage, data rights, search quality, traffic, lane availability, region sizes | No verified coverage claims yet |
 
+## Android 10 feature baseline
+
+All product features must have a supported route on Android 10 (API 29) and newer, subject to the documented hardware, service and permission prerequisites. Preserve Android 9 install compatibility. An unavailable capability must have an honest fallback. Never use a privileged workaround to emulate a newer OS.
+
+- On API 29 and 30 use the [verified local recognizer](../../android/VOICE.md) for wake, commands and AI activation. On API 31 and later prefer Android on-device speech for push-to-talk where available. Never silently select cloud recognition.
+- Below API 33 a paused player's actual output cannot be verified reliably. Offer a manual Play cue after a confirmed call. Use legacy Bluetooth permission through API 30 and request Nearby devices from API 31.
+- Keep Android installer approval on systems that require it. Use the authenticated Keystore path appropriate to the OS. Never weaken storage protection when secure hardware is missing.
+- Exercise API 29 through 35, including API 32. Qualify later Android releases on their own firmware. Simulator results cannot establish hardware, timing, OEM integration or microphone accuracy.
+
 ## Candidate configurations
 
 | Tier | Android | Memory | CPU | Graphics target |

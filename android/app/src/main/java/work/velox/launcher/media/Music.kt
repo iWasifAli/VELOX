@@ -32,11 +32,13 @@ data class MusicState(
     val book: MusicBook = MusicBook(), val cursor: Cursor = Cursor(), val picture: ByteArray? = null,
     val playing: Boolean = false, val playRequested: Boolean = false, val duration: Long = 0,
     val local: Boolean = false, val scanning: Boolean = false, val connecting: Boolean = false,
-    val ready: Boolean = false, val proposed: Folder? = null, val message: String = ""
+    val ready: Boolean = false, val proposed: Folder? = null, val message: String = "",
+    val offerPlay: Boolean = false
 ) {
     val playback get() = when {
         playing -> "Playing"
         playRequested -> "Waiting"
+        local && offerPlay -> "Check output · Tap Play"
         else -> "Paused"
     }
     val song get() = book.tracks[cursor.track]
@@ -204,7 +206,9 @@ class Music private constructor(private val app: Application, private val owner:
     internal val resumePending get() = instance === this && PlaybackService.resumePending
 
     internal fun cancelResume() {
-        if (instance === this) PlaybackService.cancelResume()
+        if (instance !== this) return
+        PlaybackService.cancelResume()
+        if (current.offerPlay) current = current.copy(offerPlay = false)
     }
 
     internal fun callState(phone: PhoneState, driver: String?, quiet: Boolean, now: Long) {
@@ -212,7 +216,8 @@ class Music private constructor(private val app: Application, private val owner:
         val source = current
         val song = source.song?.takeIf { owner != null && driver == owner && player != null &&
             source.local && !source.connecting && it.available }?.id
-        PlaybackService.callState(phone, song, quiet, now)
+        val offer = PlaybackService.callState(phone, song, quiet, now)
+        if (offer != current.offerPlay) current = current.copy(offerPlay = offer)
     }
 
     fun requestingFolder() { waitingForPicker = current.ready }

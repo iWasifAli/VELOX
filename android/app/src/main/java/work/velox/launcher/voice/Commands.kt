@@ -72,7 +72,7 @@ internal class Activation(val service: Service, val text: String)
 internal fun afterActivation(raw: String): Activation? {
     if (raw.length > 220) return null
     val words = raw.lowercase().trim().trimEnd('.', '?', '!').replace(Regex("\\s+"), " ")
-    val named = Regex("ask (open ?ai|gemini|claude|ollama|custom),? (.+)").matchEntire(words) ?: return null
+    val named = Regex("ask (open ?a ?i|gemini|claude|o ?llama|custom),? (.+)").matchEntire(words) ?: return null
     val service = Service.entries.single { it.wake.equals(named.groupValues[1].replace(" ", ""), true) }
     return Activation(service, named.groupValues[2])
 }

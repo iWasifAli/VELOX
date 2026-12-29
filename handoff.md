@@ -1,6 +1,6 @@
 # VELOX developer handoff
 
-**Development checkpoint · 2026-12-29 · Pre-release.** VELOX is an offline-first Android car launcher with optional Home mode, a public website, passenger and admin clients, and a Rust service. The latest Android baseline is [9c91bfc](https://github.com/iWasifAli/VELOX/commit/9c91bfc707b229629c425a731e018c837b919c4a). This checkpoint corrects the website guidance and records the latest Android baseline. Use `git log -1 --oneline -- handoff.md` to identify the commit containing the current checkpoint. Check `git status -sb` and subsequent commits before changing anything.
+**Development checkpoint · 2026-12-29 · Pre-release.** VELOX is an offline-first Android car launcher with optional Home mode, a public website, passenger and admin clients, and a Rust service. This checkpoint expands Android 10 voice support and call recovery. Use `git log -1 --oneline -- handoff.md` to identify the commit containing the current checkpoint. Check `git status -sb` and subsequent commits before changing anything.
 
 **Production is on hold.** Continue implementation and testing. Leave the [existing public preview](https://iwasifali.github.io/VELOX/) available. Defer Vercel deployment, live launches, stable tags and public APK distribution until the owner explicitly resumes them. No panel is qualified and no production APK is approved. Do not select this build as a daily launcher.
 
@@ -15,9 +15,7 @@ These counts track whole requirements. Partial work stays in progress. See the [
 
 ## Next implementation
 
-**Next work covers Android 10 feature parity.** Start with [008 FR-001](specs/008-ai-assistant/spec.md) and [015 FR-008](specs/015-device-compatibility/spec.md). Verify the Android 10–15 dashboard, voice and installer paths. Replace the Android 12-only wake listener on older systems and allow explicitly named AI requests through the verified local recognizer. Include a saved custom phrase such as “Hey Cultus”. Keep ambient input local and test interruptions. Preserve existing Android 9 app compatibility.
-
-The owner also requested direct Spotify, YouTube and Maps commands, plus an optional named greeting at startup with a local-time salutation, a different calm seat belt reminder per launch and a short rising musical background. Extend the Spec Kit alongside these changes. These additions await implementation and validation in the repository.
+**Next keep a one-touch voice orb visible, then integrate direct requests and the startup welcome.** Extend [008 FR-007](specs/008-ai-assistant/spec.md), [004 FR-008](specs/004-navigation/spec.md) and [001 FR-003](specs/001-launcher-dashboard/spec.md). In `Cockpit.kt` handle local Spotify, YouTube and Google Maps requests before AI. Test exact app resolution, parked confirmation, Home lookup, lock and call interruption. Keep addresses and titles out of provider requests. Add a per-driver opt-in for a local-time greeting with a spoken name, varied seat belt reminders and a short rising musical background. Verify Android 10–15 software paths again before physical qualification.
 
 **Then start with a failing Android unit test for [014 FR-010](specs/014-safety-privacy/spec.md) and [NFR-023](docs/quality/non-functional-requirements.md).** Local diagnostics and manual redacted export can proceed without production credentials, map data or a physical panel.
 
@@ -41,6 +39,7 @@ The owner also requested direct Spotify, YouTube and Maps commands, plus an opti
 
 | Area | Change and evidence | Follow-up |
 |---|---|---|
+| Android 10+ · 008 FR-001, 015 FR-008, 006 FR-004 | `voice/WakePhrase.kt`, `WakeInterruptions.kt`, `OfflineSpeech.kt` and `Cockpit.kt` support driver-specific activation, call interruption and explicitly enabled named AI commands via the verified English pack. Wake no longer requires opening Trips first. On Android 10–12L, `media/CallPlayback.kt` offers Play after a verified call when the paused output cannot be proven. | Test a real microphone, phone, trusted speech model, AI account and playback output. See [voice setup](android/VOICE.md) and the [compatibility matrix](docs/quality/compatibility.md). |
 | Website · 017 FR-002 | Updated `web/site/src/Home.tsx` and `web/site/src/Download.tsx` to explain actual map, media, artwork and update behavior. Added a browser check for external mapping and parked installation. | Keep the static preview unchanged. Retest copy against the first approved regional catalog. |
 | Checkpoint · `2ea05a9` | Added this file, [README](README.md) discovery, [agent rules](AGENTS.md), staged review enforcement in `tools/review.py` and requirement checks in `tools/check_specs.py`. | Keep this file current in each implementation commit. |
 | Voice · `fb7796f`, `9c91bfc` | [Voice guide](android/VOICE.md) and [silent simulated demo](docs/media/voice.mp4). `voice/VoicePulse.kt`, `voice/LiquidMetal.kt` and `voice/VoiceOrb.kt` show cyan during speech and violet during processing and replies. The final fix removes the square halo at full input. | Test cabin noise, real recognition callbacks and sustained rendering. Only spoken fuel reviews currently have speech-engine word timing. Text proposals use a pulse. |
@@ -56,6 +55,7 @@ The following are local development results. They span multiple snapshots. None 
 
 | Check | Last observed result and reproduction |
 |---|---|
+| Android 10 baseline | 35 targeted JVM checks passed for wake, provider requests, preferences, offline commands and call recovery. Dashboard and installer simulations passed 42 checks across API 29–35. Two legacy voice and four interruption simulations passed on 29–30. A separate synthetic speech check recognized “Hey Cultus” and “Hey XYZ” with three of four generated voices each. Cabin accuracy remains unverified. |
 | Android release variant | Strict Gradle build passed 320 tests in 46 suites on Android sources at `9c91bfc`. Lint reported zero errors and 32 warnings. Verified the unsigned ARM64 package and 16 KiB alignment. Run `(cd android && ./gradlew --dependency-verification strict --max-workers=2 -PversionName=1.2.3 -PversionCode=1002003 :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease)`. |
 | Android debug | Passed 327 tests in 49 suites on the Android sources at `9c91bfc`, including seven SDK 35 Robolectric tests for the cockpit, cancellation, lock, missing GPS permission and installer recovery. Run `(cd android && ./gradlew --dependency-verification strict --max-workers=2 :app:testDebugUnitTest)`. |
 | Voice rendering | Six `VoiceOrbTest` checks passed. A separate sweep of 480 frames found transparent borders and opaque centers at 112 and 192 pixels. The 11-second H.264 clip decoded all 264 frames. Simulated levels provide no timing measurement on hardware. |
@@ -181,7 +181,7 @@ The following are local development results. They span multiple snapshots. None 
 
 | ID | Scope | Status | Evidence and remaining work |
 |---|---|---|---|
-| 008 FR-001 | Voice activation and status | In progress | `VoiceJourneyTest.kt` simulates push-to-talk, cancellation and lock. `voice/VoiceOrbTest.kt`, `voice/VoiceButtonTest.kt` and `voice/WakeTest.kt` cover individual behaviors. Verify real wheel events and mic release on interruptions. |
+| 008 FR-001 | Voice activation and status | In progress | `VoiceJourneyTest.kt` simulates push-to-talk, cancellation and lock. `voice/VoiceOrbTest.kt`, `voice/VoiceButtonTest.kt`, `voice/WakeTest.kt`, `LegacyVoiceJourneyTest` and `WakeInterruptionsTest` cover local activation, missing recognition and interruptions. Verify real wheel events and mic release on interruptions. |
 | 008 FR-002 | Offline commands and touch fallback | Complete | `voice/OfflineSpeechTest.kt` exercises volume, mute, playback, next, Home and cancel. `Cockpit.kt` dispatches locally and `DockLayoutTest.kt` checks all eight controls. |
 | 008 FR-003 | Per-driver provider selection | Complete | `voice/VoicePage.kt` discloses destination, shared text and costs before replacing one setup. `voice/ProviderTest.kt` checks all five protocols and driver binding with fixtures. |
 | 008 FR-004 | Protected provider credentials | In progress | `voice/VoiceVault.kt` and `voice/ProviderTest.kt` cover owner binding, HTTPS and keyless loopback. Verify hardware-backed storage, lock interruption and removal on a panel. |

@@ -46,7 +46,7 @@ internal fun SpeechSettings(cockpit: Cockpit, choose: () -> Unit) {
     var removing by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Offline English", style = MaterialTheme.typography.titleMedium)
-        Text("Android on-device speech takes priority. On panels without it, Vosk can run short local commands. " +
+        Text("On Android 10 and 11, install English for voice commands and optional AI requests. Android 12+ can also use built-in on-device speech. " +
             "Tap Voice to start or cancel. Wake listening is off by default.")
         if (pack.importing) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -96,23 +96,41 @@ internal fun SpeechSettings(cockpit: Cockpit, choose: () -> Unit) {
 
 @Composable
 private fun WakeSettings(cockpit: Cockpit) {
-    if (android.os.Build.VERSION.SDK_INT < 31) return
+    if (android.os.Build.VERSION.SDK_INT < 29) return
     val screen by cockpit.screen.collectAsState()
     var show by remember { mutableStateOf(false) }
     OutlinedButton(onClick = { show = !show }) {
         Text(if (show) "Hide wake options" else "Local wake phrase · Off")
     }
     if (!show) return
-    Text("Start a single session on Home. The microphone listens locally for up to five minutes. " +
-        "Say your phrase, wait for Listening, then give one offline command. Anyone nearby can speak. " +
-        "No audio is saved or sent. Tap Stop to turn the mic off.")
+    val saved by cockpit.savedWake.collectAsState(initial = null)
+    var custom by remember(saved) { mutableStateOf(saved.orEmpty()) }
+    val phrase = WakePhrase.custom(custom)
+    var extended by remember { mutableStateOf(false) }
+    Text("Choose Hey or Hello and one to three English words. Try Hey Cultus or Hey XYZ. " +
+        "If a name is hard to recognize, try another spelling. Only this driver’s phrase is saved.")
+    OutlinedTextField(value = custom, onValueChange = { if (it.length <= 40) custom = it },
+        label = { Text("Custom wake phrase") }, singleLine = true,
+        isError = custom.isNotEmpty() && phrase == null)
+    Row {
+        OutlinedButton(enabled = phrase != null && phrase.words != saved,
+            onClick = { phrase?.let { cockpit.saveWake(it) } }) { Text("Save phrase") }
+        if (saved != null) TextButton(onClick = { cockpit.saveWake(null) }) { Text("Forget") }
+    }
+    Text("The mic listens locally for up to five minutes. Say your phrase, wait for Listening, " +
+        "then give one command. Anyone nearby can speak. No audio is saved or sent. Tap Stop to cancel.")
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Checkbox(checked = extended, onCheckedChange = { extended = it })
+        Text("Allow a named AI request after wake for this session. Only the approved command text goes to your enabled provider.")
+    }
     when {
         !screen.phone.observed -> Text("Requires the Phone call indicator and working call detection.")
         cockpit.navigation.active != null -> Text("Available after guidance ends.")
-        else -> WakePhrase.entries.forEach { phrase ->
-            OutlinedButton(onClick = { cockpit.startWake(phrase) }) {
-                Text("Listen for “${phrase.words}”")
+        else -> (listOfNotNull(saved?.let(WakePhrase::custom)) + WakePhrase.entries)
+            .distinctBy { it.words }.forEach { choice ->
+                OutlinedButton(onClick = { cockpit.startWake(choice, extended) }) {
+                    Text("Listen for “${choice.words}”")
+                }
             }
-        }
     }
 }

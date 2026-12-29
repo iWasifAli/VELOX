@@ -11,31 +11,35 @@ import org.json.JSONObject
 import work.velox.launcher.LocalCommand
 import work.velox.launcher.localCommand
 
-// Full, high-confidence results only. This recognizer cannot activate providers, phone or apps.
-internal fun finalWords(raw: String, minimum: Double): String? = runCatching {
+// Accept a final word list only if every word agrees with its text and meets the threshold.
+internal fun finalWords(raw: String, minimum: Double, limit: Int = 3): String? = runCatching {
     require(raw.length in 1..8192)
     val result = JSONObject(raw)
     val words = result.getJSONArray("result")
-    require(words.length() in 1..3)
+    require(words.length() in 1..limit)
     val text = (0 until words.length()).joinToString(" ") {
         val token = words.getJSONObject(it)
         val confidence = token.get("conf") as Number
         require(confidence.toDouble() in minimum..1.0)
-        token.get("word") as String
+        (token.get("word") as String).also {
+            require(it.length in 1..48 && it.all { c -> c.isLetterOrDigit() || c == '\'' })
+        }
     }
     require(text == result.get("text"))
     text
 }.getOrNull()
 
-internal fun offlineCommand(raw: String): String? {
-    val text = finalWords(raw, 0.85) ?: return null
+// The separate wake detector never enters this path. Push-to-talk and an explicitly
+// extended post-wake session use the same dispatch and consent checks on every OS.
+internal fun offlineCommand(raw: String, extended: Boolean = false): String? {
+    val text = finalWords(raw, 0.85, if (extended) 28 else 3) ?: return null
     return when (text) {
         "home" -> "dashboard"
         "silence music" -> "mute"
         "sound on", "sound back on" -> "unmute"
         "stop music" -> "pause"
         "cancel", "never mind" -> "cancel"
-        else -> text.takeIf { localCommand(it) !in listOf(null, LocalCommand.Maps) }
+        else -> text.takeIf { extended || localCommand(it) !in listOf(null, LocalCommand.Maps) }
     }
 }
 

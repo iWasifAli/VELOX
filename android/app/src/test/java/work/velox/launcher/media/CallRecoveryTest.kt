@@ -22,6 +22,7 @@ class CallRecoveryTest {
         assertEquals(RecoveryAction.Pause, sample(250, ringing, true))
         assertEquals(RecoveryAction.None, sample(500, call))
         assertTrue(guard.blocked)
+        assertTrue(guard.automaticPending)
     }
 
     @Test fun simultaneousCallAndGuidanceWaitForOneQuietIntervalAndRestoreOnce() {
@@ -53,6 +54,37 @@ class CallRecoveryTest {
             sample(1000, idle)
             assertEquals(RecoveryAction.None, sample(2000, idle))
         }
+    }
+
+    @Test fun anUnverifiableOutputOnlyOffersManualPlayWhileQuietAndNeverResumes() {
+        val manual = track.copy(output = null)
+        sample(0, idle, true, sound = manual)
+        assertEquals(RecoveryAction.Pause, sample(250, call, true, sound = manual))
+        assertTrue(guard.watching)
+        assertFalse(guard.automaticPending)
+        assertEquals(RecoveryAction.None, sample(500, idle, sound = manual, quiet = false))
+        assertEquals(RecoveryAction.None, sample(750, idle, sound = manual))
+        assertEquals(RecoveryAction.None, sample(1749, idle, sound = manual))
+        assertEquals(RecoveryAction.OfferPlay, sample(1750, idle, sound = manual))
+        assertEquals(RecoveryAction.OfferPlay, sample(3500, idle, sound = manual))
+        assertEquals(RecoveryAction.None, sample(5500, idle, sound = manual))
+        assertFalse(guard.watching)
+    }
+
+    @Test fun aManualCueCannotSurviveCancellationOrBecomeAnAutomaticReturn() {
+        val manual = track.copy(output = null)
+        for (next in listOf(null, manual.copy(owner = "other"), manual.copy(session = 41), track, manual)) {
+            sample(0, idle, true, sound = manual)
+            sample(250, call, true, sound = manual)
+            sample(500, idle, sound = manual)
+            assertEquals(RecoveryAction.OfferPlay, sample(1500, idle, sound = manual))
+            if (next == manual) guard.discard()
+            assertEquals(RecoveryAction.None, sample(1750, idle, sound = next))
+            assertFalse(guard.watching)
+        }
+        assertEquals("Check output · Tap Play", MusicState(local = true, offerPlay = true).playback)
+        assertEquals("Playing", MusicState(local = true, playing = true, offerPlay = true).playback)
+        assertEquals("Paused", MusicState(offerPlay = true).playback)
     }
 
     @Test fun audioHintsAndUnknownStatusNeverAuthorizeResumption() {

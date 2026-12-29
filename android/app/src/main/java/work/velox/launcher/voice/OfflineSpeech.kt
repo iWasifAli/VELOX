@@ -30,6 +30,7 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
     var waiting by mutableStateOf<WakePhrase?>(null)
         private set
     private var releaseWatcher: (() -> Unit)? = null
+    private var releaseRecordingWatch: (() -> Unit)? = null
     var importing by mutableStateOf(false)
         private set
     var pending by mutableStateOf<Uri?>(null)
@@ -104,6 +105,8 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
     }
 
     private fun releaseInput() {
+        releaseRecordingWatch?.invoke()
+        releaseRecordingWatch = null
         microphone?.let {
             runCatching { it.stop() }
             runCatching { it.release() }
@@ -119,10 +122,10 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
         return speechHeadroom(info.availMem / MIB, info.threshold / MIB, info.lowMemory)
     }
 
-    private fun startMic(allowed: () -> Boolean, interrupted: (() -> Unit)?): AudioRecord {
+    private fun startMic(allowed: () -> Boolean, interrupted: () -> Unit, passive: Boolean = false): AudioRecord {
         check(allowed())
         // Passive wake detection must never monopolize playback focus.
-        if (interrupted != null) {
+        if (!passive) {
             lateinit var request: AudioFocusRequest
             request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
                 .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -139,25 +142,28 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
             .setBufferSizeInBytes(RATE).build()
         microphone = input
+        if (releaseWatcher != null && Build.VERSION.SDK_INT >= 29) {
+            releaseRecordingWatch = app.watchWakeInput(input) {
+                if (microphone === input) interrupted()
+            }
+        }
         input.startRecording()
         check(input.recordingState == AudioRecord.RECORDSTATE_RECORDING)
         preparing = false
         return input
     }
 
+    // Before Android 12 there is no mode-change listener. Check at each
+    // chunk (at most 80 ms of audio) before decoding either wake or command.
+    private fun checkWakeMode() {
+        if (Build.VERSION.SDK_INT < 31) check(audio?.mode == AudioManager.MODE_NORMAL)
+    }
+
     // A separate input and decoder discard all audio before activation. The normal
     // seven-second command only starts after capture and focus are reacquired.
     private suspend fun detect(model: Model, phrase: WakePhrase, allowed: () -> Boolean, interrupted: () -> Unit) {
         val input = withContext(Dispatchers.Main.immediate) {
-            if (Build.VERSION.SDK_INT < 31) error("Wake phrases require Android 12")
-            val manager = requireNotNull(audio)
-            val session = requireNotNull(listening)
-            val listener = AudioManager.OnModeChangedListener { mode ->
-                if (mode != AudioManager.MODE_NORMAL && listening === session) interrupted()
-            }
-            manager.addOnModeChangedListener(app.mainExecutor, listener)
-            releaseWatcher = { runCatching { manager.removeOnModeChangedListener(listener) } }
-            startMic(allowed, null)
+            startMic(allowed, interrupted, passive = true)
         }
         val samples = ShortArray(1280)
         val job = currentCoroutineContext().job
@@ -165,7 +171,7 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
             while (true) {
                 job.ensureActive()
                 // Bound native decoder state even in continuous noise.
-                Recognizer(model, RATE.toFloat()).use { decoder ->
+                Recognizer(model, RATE.toFloat(), phrase.grammar()).use { decoder ->
                     decoder.setWords(true)
                     var remaining = RATE * 30
                     while (remaining > 0) {
@@ -174,6 +180,7 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
                         check(count > 0)
                         remaining -= count
                         job.ensureActive()
+                        checkWakeMode()
                         if (decoder.acceptWaveForm(samples, count) && phrase.matches(decoder.result)) return
                     }
                 }
@@ -189,7 +196,7 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
         }
     }
 
-    private suspend fun recognize(pulse: VoicePulse, allowed: () -> Boolean, interrupted: () -> Unit, wake: WakePhrase?): String? {
+    private suspend fun recognize(pulse: VoicePulse, allowed: () -> Boolean, interrupted: () -> Unit, wake: WakePhrase?, extended: Boolean): String? {
         val job = currentCoroutineContext().job
         check(enoughMemory() && EnglishModel.valid(folder, job::ensureActive))
         LibVosk.vosk_set_log_level(-1)
@@ -217,8 +224,9 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
                         check(n > 0)
                         remaining -= n
                         job.ensureActive()
+                        if (wake != null) checkWakeMode()
                         pulse.pcm(samples, n)
-                        if (recognizer.acceptWaveForm(samples, n)) return offlineCommand(recognizer.result)
+                        if (recognizer.acceptWaveForm(samples, n)) return offlineCommand(recognizer.result, extended)
                     }
                     return null // No finalized utterance. Never act on a partial phrase.
                 } finally { samples.fill(0) }
@@ -226,14 +234,23 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
         }
     }
 
-    fun listen(pulse: VoicePulse, allowed: () -> Boolean, interrupted: () -> Unit, result: (String?) -> Unit, wake: WakePhrase? = null) {
+    fun listen(pulse: VoicePulse, allowed: () -> Boolean, interrupted: () -> Unit, result: (String?) -> Unit, wake: WakePhrase? = null, extended: Boolean = false) {
+        stop()
         waiting = wake
         preparing = true
         listening = scope.launch(start = CoroutineStart.LAZY) {
-            if (!engine.tryLock()) return@launch result(null)
+            val acquired = engine.tryLock()
             try {
+                if (!acquired) return@launch result(null)
                 val phrase = try {
-                    withContext(Dispatchers.IO) { recognize(pulse, allowed, interrupted, wake) }
+                    if (wake != null) {
+                        check(allowed())
+                        val session = coroutineContext.job
+                        releaseWatcher = app.watchWakeInterruptions(requireNotNull(audio)) {
+                            if (listening === session) interrupted()
+                        }
+                    }
+                    withContext(Dispatchers.IO) { recognize(pulse, allowed, interrupted, wake, wake == null || extended) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: LinkageError) { null } catch (_: Exception) { null }
@@ -241,7 +258,7 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
                 if (allowed()) result(phrase) else interrupted()
             } finally {
                 if (listening === coroutineContext.job) stop()
-                engine.unlock()
+                if (acquired) engine.unlock()
             }
         }
         listening?.start()

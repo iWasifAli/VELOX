@@ -6,7 +6,7 @@ Open **Settings → Phone and Bluetooth** after selecting a driver, unlocking th
 
 **Open phone app** asks Android for its dialer without passing a number. Choose the phone, check the intended contact and confirm the call there. The phone app owns its contacts, favorites and recent calls. VELOX does not import them. VELOX does not become the default dialer. **Open system Home** returns to the single detected system launcher. If neither a dialer nor a unique system launcher is available, **Browse installed apps** lets you look for the factory phone software.
 
-On supported Android 12 or newer panels, say **Open phone** or **Bluetooth settings** after tapping Voice. These local commands open the parked tools. A request such as “call Sam” prompts you to choose the recipient in the phone app. Voice commands cannot select a private favorite, share a number or place a call.
+With the verified English pack or Android on-device recognition, say **Open phone** or **Bluetooth settings** after tapping Voice. These local commands open the parked tools. A request such as “call Sam” prompts you to choose the recipient in the phone app. Voice commands cannot select a private favorite, share a number or place a call.
 
 ## Private phone favorites
 

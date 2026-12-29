@@ -34,6 +34,24 @@ class PreferencesTest {
         } finally { job.cancelAndJoin() }
     }
 
+    @Test fun aSavedWakePhraseNeverEnablesAnAudioSessionOrTransfersBetweenDrivers() = runBlocking {
+        val job = SupervisorJob()
+        fun store(name: String) = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + job)
+        ) { temp.root.resolve("$name.preferences_pb") }
+        val local = store("local")
+        val one = Preferences(local)
+        try {
+            val phrase = requireNotNull(work.velox.launcher.voice.WakePhrase.custom("Hey Cultus"))
+            one.setWakePhrase(phrase)
+            assertEquals("hey cultus", Preferences(local).wakePhrase.first())
+            assertNull(Preferences(store("other")).wakePhrase.first())
+            assertFalse(one.voiceButton())
+            one.setWakePhrase(null)
+            assertNull(Preferences(local).wakePhrase.first())
+        } finally { job.cancelAndJoin() }
+    }
+
     @Test fun reducedMotionIsLocalToEachDriverAndSurvivesReopening() = runBlocking {
         val job = SupervisorJob()
         fun store(name: String) = PreferenceDataStoreFactory.create(

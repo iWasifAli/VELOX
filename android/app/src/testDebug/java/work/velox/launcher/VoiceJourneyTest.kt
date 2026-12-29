@@ -16,11 +16,18 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSpeechRecognizer
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w1024dp-h600dp-land-mdpi")
+@Config(sdk = [33, 34, 35], qualifiers = "w1024dp-h600dp-land-mdpi")
 class VoiceJourneyTest {
-    @get:Rule val panel = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) internal val receiver = GrantReceiver()
+    @get:Rule(order = 1) val panel = createAndroidComposeRule<MainActivity>()
 
-    @Test fun listeningShowsAnOrbUntilCancelOrKeyguardInterruption() {
+    @Test
+    @Config(sdk = [31, 32], shadows = [Voice12Shadow::class])
+    fun androidTwelveOnDeviceRecognition() = verifyListening()
+
+    @Test fun listeningShowsAnOrbUntilCancelOrKeyguardInterruption() = verifyListening()
+
+    private fun verifyListening() {
         shadowOf(panel.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
         ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
         val orb = panel.onNodeWithTag("voice-orb")

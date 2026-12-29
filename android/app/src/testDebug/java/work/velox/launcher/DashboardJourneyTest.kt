@@ -13,9 +13,10 @@ import org.robolectric.annotation.Config
 import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w1024dp-h600dp-land-mdpi")
+@Config(sdk = [29, 30, 31, 32, 33, 34, 35], qualifiers = "w1024dp-h600dp-land-mdpi")
 class DashboardJourneyTest {
-    @get:Rule val panel = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) internal val receiver = GrantReceiver()
+    @get:Rule(order = 1) val panel = createAndroidComposeRule<MainActivity>()
 
     @Test fun firstLaunchKeepsTheDockAvailableAndProtectsParkedSettingsWithoutGps() {
         panel.onNodeWithText("Settings").assertIsDisplayed()

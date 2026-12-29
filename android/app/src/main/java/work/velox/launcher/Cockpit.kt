@@ -655,7 +655,7 @@ class Cockpit internal constructor(
     internal fun onlineAllowed(owner: String, requireLock: Boolean) =
         now.page == Page.Drive && drivers.cockpit === this && foreground && !now.listening &&
             !panel.busy && panel.microphoneGranted && (!requireLock || keyguard?.isDeviceSecure == true) &&
-            voiceProfile() == owner
+            voiceProfile() == owner && !calls.sample(panel.audioMode, phoneAccess()).busy
 
     internal fun voiceTarget(): Target {
         val local = music.screen.value
@@ -664,7 +664,8 @@ class Cockpit internal constructor(
     }
 
     internal fun performVoice(command: LocalCommand) {
-        if (!foreground || panel.busy || !panel.microphoneGranted || !unlocked()) return
+        if (!foreground || panel.busy || !panel.microphoneGranted || !unlocked() ||
+            drivers.cockpit !== this || calls.sample(panel.audioMode, phoneAccess()).busy) return
         when (command) {
             LocalCommand.Louder -> press(Dock.Louder)
             LocalCommand.Quieter -> press(Dock.Softer)
@@ -749,15 +750,27 @@ class Cockpit internal constructor(
         }
     }
 
+    internal val savedWake = preferences.wakePhrase
+    internal fun saveWake(phrase: WakePhrase?) {
+        if (!speechSettingsAllowed()) return
+        viewModelScope.launch {
+            try {
+                preferences.setWakePhrase(phrase)
+            } catch (_: IOException) {
+                offline.status = "Could not save the wake phrase."
+            }
+        }
+    }
+
     private fun wakeReady(profile: String, phone: PhoneState): Boolean =
-        Build.VERSION.SDK_INT >= 31 && foreground && panel.microphoneGranted && offline.installed &&
+        Build.VERSION.SDK_INT >= 29 && foreground && panel.microphoneGranted && offline.installed &&
             !offline.importing && now.page == Page.Drive && drivers.cockpit === this &&
-            wakeAllowed(phone, calls.idle(phoneAccess()), profile == voiceProfile() &&
-                trips.screen.value.journal?.guest == false, navigation.active != null)
+            // The journal opens on demand. voiceProfile already excludes guest and temporary sessions.
+            wakeAllowed(phone, calls.idle(phoneAccess()), profile == voiceProfile(), navigation.active != null)
 
     private fun wakeReady(profile: String) = wakeReady(profile, calls.sample(panel.audioMode, phoneAccess()))
 
-    internal fun startWake(phrase: WakePhrase) {
+    internal fun startWake(phrase: WakePhrase, extended: Boolean) {
         val profile = voiceProfile() ?: return
         if (!speechSettingsAllowed() || offline.importing || !offline.installed) return
         drive()
@@ -779,14 +792,17 @@ class Cockpit internal constructor(
             if (started != request) return@listen
             val valid = allowed()
             stopListening()
-            // This path cannot activate a provider, approve a proposal, or open another app.
-            val command = text?.let(::localCommand)
+            // Only the fresh command can reach this point. A wake phrase never grants consent.
+            val query = text?.takeIf { extended }?.let(::afterActivation)
+            val command = (query?.text ?: text)?.let(::localCommand)
             when {
                 !valid || !wakeReady(profile) || text == "cancel" -> notify("Wake off")
-                command == null || command == LocalCommand.Maps -> notify("Wake off · Use the dock")
-                else -> performVoice(command)
+                command == LocalCommand.Maps -> notify("Wake off · Use the dock")
+                command != null -> performVoice(command)
+                query != null -> assistant.ask(query)
+                else -> notify("Wake off · Use the dock")
             }
-        }, wake = phrase)
+        }, wake = phrase, extended = extended)
     }
 
     private fun listen() {
