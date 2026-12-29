@@ -79,3 +79,13 @@ it('keeps unbranded fallback bodies separate from dedicated studies for every se
   expect(previewModel(cultus.car, 2007, 'VXR')?.label).toBe('Generic hatchback')
   expect(previewModel(civic.car, 1900, '')).toBeUndefined()
 })
+
+it('keeps old saves and ignores untrusted appearances without losing a valid selection', () => {
+  const car = { id: identity(cultus.car), year: 2007, variant: '', paint: 'Silver' }
+  const defaults = { finish: 'Original', wheels: 'Original', badge: 'None' }
+  expect(restore(JSON.stringify(car))).toMatchObject(defaults)
+  expect(restore(JSON.stringify({ ...car, finish: '__proto__', wheels: ['Bright'], badge: 'logo' })))
+    .toMatchObject({ ...cultus, ...defaults })
+  const look = { finish: 'Satin', wheels: 'Graphite', badge: 'Model' }
+  expect(restore(JSON.stringify({ ...car, ...look, src: 'other' }))).toEqual({ ...cultus, ...look })
+})

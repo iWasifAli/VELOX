@@ -1,14 +1,19 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { colors } from './catalog'
+import type { Selection } from './catalog'
+import { paintBody, paintWheels, reviewedRuns, splitWheels } from './garageMaterials'
 import { bodyPaint, finish, floorShadow, studioEnvironment } from './studioLighting'
 
 // These GLBs are bundled, untextured PBR meshes. No external texture or decoder service.
 export async function createStudio(canvas: HTMLCanvasElement, asset: string, signal: AbortSignal) {
   const bytes = await fetch(import.meta.env.BASE_URL + 'models/' + asset + '.glb', { signal })
   if (!bytes.ok) throw new Error('Missing model')
-  const { scene: car } = await new GLTFLoader().parseAsync(await bytes.arrayBuffer(), '')
+  const buffer = await bytes.arrayBuffer()
+  const runs = await reviewedRuns(asset, buffer)
+  signal.throwIfAborted()
+  const { scene: car } = await new GLTFLoader().parseAsync(buffer, '')
+  const wheels = splitWheels(car, runs)
   signal.throwIfAborted()
   const compact = ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4) <= 2
   const renderer = new THREE.WebGLRenderer({
@@ -34,8 +39,10 @@ export async function createStudio(canvas: HTMLCanvasElement, asset: string, sig
     scene.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         geometry.add(o.geometry)
-        materials.add(o.material)
-        if (o.material instanceof THREE.MeshBasicMaterial) o.material.map?.dispose()
+        for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
+          materials.add(material)
+          if (material instanceof THREE.MeshBasicMaterial) material.map?.dispose()
+        }
       }
     })
     geometry.forEach((g) => g.dispose())
@@ -115,12 +122,10 @@ export async function createStudio(canvas: HTMLCanvasElement, asset: string, sig
   }
   return {
     reset,
-    recolor(hex: string) {
-      paint.color.set(hex)
-      const silver = hex === colors.Silver
-      const white = hex === colors.White
-      paint.metalness = silver ? 0.66 : white ? 0.12 : 0.32
-      paint.roughness = silver ? 0.3 : 0.26
+    supportsWheels: Boolean(wheels),
+    recolor(color: Selection['paint'], finish: Selection['finish'], metal: Selection['wheels']) {
+      paintBody(paint, color, finish)
+      if (wheels) paintWheels(wheels, metal)
       draw()
     },
     adjust(key: string) {

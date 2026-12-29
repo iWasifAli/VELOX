@@ -310,6 +310,12 @@
     padding-block: 12px;
   }
 }
+@media (min-width: 781px) {
+  /* Let the studio set the row height. More matches scroll within the catalog. */
+  .catalog {
+    contain: size;
+  }
+}
 @media (max-width: 780px) {
   .garage {
     width: 90%;
@@ -419,4 +425,46 @@
   border-radius: 12px;
   font-size: 13px;
   pointer-events: none;
+}
+
+/* The text plate stays clear of the orbit controls in either view. */
+.car-tag {
+  position: absolute;
+  left: 0;
+  bottom: 6px;
+  max-width: 90%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  border: 1px solid #afcaeb70;
+  border-radius: 6px;
+  background: linear-gradient(#213952, #081221);
+  box-shadow: 0 3px 10px #0003;
+  padding: 5px 12px;
+  color: #edf6ff;
+  font: 650 13px var(--head);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.turntable:fullscreen .car-tag {
+  left: 16px;
+  bottom: 16px;
+}
+.appearance {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.3fr;
+  gap: 10px;
+  margin: 12px 0;
+}
+.appearance label {
+  margin: 0;
+}
+@media (max-width: 520px) {
+  .appearance {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .appearance label:last-child {
+    grid-column: 1 / -1;
+  }
 }

@@ -11,7 +11,20 @@ export const colors = {
   Black: '#23262F',
   Green: '#118578',
 }
-export type Selection = { car: Car; year: number; variant: string; paint: keyof typeof colors }
+export const finishes = ['Original', 'Gloss', 'Satin', 'Matte'] as const
+export const wheelFinishes = ['Original', 'Bright', 'Graphite', 'Bronze'] as const
+const badges = ['None', 'Make', 'Model'] as const
+export type Selection = {
+  car: Car
+  year: number
+  variant: string
+  paint: keyof typeof colors
+  finish: (typeof finishes)[number]
+  wheels: (typeof wheelFinishes)[number]
+  badge: (typeof badges)[number]
+}
+export const standard = { finish: 'Original', wheels: 'Original', badge: 'None' } as const
+
 export const identity = (car: Car) =>
   [car.make, car.model, car.generation, car.from, car.to, car.market].join('|')
 export function artwork(car: Car, year: number, variant = '') {
@@ -49,6 +62,7 @@ export function previewModel(car: Car, year: number, variant: string) {
   }
 }
 export const civic: Selection = {
+  ...standard,
   car: vehicles.find(
     (car) =>
       car.make === 'Honda' && car.model === 'Civic' && car.generation === 'X (FC)' && car.from === 2016,
@@ -62,6 +76,7 @@ const series = vehicles.filter(
   (car) => car.make === 'Suzuki' && car.model === 'Cultus' && car.from <= 2007 && car.to >= 2007,
 )
 export const cultus: Selection = {
+  ...standard,
   car: {
     ...series[0],
     from: 2007,
@@ -124,7 +139,7 @@ export const key = 'velox.garage.v1'
 export function restore(raw: string | null): Selection | null {
   if (!raw) return null
   try {
-    const { id, year, variant, paint } = JSON.parse(raw)
+    const { id, year, variant, paint, finish, wheels, badge } = JSON.parse(raw)
     const car = [cultus.car, ...vehicles].find((c) => identity(c) === id)
     if (
       car &&
@@ -133,7 +148,12 @@ export function restore(raw: string | null): Selection | null {
       typeof paint === 'string' &&
       Object.hasOwn(colors, paint)
     )
-      return { car, year, variant, paint: paint as Selection['paint'] }
+      return {
+        car, year, variant, paint: paint as Selection['paint'],
+        finish: finishes.find(value => value === finish) ?? standard.finish,
+        wheels: wheelFinishes.find(value => value === wheels) ?? standard.wheels,
+        badge: badges.find(value => value === badge) ?? standard.badge,
+      }
   } catch {
     /* A stale or damaged preview should never block the catalog. */
   }

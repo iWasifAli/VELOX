@@ -18,6 +18,14 @@ Open the loopback URL printed by Vite. No hosted credentials are required to exp
 
 The hero and six theme concepts use lightweight artwork. The garage searches the shared `assets/vehicles/pakistan.json` catalog locally. The local 2016–2018 Civic X and 2007 Cultus have dedicated studies labeled as work in progress. Each uses a matching WebP poster and loads its GLB only on **3D view**. The Oriel and unspecified Civic X use the Civic study. The Cultus study leaves trim unspecified. All other trims and vehicles use a clearly labeled generic body preview with their actual selection and live paint controls. See the [artwork release gate](../../docs/quality/release-criteria.md). A preview saved in this browser may be visible to other people using it. Clear it separately from signing out. The browser never changes the Android profile’s primary car.
 
+## Customize a parked preview
+
+Choose a paint color and **Gloss**, **Satin** or **Matte** finish, then try **Bright**, **Graphite** or **Bronze** wheel faces. **Original** restores the studio finish for the chosen paint or the model’s original wheels. The removable **Text badge** shows the selected make or model over either view. It uses plain text and leaves the artwork label visible.
+
+Use **Save preview** to keep one selection in this browser. **Revert appearance** restores the saved look for this vehicle or the starting look for a new selection, keeping year and trim edits. Old saves open with original finishes and no text badge. Without WebGL the reference image keeps its original colors. Settings and the badge still work.
+
+The [Three.js studio](src/studio.ts) redraws on demand. [Reviewed index groups](src/garageMaterials.ts) separate wheel faces from trim without copying or rewriting geometry. They require a matching model digest and Web Crypto, available over HTTPS or loopback. If verification is unavailable, the original wheels remain visible. On every model revision recheck the groups and SHA-256 pins against the Android garage, then run the [surface tests](src/garageMaterials.test.ts) and the Pages browser checks.
+
 ## GitHub Pages preview
 
 Run `npm run build:pages` in `web/site` and publish the **contents** of `dist-pages/VELOX/` at the project site’s `/VELOX/` path. Include `.nojekyll`, `licenses.txt` and all route directories. This is a static, public preview. It ignores local environment files and injected Vite settings, uses monograms, and disables account access, pairing services and APK links. A local QR decode only recognizes links from this origin under `/VELOX/scan` with or without a trailing slash.

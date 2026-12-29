@@ -17,6 +17,9 @@ import {
   colors,
   cultus,
   families,
+  finishes,
+  wheelFinishes,
+  standard,
   identity,
   key,
   makes,
@@ -41,7 +44,14 @@ function Badge({ make }: { make: string }) {
   )
 }
 
-function Viewer({ asset, label, color, onFail }: { asset: string; label: string; color: string; onFail: () => void }) {
+function Viewer({ asset, label, choice, onFail, onWheels }: {
+  asset: string
+  label: string
+  choice: Selection
+  onFail: () => void
+  onWheels: (available: boolean) => void
+}) {
+  const { paint, finish, wheels } = choice
   const canvas = useRef<HTMLCanvasElement>(null)
   const [viewer, setViewer] = useState<Awaited<ReturnType<typeof createStudio>> | null>(null)
   const [large, enlarge] = useState(false)
@@ -53,7 +63,10 @@ function Viewer({ asset, label, color, onFail }: { asset: string; label: string;
       .then(async ({ createStudio }) => {
         if (!canvas.current || controller.signal.aborted) return
         const studio = await createStudio(canvas.current, asset, controller.signal)
-        if (!controller.signal.aborted) setViewer(studio)
+        if (!controller.signal.aborted) {
+          setViewer(studio)
+          onWheels(studio.supportsWheels)
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) onFail()
@@ -67,10 +80,10 @@ function Viewer({ asset, label, color, onFail }: { asset: string; label: string;
       display?.removeEventListener('webglcontextlost', onFail)
       controller.abort()
     }
-  }, [asset, onFail])
+  }, [asset, onFail, onWheels])
   useEffect(() => {
-    viewer?.recolor(color)
-  }, [viewer, color])
+    viewer?.recolor(paint, finish, wheels)
+  }, [viewer, paint, finish, wheels])
   return (
     <>
       <canvas
@@ -131,6 +144,8 @@ function initialPreview() {
 export default function Garage() {
   const [saved, setSaved] = useState(initialPreview)
   const [choice, setChoice] = useState(saved ?? civic)
+  const [initial, setInitial] = useState(choice)
+  const [wheelsAvailable, setWheelsAvailable] = useState(true)
   const [query, setQuery] = useState('')
   const [make, setMake] = useState('')
   const [yearFilter, setYearFilter] = useState(0)
@@ -140,11 +155,22 @@ export default function Garage() {
   const modelUnavailable = useCallback(() => fail(true), [])
   const [limit, setLimit] = useState(24)
   const preview = useRef<HTMLElement>(null)
-  const { car, year, variant, paint } = choice
+  const { car, year, variant, paint, finish, wheels, badge } = choice
+  const text = badge === 'Make' ? car.make : badge === 'Model' ? car.model : null
+  const previous = saved?.car === car ? saved : initial
+  const edited = paint !== previous.paint || finish !== previous.finish ||
+    wheels !== previous.wheels || badge !== previous.badge
   const model = previewModel(car, year, variant)
   const asset = model?.asset
+  const interactive = Boolean(asset && three && !badModel)
+  const wheelWarning = interactive && !wheelsAvailable
   const matches = search(query, make, yearFilter)
+  function edit(change: Partial<Omit<Selection, 'car'>>) {
+    setChoice({ ...choice, ...change })
+    setMessage('')
+  }
   function select(next: Selection) {
+    setInitial(next)
     setChoice(next)
     setMessage('')
     fail(false)
@@ -241,7 +267,7 @@ export default function Garage() {
               <button
                 key={identity(item)}
                 aria-pressed={car === item}
-                onClick={() => select({ car: item, year: y, variant: '', paint })}
+                onClick={() => select({ ...standard, car: item, year: y, variant: '', paint })}
               >
                 <Badge make={item.make} />
                 <span>
@@ -285,13 +311,17 @@ export default function Garage() {
                   <span>You can save this selection while the artwork is being made.</span>
                 </div>
               ) : three && !badModel ? (
-                <Viewer label={model.label} asset={asset} key={asset} color={colors[paint]} onFail={modelUnavailable} />
+                <Viewer label={model.label} asset={asset} key={asset} choice={choice}
+                  onFail={modelUnavailable} onWheels={setWheelsAvailable} />
               ) : (
                 <img
                   key={asset}
                   src={import.meta.env.BASE_URL + 'models/' + asset + '.webp'}
                   alt={model.generic ? model.label + ' preview' : car.make + ' ' + car.model + ' ' + car.generation + ' studio render'}
                 />
+              )}
+              {text && (
+                <span role="img" aria-label={'Text badge · ' + text} className="car-tag">{text}</span>
               )}
             </div>
             {asset && (
@@ -332,9 +362,8 @@ export default function Garage() {
                 <select
                   value={year}
                   onChange={(e) => {
-                    setChoice({ ...choice, year: +e.target.value })
+                    edit({ year: +e.target.value })
                     fail(false)
-                    setMessage('')
                   }}
                 >
                   {modelYears(car).map((y) => (
@@ -347,9 +376,8 @@ export default function Garage() {
                 <select
                   value={variant}
                   onChange={(e) => {
-                    setChoice({ ...choice, variant: e.target.value })
+                    edit({ variant: e.target.value })
                     fail(false)
-                    setMessage('')
                   }}
                 >
                   <option value="">Unspecified</option>
@@ -368,22 +396,43 @@ export default function Garage() {
                     title={name}
                     aria-pressed={name === paint}
                     aria-label={name}
-                    onClick={() => {
-                      setChoice({ ...choice, paint: name as Selection['paint'] })
-                      setMessage('')
-                    }}
+                    onClick={() => edit({ paint: name as Selection['paint'] })}
                   >
                     <i style={{ background: color }} />
                   </button>
                 ))}
               </div>
             </div>
-            <p>
+            <div className="appearance">
+              <label>
+                Paint finish
+                <select value={finish} onChange={e => edit({ finish: e.target.value as Selection['finish'] })}>
+                  {finishes.map(value => <option key={value}>{value}</option>)}
+                </select>
+              </label>
+              <label>
+                Wheel faces
+                <select value={wheels} onChange={e => edit({ wheels: e.target.value as Selection['wheels'] })}>
+                  {wheelFinishes.map(value => <option key={value}>{value}</option>)}
+                </select>
+              </label>
+              <label>
+                Text badge
+                <select value={badge} onChange={e => edit({ badge: e.target.value as Selection['badge'] })}>
+                  <option value="None">No badge</option>
+                  <option value="Make">Make · {car.make}</option>
+                  <option value="Model">Model · {car.model}</option>
+                </select>
+              </label>
+            </div>
+            <p role="status">
               {!asset
                 ? 'Paint preview is limited to the swatch.'
-                : three && !badModel
-                  ? 'Paint is shown on the model.'
-                  : 'Switch to 3D to see your paint on the car.'}{' '}
+                : wheelWarning
+                  ? 'Only paint is shown. Wheel finishes are unavailable for this model or browser.'
+                  : interactive
+                    ? 'Paint and wheel finishes appear in 3D.'
+                    : 'The image keeps its original colors. Open 3D to see paint and wheel finishes.'}{' '}
               {model?.generic
                 ? 'The body style represents this vehicle category. Details may differ from your car.'
                 : 'Years and trims are approximate.'}
@@ -393,6 +442,13 @@ export default function Garage() {
                 <Save />
                 Save preview
               </button>
+              {edited && (
+                <button className="text-link" onClick={() => edit({
+                  paint: previous.paint, finish: previous.finish, wheels: previous.wheels, badge: previous.badge,
+                })}>
+                  Revert appearance
+                </button>
+              )}
               {saved && (
                 <button className="text-link" onClick={() => save(null)}>
                   Clear saved

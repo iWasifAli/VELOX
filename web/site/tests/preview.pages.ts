@@ -22,15 +22,28 @@ test('static project routes survive refresh and load both models below /VELOX/',
   await page.reload()
   await expect(page).toHaveURL(baseURL + 'garage/')
   await expect(page).toHaveTitle(/Vehicle garage/)
+  await expect(page.locator('.turntable img')).toHaveAttribute('src', '/VELOX/models/civic-x.webp', {
+    timeout: 15000,
+  })
   await expect(page.locator('.badge img')).toHaveCount(0)
-  await expect(page.locator('.turntable img')).toHaveAttribute('src', '/VELOX/models/civic-x.webp')
+  const models: string[] = []
+  page.on('request', request => {
+    if (request.url().endsWith('.glb')) models.push(new URL(request.url()).pathname)
+  })
   for (const model of ['civic-x', 'cultus-2007']) {
     const glb = page.waitForResponse(baseURL + 'models/' + model + '.glb')
     const name = model === 'civic-x' ? '3D view' : 'Silver Cultus · 2007'
     await page.getByRole('button', { name, exact: true }).click()
     expect((await glb).ok()).toBe(true)
     await expect(page.getByRole('button', { name: 'Reset view' })).toBeVisible({ timeout: 20000 })
+    await page.getByRole('combobox', { name: 'Paint finish' }).selectOption('Matte')
+    await page.getByRole('combobox', { name: 'Wheel faces' }).selectOption('Graphite')
+    await page.getByRole('combobox', { name: 'Text badge' }).selectOption('Make')
+    await expect(page.getByText(/Paint and wheel finishes appear in 3D/)).toBeVisible()
+    await expect(page.getByRole('img', { name: /Text badge · (Honda|Suzuki)/ })).toBeVisible()
+    await expect(page.locator('canvas.orbit')).toBeVisible()
   }
+  expect(models).toEqual(['/VELOX/models/civic-x.glb', '/VELOX/models/cultus-2007.glb'])
   await header.getByRole('link', { name: 'VELOX home' }).click()
   await expect(page).toHaveURL(baseURL!)
   await expect(page.locator('.landscape')).toBeVisible()
