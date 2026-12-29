@@ -1,6 +1,6 @@
 # Vehicle art and rendering
 
-Every real vehicle in the [catalog](vehicle-catalog.md) must look like the actual selected model and year. Apply this requirement to every make, generation, market, facelift, visible trim, theme, rendering tier and still image. A generic body with a matching color, name or badge is never acceptable. Keep fictional vehicles clearly named and selectable only in their own right. Separate personal uploads from the public collection.
+Every [catalog](vehicle-catalog.md) selection gets an interactive preview. Original generic designs illustrate body style and paint. A dedicated model claiming to depict a real car must match its make, generation, market, year, facelift and visible trim across every theme, rendering tier and still image. A matching paint color or badge proves no such match. Separate personal uploads from the public collection.
 
 ## From real references to cockpit
 
@@ -11,9 +11,11 @@ Every real vehicle in the [catalog](vehicle-catalog.md) must look like the actua
 5. **Review visual accuracy.** Compare front, side, rear and three-quarter renders with the documented references at comparable angles and scale. Check dimensions, proportions, body lines, windows, wheels, lamps, grille and trim before custom paint or parts. Compare all levels of detail and the poster. Capture discrepancies and require a dated reviewer decision tied to the exact asset version and vehicle scope. Recheck changes to geometry, image, mapping or allowed years.
 6. **Verify delivery.** Run the Khronos glTF Validator and inspect the result in the target viewers. Reject broken geometry, missing references or unsupported required extensions. Check normals, transparency, color space, transforms and material changes. Record installed size, memory, first display and sustained frame timings on the minimum panel. Technical validation alone cannot establish a visual match.
 
-## When art is missing
+## Generic previews and study boundaries
 
-During development, label a car-specific study as work in progress. For a vehicle with no such artwork, show **Model in preparation**. Keep search, selection, optional variant and paint available. Omit the vehicle from the dashboard until a valid match exists. Never borrow a nearby year, an unrelated car, a generic silhouette or the last loaded asset. Public release requires matching images and approved 3D coverage for every catalog generation and visible variant.
+Prepare a distinct original sedan, hatchback, SUV, pickup, van, wagon and coupe. Export each with its own poster, paint material and recognizable silhouette. Check each for rights, geometry, material response, proportions, wheel contact, orbit and lower-detail integrity. Select by the catalog’s `body` field and keep a clear visible and accessible “Generic [body style] preview” label across images, 3D, Home and restored choices. Avoid manufacturer-specific details that imply a verified match.
+
+Use dedicated assets only within their [documented scope](vehicle-catalog.md). During development, label each study as work in progress. For every unsupported selection, including a distinct trim, show its generic preview and preserve the selected identity and paint. Never borrow an adjacent year, another model or the previous selection. If rendering fails, keep the matching labeled poster and controls available. The seven generic styles provide launch coverage while further dedicated models remain on the backlog.
 
 ## Personal imports
 
@@ -22,7 +24,7 @@ Start with self-contained GLB models and transparent PNG badges as the proposed 
 ## Truth and interaction
 
 - Only validated fresh door and light signals may change live indicators. A closed-looking decorative mesh cannot imply a verified closed door. Use explicit unavailable state when necessary.
-- Restrict orbit, zoom, camera reset and lighting exploration to parked use. Keep scale, wheel grounding and material response coherent. Paint choice must not tint glass, chrome or lamps.
+- Restrict orbit, zoom, camera reset and lighting exploration to parked use. Paint must leave glass, chrome and lamps unchanged. Review clear-coat highlights and studio reflections as the car rotates. Check for crushed blacks, clipped whites, shimmering flakes, floating wheels and missing contact shadows on light and dark paint.
 - Render when content changes. Reuse the active scene and cached thumbnails. Avoid rendering an independent car in every list item. Stop hidden work, release unused resources and test re-entry after camera takeover.
 - Missing lighting, a rejected import or graphics initialization failure must preserve a usable cockpit. Reduce reflections, shadows, resolution and motion before showing the matching still. Never lower legibility to maintain 3D.
 

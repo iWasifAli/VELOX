@@ -11,7 +11,7 @@ Each row traces the [feature specifications](../product/requirements.md) and [no
 | Gate and features | Required evidence | Journeys | NFR IDs |
 |---|---|---|---|
 | Cockpit 001–003 | Six-theme gallery, fixed essential positions, both driver sides, lighting, motion and rich 3D on 2 GB | J01, J05, J10 | 001–005, 034–035 |
-| Vehicle identity 003, 017 | Approved model, matching image, real reference comparisons, permission and accuracy review for every catalog generation and visible year, market and trim change. No substitute art on any surface. | J05, J10, J12 | 004, 034–036, 040 |
+| Vehicle identity 003, 017 | Complete generic coverage of seven body styles, explicit labels, usable 3D and posters for every selection. Verify real references and permissions separately for each released dedicated model. | J05, J10, J12 | 004, 034–036, 040 |
 | Hardware and safety 014–015 | Camera and warning priority, stationary evidence boundaries, accurate instruments, factory exit and no interrupted-action replay | J01, J10 | 010–012, 017 |
 | Navigation and trips 004, 010 | Local setup, region download, search, alternatives, missed turns, spoken and visual guidance, coverage loss, journal and parking | J02, J08 | 009, 012–015, 031 |
 | Media and calls 005–007 | USB removal, phone and radio control or handoff, split and single phone reports, tuning scope, foreground guidance and manual pause respected | J03 | 002, 010, 012–013 |
@@ -27,16 +27,18 @@ Each row traces the [feature specifications](../product/requirements.md) and [no
 
 ## Vehicle coverage gate
 
-Require **100% coverage** of the [vehicle catalog](../design/vehicle-catalog.md). Run `python3 tools/check_art.py --release` against the [artwork register](../../assets/vehicles/artwork.json) and inspect the evidence behind every verified mapping. Check every model and image mapping, including boundary years, local and imported versions, facelifts and optional trim differences. Review the [actual side, front, rear and angled comparisons](../design/3d-guidelines.md), source and rights records, reviewer, date and asset version. Verify the selected car remains recognizable when rendered at lower detail or as a still. A missing image, wrong generation, generic substitute, pending study, unreviewed asset or unresolved distribution permission blocks public launch.
+Require **100% generic fallback coverage** across the [vehicle catalog](../design/vehicle-catalog.md). For each year, market and optional trim, verify a working generic 3D model and matching image for its `body` value, even if a detailed asset also exists. Check sedan, hatchback, SUV, pickup, van, wagon and coupe independently. Missing styles, absent or misleading labels, incorrect shapes and uncleared content fail acceptance. Exercise paint, orbit, reduced detail, stills, rapid changes and recovery without showing an old selection.
 
-The 2016–2018 Civic X and 2007 Cultus previews are work in progress. For all other selections, test “Model in preparation” and retained variant and paint controls. Exercise rapid selection changes and missing artwork without showing a previous car. Passing these development checks cannot satisfy the full coverage gate.
+Track dedicated coverage separately in the [artwork register](../../assets/vehicles/artwork.json). Before publishing a model as accurate, check every boundary year, market, facelift and visible trim against [actual side, front, rear and angled references](../design/3d-guidelines.md). Verify the poster, detail levels, source, permissions, reviewer, date and asset version. Run `python3 tools/check_art.py --release` and inspect the supporting evidence. A missing dedicated model goes on the backlog and uses the labeled generic preview. It does not delay launch.
+
+Both detailed studies remain unapproved. The local 2016–2018 Civic X study covers 1.8 Oriel or unspecified trim. The local 2007 Cultus study covers unspecified trim only. Verify the work-in-progress labels in development and test a different trim of each car. Unsupported trims must resolve to the correct generic body. An unapproved study cannot ship as a verified vehicle.
 
 ## Before a public release
 
 - Run every story’s independent test and all acceptance scenarios and success criteria. Resolve failed, blocked and unrun required checks. Priorities order private work within the complete first release.
 - Qualify physical devices against the [compatibility matrix](compatibility.md) and [performance protocol](performance.md). Record exact OS and firmware, storage and memory budgets, stationary evidence intervals, source freshness and accepted import limits.
 - Validate actual regional downloads, update frequency, free traffic coverage, weather permissions and attribution. Publish region-specific limitations and configure account allowances within the [service budget](../operations/service-operations.md).
-- Apply Apache 2.0 to VELOX-owned software. Verify redistribution terms separately for dependencies, artwork, logos, text, speech models, typography, maps and data. Provide all six design galleries. Any fictional vehicles remain independent selections.
+- Apply Apache 2.0 to VELOX-owned software. Verify redistribution terms separately for dependencies, artwork, logos, text, speech models, typography, maps and data. Provide all six design galleries and seven clearly labeled generic vehicle styles.
 - Complete [security and retention checks](../security/privacy-and-security.md), applicable privacy, driving and data-transfer reviews, provider eligibility and tested support and recovery procedures.
 - Exercise a new tag, changed tag, wrong signer, interrupted draft, stale version and unavailable credentials in an isolated release environment. Confirm every eligible test panel can discover the same approved stable release while signed out.
 - Complete the [delivery process](../operations/testing-and-delivery.md). A website may explain prerelease status while distribution remains closed. Confirm actual release metadata and a verified first-install package before enabling public download.

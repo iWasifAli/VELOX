@@ -61,14 +61,14 @@ A visitor uses the public garage to find their car, compare paint colors and sav
 
 **Why this priority** A driver should be able to assess the available vehicles and the accuracy of the artwork before installing VELOX or creating an account.
 
-**Independent Test** Visit `/garage` signed out on a phone and a parked panel. Compare both quick picks and a different generation against real references. Select a vehicle still awaiting artwork, change its variant and paint and save. Reload, request a 3D view and repeat with graphics and storage blocked.
+**Independent Test** Visit `/garage` signed out on a phone and a parked panel. Compare the two quick picks against references. Change to an unsupported trim and a different generation. Check the generic body label, paint and save. Reload, request 3D and repeat with graphics and storage blocked.
 
 **Acceptance Scenarios**
 
 1. **Given** a fresh visit, **When** the visitor uses a quick pick or searches the Pakistan catalog by name, alias, year or trim, **Then** the page shows matching identities and describes the available artwork before loading an interactive model.
 2. **Given** a selected vehicle, **When** the visitor changes paint and explicitly saves, **Then** the same browser can restore the choice after reload without changing a panel, publishing a vehicle or sending a profile update.
-3. **Given** a supported browser and available model, **When** the visitor requests 3D, **Then** the viewer shows only that specific vehicle in its selected paint. A prerelease study is clearly marked as work in progress.
-4. **Given** a missing model, unavailable graphics or blocked storage, **When** the visitor selects a car, **Then** search, variant and paint remain usable. Missing models show “Model in preparation” without unrelated art. No failed save is reported as successful.
+3. **Given** a supported browser, **When** the visitor requests 3D, **Then** the preview shows the selected paint and identifies the model as verified, a study in progress or a generic body style.
+4. **Given** an unsupported trim, unavailable graphics or blocked storage, **When** the visitor selects a car, **Then** search, variant and paint remain usable. Unsupported trims get a generic body preview. Graphics failure leaves a labeled poster. No failed save is reported as successful.
 
 ### Edge Cases
 
@@ -92,8 +92,8 @@ A visitor uses the public garage to find their car, compare paint colors and sav
 - **FR-007** Panel approval MUST require a valid signed-in driver, identification of the intended panel, explicit consent and confirmed service success. Passenger requests MUST remain separate, restricted and subject to driver approval.
 - **FR-008** Keep codes, tokens, personal email, camera frames and invitation secrets out of diagnostics and third-party tracking. Provide truthful recovery states when camera, release, login or pairing services are unavailable.
 - **FR-009** Preserve accessible names, contrast, keyboard navigation, visible focus, touch reach and reduced motion across phone, tablet, desktop, landscape and portrait panel layouts.
-- **FR-010** Provide quick picks, searchable Pakistani vehicles, model year, optional variant and paint selection. Every image and 3D view MUST match the actual generation, year, market and visible trim. Never use a generic or unrelated model. Only prerelease previews may show explicitly labeled studies of the specific vehicle.
-- **FR-011** Load the interactive vehicle only on request. On graphics failure show only a matching still if available. For a missing model show “Model in preparation” with no substitute art. Keep selection, variant, paint and saving available. Stop work when hidden and release the viewer on exit.
+- **FR-010** Provide quick picks, searchable Pakistani vehicles, model year, optional variant and paint selection. Match dedicated images and 3D views to the documented generation, year, market and visible trim. Label prerelease studies as work in progress. For all other choices, show the generic preview for the catalog body style and identify it visibly and accessibly as generic. Never claim that it depicts the actual vehicle.
+- **FR-011** Load the interactive vehicle only on request. When graphics fail, retain the matching labeled poster if available. Keep selection, variant, paint and saving available. Stop work when hidden and release the viewer on exit.
 - **FR-012** Let visitors save and clear a preview in the current browser without login. Explain shared-browser visibility and unavailable storage. Never send the saved choice to a driver profile, another device or the public catalog.
 
 ### Key Entities
@@ -111,7 +111,7 @@ A visitor uses the public garage to find their car, compare paint colors and sav
 - **SC-002** The download matrix gives every signed-out visitor the approved APK when available and zero package links for missing, invalid or unpublished releases.
 - **SC-003** No invalid code, unconfigured provider, cancelled operation or signed-out state reveals private account information or reports a successful connection.
 - **SC-004** All three QR input methods reject unrelated destinations and respect purpose, expiry and approval. Every camera stop, completed scan and page exit leaves zero active camera streams.
-- **SC-005** Every search fixture and quick pick returns the correct identity. Public acceptance requires reviewed 3D and matching images for 100% of catalog generations including visible year, market and trim changes. Tests find zero substitutes, zero interactive model requests before a 3D request and zero uploaded choices.
+- **SC-005** Every search fixture and quick pick returns the correct identity. Test all seven generic styles for 100% fallback coverage and verify every dedicated accuracy claim separately. Find zero mislabeled previews, zero interactive model requests before a 3D request and zero uploaded choices.
 - **SC-006** A saved selection and color survive reload in a storage-enabled browser. Clearing the preview removes it. With storage denied or graphics unavailable, the catalog remains usable and no false confirmation appears.
 
 ## Assumptions

@@ -10,7 +10,7 @@ A driver can use VELOX without an account. A driver with a free account can use 
 |---|---|
 | [001 · Launcher and dashboard](../../specs/001-launcher-dashboard/spec.md) | Enter Home, customize a stable dock and open installed apps, including the panel’s own projection app. |
 | [002 · Themes](../../specs/002-themes-personalization/spec.md) | Select six distinct designs. Keep reach, readability and driver preferences across day, night and reduced motion. |
-| [003 · Vehicle garage](../../specs/003-vehicle-garage/spec.md) | Find Pakistani cars offline. See the selected model year and variant accurately in 3D. Save multiple cars, choose a primary, customize paint, parts and badges, import personal artwork and distinguish live readings from decoration. |
+| [003 · Vehicle garage](../../specs/003-vehicle-garage/spec.md) | Find Pakistani cars offline. Preview every selection in 3D with a dedicated model or a labeled generic body style. Save multiple cars, choose a primary, customize paint, parts and badges, import personal artwork and distinguish live readings from decoration. |
 | [004 · Navigation](../../specs/004-navigation/spec.md) | Search, plan, follow and recover a route offline inside downloaded regions. Use live data where available. |
 | [005 · Media](../../specs/005-media-player/spec.md) | Browse a local or USB library, manage queues and control the actual active source. |
 | [006 · Sound](../../specs/006-audio-controls/spec.md) | Mute, adjust levels and recall presets with accurate output scope. |
@@ -41,15 +41,15 @@ A driver can use VELOX without an account. A driver with a free account can use 
 | [016 · Application updates](../../specs/016-application-updates/spec.md) | Discover each approved stable release on the next successful check. Every eligible panel receives the offer. Use Settings for progress, preferences and any required Android approval. Install only when safely parked. |
 | [017 · Public website](../../specs/017-public-website/spec.md) | Preview cars and themes, obtain the public APK when released, verify an account by email and scan panel or passenger invitations. |
 
-The responsive site in `web/site` serves `/`, `/garage`, `/download`, `/signup`, `/login`, `/account` and `/scan`. The prerelease garage has two model-specific studies in progress, the 2016–2018 Civic X and 2007 Cultus. Every other entry stays searchable and selectable with variant and paint controls while its artwork is in preparation. Public release requires reviewed models and matching images for every catalog generation and visible year or trim change. The current checkout has no production APK, authentication settings or live pairing service. Unavailable operations must show a truthful status. A browser reading a QR code cannot independently authorize a connection.
+The responsive site in `web/site` serves `/`, `/garage`, `/download`, `/signup`, `/login`, `/account` and `/scan`. The two unapproved garage studies cover local 2016–2018 Civic X with 1.8 Oriel or unspecified trim and local 2007 Cultus with unspecified trim. Other choices, including unsupported trims, get a clearly labeled generic body-style preview. Launch requires all seven styles and verified rights for distributed art. The [catalog](../design/vehicle-catalog.md) tracks further dedicated models as future work. The current checkout has no production APK, authentication settings or live pairing service. Unavailable operations must show a truthful status. A browser reading a QR code cannot independently authorize a connection.
 
 ## Access and failure behavior
 
 | Capability | Minimum access | If unavailable |
 |---|---|---|
 | Home, local audio, basic voice | Local installation and relevant permission or source | Keep touch controls and explain the affected feature |
-| Panel garage | Bundled [Pakistan catalog](../design/vehicle-catalog.md), parked editing, local profile | Preserve the identity, optional trim and paint. Show “Model in preparation” for a missing model and never substitute another car |
-| Website garage | Public browsing, browser storage for local saves | Keep search, variant and paint controls usable. Show a matching image if available, otherwise omit the vehicle art |
+| Panel garage | Bundled [Pakistan catalog](../design/vehicle-catalog.md), parked editing, local profile | Preserve the identity, optional trim and paint. Use a labeled generic body style when no approved model matches |
+| Website garage | Public browsing, browser storage for local saves | Keep search, variant and paint controls usable. Identify the poster and 3D view as generic, a study or verified |
 | Public map downloads | Internet and storage, signed out allowed | Preserve usable downloaded regions |
 | Routing inside a downloaded region | Local region and location for live position | Mark loss of position, keep route context |
 | Personal AI | Chosen provider, consent, reachable endpoint and local protection for any saved key | Keep local commands and the current provider choice |

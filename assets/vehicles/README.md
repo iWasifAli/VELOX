@@ -40,12 +40,15 @@ For release review, compare uncertain ranges and recent model changes with dated
 
 ## Artwork
 
-This file contains factual labels only. Logos, photographs and 3D models require separate provenance and redistribution rights for the intended market. Require a real visual match by generation, year, market and visible trim. Never substitute a generic body, nearby model or different vehicle. Keep personal imports private.
+The catalogue supplies factual labels and a `body` value for each entry. Provide a clearly labeled generic 3D preview and matching poster for every body style. Cover sedan, hatchback, SUV, pickup, van, wagon and coupe. These original designs illustrate silhouette and paint. Never present one as the selected real model. Keep personal imports private. Record redistribution rights separately for every model, image and mark.
 
-The browser offers work-in-progress studies for the local 2016–2018 Civic X and 2007 Cultus only. For other selections, show **Model in preparation** and retain variant and paint choices. Public release requires an approved 3D model and matching image for every catalog generation and visible year or trim change. See the [vehicle art requirements](../../docs/design/vehicle-catalog.md).
+The [artwork register](artwork.json) maps dedicated assets by make, model, generation, market, inclusive model years and `variants`. An empty string applies only to an unspecified trim. It is never a wildcard. Two original studies remain **unapproved**.
+
+- Local Honda Civic X (FC), 2016–2018, `1.8 Oriel i-VTEC CVT` or unspecified trim.
+- Local Suzuki Cultus, 2007, unspecified trim only. The overlapping carburetor and EFI entries share this preview.
+
+Use a generic preview for every other selection, including other trims, and retain the selected year, variant and paint. A later dedicated asset must match any visible trim differences before it can claim that variant. See the [vehicle art requirements](../../docs/design/vehicle-catalog.md).
 
 ## Checking artwork coverage
 
-The [artwork register](artwork.json) maps a make, model, generation, market and inclusive year range to a model and poster. A study is a work in progress. Before marking an asset verified, record the [visual checks and permissions](../../docs/design/3d-guidelines.md) for its exact scope in `assets/vehicles/reviews/<asset>.md`. Include each trim's visible differences or the evidence for a shared exterior.
-
-Run `python3 tools/check_art.py` from the repository root to inspect the mappings. Add `--list` to identify missing reviews by series and year. The `--release` check must pass before publication. It checks coverage and the presence of review records. A reviewer must still compare the actual geometry, trim, images and references.
+Run `python3 tools/check_art.py` from the repository root to inspect the mappings. Check complete generic coverage before release. Track additional dedicated models separately as future work. Before marking an asset verified, record the [visual checks and permissions](../../docs/design/3d-guidelines.md) in `assets/vehicles/reviews/<asset>.md`. Identify the exact model years, market and visible trim differences or document the evidence for a shared exterior. A reviewer must compare the actual geometry, trim, images and references.

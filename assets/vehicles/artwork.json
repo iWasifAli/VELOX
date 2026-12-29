@@ -7,7 +7,11 @@
     "from": 2016,
     "to": 2018,
     "asset": "civic-x",
-    "status": "study"
+    "status": "study",
+    "variants": [
+      "",
+      "1.8 Oriel i-VTEC CVT"
+    ]
   },
   {
     "make": "Suzuki",
@@ -17,7 +21,10 @@
     "from": 2007,
     "to": 2007,
     "asset": "cultus-2007",
-    "status": "study"
+    "status": "study",
+    "variants": [
+      ""
+    ]
   },
   {
     "make": "Suzuki",
@@ -27,6 +34,9 @@
     "from": 2007,
     "to": 2007,
     "asset": "cultus-2007",
-    "status": "study"
+    "status": "study",
+    "variants": [
+      ""
+    ]
   }
 ]

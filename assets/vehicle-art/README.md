@@ -1,19 +1,27 @@
 # Vehicle selector art
 
-The website offers two original exterior studies for Pakistan, the local 2016–2018 Honda Civic X and the 2007 Suzuki Cultus. Their dimensions and details still need [visual accuracy review](../../docs/design/3d-guidelines.md). Neither uses manufacturer CAD, brand logos or licensed textures. Keep the studies within the vehicle and year scopes in the [artwork register](../vehicles/artwork.json). Never substitute a generic body, another year or a different model for a real vehicle.
+The Android garage and website share nine original GLB models and matching WebP posters. The local Civic X and 2007 Cultus are exterior studies awaiting [visual and rights review](../../docs/design/3d-guidelines.md). Keep both within the [registered scopes](../vehicles/artwork.json). Use the catalog's generic body style for other vehicles, including unsupported trims. Keep the selected identity and paint, and label the preview visibly and accessibly. No additional dedicated models are scheduled.
 
-From the repository root, run Blender 4.3 with the bundled Studio world and WebP support. Use a fresh background process as the script resets the scene between cars.
+## Rebuild
+
+From the repository root, run Blender 4.3 with Cycles, the bundled Studio world and WebP support. Use a fresh process since the script resets the scene between cars.
 
 ```sh
-blender -b -noaudio -t 4 --python-exit-code 1 -P assets/vehicle-art/generate.py -- civic-x cultus-2007
+VELOX_OUTPUT=build/vehicle-previews blender -b -noaudio -t 2 --python-exit-code 1 \
+  -P assets/vehicle-art/generate.py -- civic-x cultus-2007
 ```
 
-Omit the arguments after `generate.py` to use the same two default models. Pass just one name after `--` to rebuild a single study. The seven generic shapes are optional original concept meshes. Use a separate preview directory for them. Set `VELOX_OUTPUT` to an alternate directory for previews. The default is `web/site/public/models/`. Each basename yields a self-contained glTF 2.0 binary and a transparent 920 × 543 WebP rendered from the same geometry. Cycles lighting stays in the poster. Use viewer environment lighting for the GLB.
+The two studies are the default. To rebuild a generic preview, pass one or more of `sedan hatchback suv van wagon pickup coupe` after `--`. Omitting `VELOX_OUTPUT` overwrites the selected assets in `web/site/public/models/`. Set `VELOX_MESH_ONLY=1` to skip poster rendering. The posters use a transparent 920 × 543 frame, 14 samples and two render threads. Adjust `VELOX_WIDTH`, `VELOX_SAMPLES`, `VELOX_THREADS`, `VELOX_ANGLE` and `VELOX_ELEVATION` for review views. Denoising and encoding vary by Blender distribution.
 
-The front faces **−X** with **+Y** up. Three.js frames the car from the front quarter using the ground plane and a centered orbit target. Change only the `Paint` material's base color using linear RGBA. The generator declares the corresponding sRGB hex defaults in `cars`. Load the selected GLB on demand and use the matching poster while loading or if WebGL is unavailable.
+Each self-contained glTF 2.0 model faces **−X** with **+Y** up. Recolor only the `Paint` material in linear space. Check glass, tyres, trim and lights under viewer lighting and compare the matching poster with the default paint. A poster with fixed paint cannot demonstrate a paint change.
 
-## Design checks
+## Reference notes
 
-- `civic-x` approximates the pre-facelift 1.8 Oriel FC sedan with a 2.70 m wheelbase, 215/55 R16 tyre proportions, paired machined spokes, roof glass, a fixed rear quarter light, swept chrome brow and hooked red light bars. The unmarked `Badge mount` material is separate from `Paint`. The studio poster uses an azimuth of −41° and polar angle of 79°.
-- `cultus-2007` approximates the five-door hatchback with a 2.365 m wheelbase, small wheels, black rub strips, framed rectangular lamps, rear wiper and two-tone rear light clusters. Exterior variations between trims remain subject to review.
-- Check both GLBs with the Khronos glTF validator, inspect the matching posters and rotate the models under the website's viewer lighting. Confirm paint changes leave glass, lights, trim and tyres unchanged. These display studies are independent of the vehicle manufacturers.
+- [Civic FC, local front quarter](https://github.com/iAhsanJaved/Pakistani-License-Number-Plates-Data-Set/blob/c55d61563d3ef4be0fb5e8d3499270720876fd03/Cars/DSC_0486.jpg) informed the pre-facelift lights and grille. The 1.8 Oriel study uses a 2.70 m wheelbase, 215/55 R16 tyre proportions, machined spokes, roof glass and hooked rear lights. [Additional Civic angles](https://github.com/ranlt/civic_honda/tree/167a4048e547bb15202f2a7f48048c41b3f55230/tpl/app/assets/images/s-color/white) informed the silhouette and rear glass only. The trim and market differ.
+- The five-door Cultus study uses a 2.365 m wheelbase, black rub strips, rectangular lamps, rear wiper and two-tone rear lights. See [Pakistani street photographs](https://github.com/iAhsanJaved/Pakistani-License-Number-Plates-Data-Set/tree/c55d61563d3ef4be0fb5e8d3499270720876fd03/Cars), especially DSC_0865, DSC_0872, DSC_0874, DSC_0877 and the bumper and grille differences in DSC_0888 and DSC_0907. Exact year and trim require further confirmation.
+
+The photos were used for visual comparison only. The project distributes no reference photos, manufacturer CAD, imported car geometry or embedded manufacturer marks in these models.
+
+## Review
+
+Run `python3 tools/check_art.py --list`, the Khronos glTF Validator and the [catalog checks](../vehicles/README.md). Review each file in both viewers. A reviewer records the approved model, poster and scope SHA-256 values alongside the date, decision, source and rights evidence in `assets/vehicles/reviews/<asset>.md`. Run the listing with the proposed verified mapping to obtain its scope digest. The release gate rejects studies and stale evidence. Technical checks alone cannot approve a visual match.
