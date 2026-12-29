@@ -81,7 +81,7 @@ fn test_app(db: PgPool, auth: auth::Supabase) -> Router {
 }
 fn test_bearer(origin: &str, id: Uuid) -> String {
     let claims = json!({"sub":id,"aud":"authenticated","role":"authenticated","session_id":Uuid::new_v4(),
-        "exp":Utc::now().timestamp()+120,"iss":format!("{origin}/auth/v1")});
+        "exp":Utc::now().timestamp()+600,"iss":format!("{origin}/auth/v1")});
     format!(
         "test.{}.fixture",
         URL_SAFE_NO_PAD.encode(claims.to_string())
@@ -172,6 +172,51 @@ mod postgres {
             .await
             .unwrap();
         fixture(db.clone(), id).await
+    }
+
+    // Separate from service tests because this also drives the two browser applications.
+    #[sqlx::test(migrations = false)]
+    #[ignore = "requires tools/test-connected with compiled browser clients"]
+    async fn browser_pairing_and_guest_revocation(db: PgPool) {
+        let root = std::env::var("VELOX_TEST_SITE").unwrap();
+        let (api, jwt) = setup(&db).await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move { axum::serve(listener, api).await.unwrap() });
+        let result = tokio::task::spawn_blocking(move || {
+            use std::io::Write;
+            use std::process::{Command, Stdio};
+            let mut command = Command::new("node");
+            command.env_clear();
+            for key in ["PATH", "HOME", "CHROMIUM_PATH", "PLAYWRIGHT_BROWSERS_PATH"] {
+                if let Some(value) = std::env::var_os(key) {
+                    command.env(key, value);
+                }
+            }
+            let mut child = command
+                .arg("../web/site/tests/connected.mjs")
+                .arg(root)
+                .arg(port.to_string())
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(jwt.as_bytes())
+                .unwrap();
+            child.wait().unwrap()
+        })
+        .await
+        .unwrap();
+        server.abort();
+        assert!(result.success(), "connected journey failed");
+        let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM velox.devices")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(remaining, 0);
     }
 
     #[sqlx::test(migrations = false)]

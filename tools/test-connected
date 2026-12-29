@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Prepare both real browser bundles before the short-lived panel invitation starts.
+cd "$(dirname "$0")/.."
+: "${DATABASE_URL:?Set DATABASE_URL to an isolated local PostgreSQL test cluster}"
+node --input-type=module <<'JS'
+let local = false
+try {
+  const db = new URL(process.env.DATABASE_URL)
+  local = ['postgres:', 'postgresql:'].includes(db.protocol) &&
+    db.hostname === '127.0.0.1' && !db.search && !db.hash
+} catch {}
+if (!local) {
+  console.error('Use an isolated IPv4 loopback PostgreSQL URL without query parameters.')
+  process.exit(2)
+}
+JS
+preview=$(mktemp -d)
+trap 'rm -rf -- "$preview"' EXIT
+export VITE_API_ORIGIN=https://api.velox.test
+export VITE_SUPABASE_URL=https://identity.velox.test
+export VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_fixture
+export VITE_BADGE_MAKES='' VITE_APK_PUBLISHED=false
+(cd web/site && ./node_modules/.bin/vite build --outDir "$preview" --logLevel error)
+(cd web/passenger && ./node_modules/.bin/vite build --outDir "$preview/passenger" --logLevel error)
+(cd backend && VELOX_TEST_SITE="$preview" cargo test --locked --features postgres-tests browser_pairing_and_guest_revocation -- --ignored)

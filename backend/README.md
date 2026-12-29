@@ -17,6 +17,12 @@ cargo build --locked
 
 For integration tests, point `DATABASE_URL` at an isolated local PostgreSQL database using a role allowed to create temporary test databases. Use PostgreSQL 15 or newer. Run `cargo test --locked --features postgres-tests`. SQLx provisions one database per test. The fixture creates a minimal test-only `auth.users` table and a loopback Supabase identity stub. This checks the HTTP handlers and migration against real PostgreSQL without a live account. Never use a production database for tests.
 
+### Check the connected phone and passenger journey
+
+From the repository root, install locked dependencies in `web/site` and `web/passenger` with `npm ci` in each. Install Playwright Chromium or set `CHROMIUM_PATH` to a compatible browser. Set `DATABASE_URL` to an isolated PostgreSQL test role at `127.0.0.1` without query parameters, then run [`tools/test-connected`](../tools/test-connected). The script builds both clients into a temporary directory and runs the explicitly selected SQLx browser test. Ordinary Cargo test runs skip this test.
+
+Two Chromium contexts navigate reserved HTTPS test hosts. The harness sends their API requests to an ephemeral loopback Axum server with a fresh PostgreSQL database. It checks approval before redemption, a pending passenger’s restricted view, a song request and queue receipt, and loss of both panel and guest access after revocation. The test substitutes an identity fixture for email delivery and an HTTP client for the Android panel. Verify actual TLS, CORS preflight, email, Keystore, camera use and playback on a separate integration system.
+
 ## Configure and deploy
 
 Use the server environment or a secret manager to export the names in `.env.example`. No browser bundle needs the database connection string.

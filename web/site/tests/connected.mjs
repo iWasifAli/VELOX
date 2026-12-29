@@ -1,0 +1,138 @@
+// Launched by the isolated SQLx test. Keep the reserved HTTPS origins in Chromium so it
+// enforces cookie scope. Only the identity service and head-unit controls are simulated.
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { chromium } from '@playwright/test'
+
+const [root, port] = process.argv.slice(2)
+assert.match(port, /^\d+$/)
+const jwt = readFileSync(0, 'utf8')
+const user = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString())
+const service = 'http://127.0.0.1:' + port
+const site = 'https://site.velox.test'
+const identity = 'https://identity.velox.test'
+const email = 'driver@example.test'
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined),
+})
+const unexpected = []
+const panelName = 'Test panel'
+
+async function client(driver) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' })
+  page.setDefaultTimeout(60000)
+  await page.route('**/*', async (route) => {
+    const request = route.request()
+    const { origin, pathname } = new URL(request.url())
+    if (origin === site) {
+      const asset = ['/login', '/account', '/scan', '/'].includes(pathname)
+        ? 'index.html' : pathname === '/passenger/' ? 'passenger/index.html' : pathname
+      if (/^(\/?(passenger\/)?assets\/[a-zA-Z0-9._-]+|(passenger\/)?index\.html|\/(mark\.svg|\w+\.webp))$/.test(asset))
+        return route.fulfill({ path: join(root, asset), headers: { 'referrer-policy': 'no-referrer' } })
+    }
+    if (driver && origin === identity && request.method() === 'POST') {
+      const headers = { 'access-control-allow-origin': site }
+      if (pathname === '/auth/v1/otp') return route.fulfill({ headers, json: {} })
+      if (pathname === '/auth/v1/verify') return route.fulfill({
+        headers,
+        json: { access_token: jwt, refresh_token: 'fixture-refresh', token_type: 'bearer',
+          expires_at: user.exp, expires_in: user.exp - Math.floor(Date.now() / 1000), user: { id: user.sub, email } },
+      })
+    }
+    if (origin === 'https://api.velox.test' && pathname.startsWith('/v1/')) {
+      const headers = {}
+      for (const name of ['origin', 'content-type', 'authorization', 'cookie']) {
+        const value = await request.headerValue(name)
+        if (value) headers[name] = value
+      }
+      if ((!driver && headers.authorization) || (driver && headers.cookie)) {
+        unexpected.push('cross-role credentials')
+        return route.abort()
+      }
+      const res = await fetch(service + pathname, { method: request.method(), headers,
+        body: request.postDataBuffer(), redirect: 'error' })
+      const responseHeaders = Object.fromEntries(res.headers)
+      for (const name of ['content-length', 'transfer-encoding', 'connection']) delete responseHeaders[name]
+      return route.fulfill({ status: res.status, headers: responseHeaders, body: Buffer.from(await res.arrayBuffer()) })
+    }
+    unexpected.push([request.method(), request.resourceType(), origin === identity ? 'identity' : 'unknown'])
+    return route.abort()
+  })
+  return page
+}
+
+let device
+async function panel(path, status, body) {
+  const headers = {}
+  if (device) headers.authorization = 'Bearer ' + device
+  if (body) headers['content-type'] = 'application/json'
+  const response = await fetch(service + '/v1/' + path, {
+    method: body ? 'POST' : 'GET', headers, body: JSON.stringify(body), redirect: 'error',
+  })
+  assert.equal(response.status, status)
+  return status === 204 ? null : response.json()
+}
+const button = (page, name) => page.getByRole('button', { name })
+let stage = 'loading the browser'
+try {
+  const driver = await client(true)
+  const passenger = await client(false)
+  stage = 'approving the parked panel'
+  const pairing = await panel('auth/pairing', 201, { panelName })
+  await driver.goto(site + '/scan#pair=' + pairing.token)
+  await driver.getByRole('link', { name: 'Log in to review' }).click()
+  await driver.getByLabel('Email address').fill(email)
+  await button(driver, 'Send login code').click()
+  await driver.getByLabel('Verification code').fill('123456')
+  await button(driver, 'Verify code').click()
+  await driver.getByRole('heading', { name: panelName }).waitFor()
+  const exchange = 'auth/pairing/' + pairing.token + '/exchange'
+  await panel(exchange, 202, { proof: pairing.proof })
+  await button(driver, 'Approve sign-in').click()
+  await driver.getByText(/Panel sign-in approved/).waitFor()
+  device = (await panel(exchange, 200, { proof: pairing.proof })).accessToken
+
+  stage = 'requesting passenger access'
+  const session = await panel('passenger/sessions', 201, { panelName,
+    tracks: [{ id: 'one', title: 'First title', artist: 'Test artist' }] })
+  const host = 'passenger/sessions/' + session.sessionId
+  const invite = await panel(host + '/invitations', 201, {})
+  await passenger.goto(site + '/scan#join=' + invite.token)
+  await button(passenger, 'Request to join').click()
+  await passenger.getByRole('link', { name: 'Open music session' }).click()
+  await passenger.getByText(/Waiting for/i).first().waitFor()
+  assert.equal(await passenger.getByText('First title').count(), 0)
+  const { guests } = await panel(host, 200)
+  assert.equal(guests.length, 1)
+  assert.equal(guests[0].status, 'pending')
+
+  stage = 'admitting the guest and confirming a song'
+  await panel(host + '/guests/' + guests[0].requestId, 204, { status: 'approved' })
+  await button(passenger, 'Request First title').click()
+  await button(passenger, 'Pending First title').waitFor()
+  const queued = (await panel(host, 200)).requests
+  assert.equal(queued.length, 1)
+  assert.equal(queued[0].trackId, 'one')
+  await panel(host + '/songs/' + queued[0].id, 204, { status: 'queued' })
+  await button(passenger, 'Queued First title').waitFor()
+
+  stage = 'revoking the panel and closing guest access'
+  await driver.goto(site + '/account')
+  await button(driver, 'Linked panels').click()
+  await button(driver, /Revoke Test panel/).click()
+  await button(driver, 'Revoke access').click()
+  await driver.getByText(/Access revoked/).waitFor()
+  stage = 'checking revoked panel credentials'
+  await panel(host, 401)
+  stage = 'checking that a guest loses access'
+  await passenger.getByText('Session closed').waitFor()
+  assert.equal(await passenger.getByText('First title').count(), 0)
+  assert.deepEqual(unexpected, [])
+} catch (error) {
+  // Browser error details can include invitation URLs. Keep the transcript free of them.
+  console.error('Connected browser test failed while ' + stage, error.name, typeof error.actual === 'number' ? error.actual : '', unexpected)
+  process.exitCode = 1
+} finally {
+  await browser.close()
+}
