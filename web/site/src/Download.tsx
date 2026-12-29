@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Download as Arrow, Copy, Check, Clock3, Cpu, MemoryStick, Smartphone } from 'lucide-react'
 import { Panel } from './main'
-import { release } from './config'
+import { useRelease, type Offer } from './useRelease'
 
 export default function Download() {
-  const [copy, setCopy] = useState('')
+  const { state, retry } = useRelease()
   return (
     <Panel>
       <Arrow className="emblem" />
@@ -23,42 +23,25 @@ export default function Download() {
           <MemoryStick />2 GB+ RAM
         </li>
       </ul>
-      {release ? (
-        <>
-          <a className="button full" href={release.url} download rel="noreferrer">
-            <Arrow />
-            Download APK · v{release.version}
-          </a>
-          <div className="checksum">
-            <div>
-              SHA-256
-              <button
-                aria-label="Copy checksum"
-                className="icon"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(release!.sha)
-                    setCopy('Copied')
-                  } catch {
-                    setCopy('Select the checksum to copy manually.')
-                  }
-                }}
-              >
-                {copy === 'Copied' ? <Check /> : <Copy />}
-              </button>
-            </div>
-            <code>{release.sha}</code>
-            <span role="status">{copy}</span>
-          </div>
-        </>
+      {typeof state === 'object' ? (
+        <PackageOffer key={state.sha} offer={state} />
       ) : (
-        <div className="notice">
-          <Clock3 />
+        <div className="notice" role="status">
+          <Clock3 aria-hidden="true" />
           <div>
-            <b>Public release pending</b>
-            <br />
-            The signed APK isn’t available yet. These are target specifications. Check back here for the
-            first verified release.
+            {state === 'checking' && 'Checking the public release…'}
+            {state === 'pending' && <>
+              <b>Public release pending</b>
+              <br />
+              The signed APK isn’t available yet. Check back for the first verified release.
+            </>}
+            {(state === 'offline' || state === 'unavailable') && <>
+              <b>{state === 'offline' ? 'You’re offline' : 'Release could not be verified'}</b>
+              <br />
+              Check your connection and try again before installing.
+              <br />
+              <button className="text-link" onClick={retry}>Check again</button>
+            </>}
           </div>
         </div>
       )}
@@ -79,5 +62,44 @@ export default function Download() {
         </p>
       </details>
     </Panel>
+  )
+}
+
+function PackageOffer({ offer }: { offer: Offer }) {
+  const [copy, setCopy] = useState('')
+  return (
+    <>
+      <a className="button full" href={offer.url} download rel="noreferrer">
+        <Arrow aria-hidden="true" />
+        Download APK · v{offer.name}
+      </a>
+      <p>
+        {(offer.size / 1_048_576).toFixed(1)} MiB ·{' '}
+        <a className="text-link" href={offer.notes} rel="noreferrer">Release notes</a>
+      </p>
+      <div className="checksum">
+        <div>
+          APK SHA-256
+          <button
+            aria-label="Copy checksum"
+            className="icon"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(offer.sha)
+                setCopy('Copied')
+              } catch {
+                setCopy('Select the checksum to copy manually.')
+              }
+            }}
+          >
+            {copy === 'Copied' ? <Check /> : <Copy />}
+          </button>
+        </div>
+        <code>{offer.sha}</code>
+        <span role="status">{copy}</span>
+        <div>Signing certificate SHA-256</div>
+        <code>{offer.signer}</code>
+      </div>
+    </>
   )
 }

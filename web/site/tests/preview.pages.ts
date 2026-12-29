@@ -39,6 +39,9 @@ test('static project routes survive refresh and load both models below /VELOX/',
 
 test('preview has no account, API, badge or APK credentials', async ({ page, baseURL }) => {
   const external: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.endsWith('/api/stable')) external.push('Unexpected release request')
+  })
   await page.route('**/*', route => {
     if (route.request().url().startsWith(baseURL!)) return route.continue()
     external.push(route.request().url())

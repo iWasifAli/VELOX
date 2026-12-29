@@ -34,11 +34,6 @@ Copy `.env.example` to `.env.local` for local overrides, or set the same names i
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Public project key beginning with `sb_publishable_` |
 | `VITE_API_ORIGIN` | Origin of the VELOX pairing, device and passenger API, without `/v1` |
 | `VITE_BADGE_MAKES` | Comma-separated catalog make names approved for this deployment. Leave unset for available logos during local development and monograms in production |
-| `VITE_APK_PUBLISHED` | Set to `true` only after verifying the approved public release. Defaults to unavailable |
-| `VITE_RELEASE_ORIGIN` | Approved public APK origin, normally `https://github.com` |
-| `VITE_APK_PATH` | Absolute asset path beginning with `/` and ending in `.apk` |
-| `VITE_APK_VERSION` | Display version without a leading `v` |
-| `VITE_APK_SHA256` | SHA-256 digest of the signed APK, exactly 64 hexadecimal characters |
 
 The build uses `car-brand-logos@1.0.0` for available brand artwork. Check rights for each mark, deployment and territory before enabling it. The package license alone cannot grant trademark rights. Use a production build for public previews and inspect the output for unintended badges.
 
@@ -59,15 +54,14 @@ The scanner decodes frames or PNG, JPEG and WebP uploads locally. A pasted link 
 
 ## Publish a stable APK
 
-The website reads static release metadata at build time. It does not query GitHub for the latest version or verify the downloaded binary itself. Missing or malformed metadata keeps the package link hidden.
+The [Vercel release function](api/stable.ts) serves `GET /api/stable` on the public website’s origin. It needs no driver account, GitHub token, Rust API or APK proxy. Leave distribution disabled until the release owner has approved the protected stable publication process for public first installs.
 
-The GitHub Actions workflow in `.github/workflows/release.yml` targets new stable tags of the form `vMAJOR.MINOR.PATCH`. It needs the Android Gradle project, signing configuration and protected release environment before it can publish. It does not redeploy the site. For example, tag `v1.2.3` corresponds to display version `1.2.3`, origin `https://github.com` and path `/iWasifAli/VELOX/releases/download/v1.2.3/velox.apk`. This is an illustrative path with no claim of a published artifact.
+1. In the website project’s **Production** environment, set `ANDROID_SIGNER_SHA256` to the lowercase SHA-256 fingerprint of the pinned Android signing certificate. Set `UPDATE_PUBLIC_KEY_B64` to the base64-encoded public RSA PEM, matching the [release workflow](../../tools/release/README.md). Never provide signing secrets to the website.
+2. Set `VELOX_PUBLIC_DOWNLOADS=stable` only when publishing a protected, fully rolled out stable tag constitutes explicit clearance for public distribution. Deploy the function and website together. Keep private testing on separate channels. Pages, development and Vercel preview builds have no public APK offer.
+3. Each approved stable publication can then reach Home and Download without another website build. The function reads public GitHub metadata for `iWasifAli/VELOX` and fetches the two small tag-specific notice files. It verifies the detached RSA signature, the package, signer, SDK, version, rollout and exact URLs. The uploaded APK’s size and GitHub SHA-256 digest must match the signed notice. Missing digests fail closed.
+4. Verify a first installation using a separately downloaded APK on a parked test panel. Compare both the APK checksum and the signing certificate fingerprint shown on Download. The website checks published metadata. Actual file and installed-package checks remain part of release qualification and the [Android updater](../../specs/016-application-updates/spec.md).
 
-1. Verify the Android package identity, signing certificate, compatibility and release approval. Calculate SHA-256 over the final signed bytes.
-2. After the workflow publishes `velox.apk` to GitHub Releases, verify that an anonymous download matches the signed release digest. Use R2 for other large assets such as regional data.
-3. Set the five APK settings together, rebuild and check `/download` while signed out. Confirm version, digest, attachment and parked setup guidance. If withdrawn, disable the offer at the source and rebuild with `VITE_APK_PUBLISHED=false`.
-
-The [Android updater](../../specs/016-application-updates/spec.md) separately controls rollout eligibility, verification and parked installation.
+Only Home and Download request release status. The browser clears offers on loss of connectivity, while hidden and on failed revalidation. A loaded visible page checks again after two minutes. The public CDN cache lasts up to two minutes. For an urgent withdrawal remove public access to the affected APK and release at GitHub, purge the deployment cache and verify the direct asset link is gone. To stop all offers, unset the production switch and redeploy the function. Keep the browser download link disabled if the endpoint is absent, rate-limited or unverifiable.
 
 ## Build and test
 

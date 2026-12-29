@@ -1,0 +1,114 @@
+import { createPublicKey, verify } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { digest, releaseCode, releases, stableRelease } from '../src/stable.js'
+
+const latest = 'https://api.github.com/repos/iWasifAli/VELOX/releases/latest'
+const cdn = new Set([
+  'release-assets.githubusercontent.com', 'objects.githubusercontent.com',
+  'github-releases.githubusercontent.com',
+])
+
+function check(condition: unknown): asserts condition {
+  if (!condition) throw new Error('Stable release unavailable')
+}
+
+// Only the two small, tag-specific verification assets may redirect to GitHub's CDN.
+async function read(url: string, limit: number, signal: AbortSignal) {
+  for (let redirects = 0; redirects <= 3; redirects++) {
+    const response = await fetch(url, {
+      headers: { 'User-Agent': 'VELOX-Public-Release', 'Accept-Encoding': 'identity' },
+      credentials: 'omit', redirect: 'manual', signal,
+    })
+    if (response.status !== 200) {
+      await response.body?.cancel()
+      if (url === latest && response.status === 404) return null
+      const target = response.headers.get('location')
+      check(url !== latest && [301, 302, 303, 307, 308].includes(response.status) && target)
+      const next = new URL(target)
+      check(next.protocol === 'https:' && cdn.has(next.hostname) &&
+        !next.username && !next.password && !next.port && !next.hash)
+      url = next.href
+      continue
+    }
+    const reader = response.body?.getReader()
+    check(reader)
+    try {
+      check(Number(response.headers.get('content-length')) <= limit)
+      const chunks: Uint8Array[] = []
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) return Buffer.concat(chunks)
+        limit -= value.byteLength
+        check(limit >= 0)
+        chunks.push(value)
+      }
+    } finally {
+      await reader.cancel()
+    }
+  }
+  throw new Error('Too many redirects')
+}
+
+export async function currentRelease(env: NodeJS.ProcessEnv) {
+  if (env.VERCEL_ENV !== 'production' || env.VELOX_PUBLIC_DOWNLOADS !== 'stable') return null
+  const signer = env.ANDROID_SIGNER_SHA256
+  const encoded = env.UPDATE_PUBLIC_KEY_B64
+  check(signer && digest.test(signer) && encoded && encoded.length <= 4096)
+  const pem = Buffer.from(encoded, 'base64')
+  check(pem.toString('base64') === encoded && pem.toString('ascii').startsWith('-----BEGIN PUBLIC KEY-----'))
+  const key = createPublicKey(pem)
+  const bits = key.asymmetricKeyDetails?.modulusLength
+  check(key.asymmetricKeyType === 'rsa' && bits && bits >= 2048 && bits <= 8192)
+
+  const signal = AbortSignal.timeout(8000)
+  const metadata = await read(latest, 256 * 1024, signal)
+  if (!metadata) return null
+  const release = JSON.parse(metadata.toString('utf8'))
+  const tag = release.tag_name
+  check(release.draft === false && release.prerelease === false && release.published_at &&
+    typeof tag === 'string' && tag.startsWith('v') && releaseCode(tag.slice(1)) &&
+    release.html_url === releases + '/tag/' + tag && Array.isArray(release.assets))
+  const base = releases + '/download/' + tag + '/'
+  function asset(name: string) {
+    const matches = release.assets.filter((item: {name: unknown}) => item.name === name)
+    check(matches.length === 1 && matches[0].state === 'uploaded' &&
+      matches[0].browser_download_url === base + name)
+    return matches[0]
+  }
+  const apk = asset('velox.apk')
+  const notice = asset('update.json')
+  const signature = asset('update.json.sig')
+  const [bytes, sig] = await Promise.all([
+    read(base + 'update.json', 16 * 1024, signal),
+    read(base + 'update.json.sig', 1024, signal),
+  ])
+  check(bytes && sig && bytes.length === notice.size && sig.length === signature.size &&
+    verify('RSA-SHA256', bytes, key, sig))
+
+  const doc = JSON.parse(bytes.toString('utf8'))
+  const offer = stableRelease(doc)
+  // The publisher emits exactly this encoding. Reject ambiguous or duplicate fields.
+  check(offer && bytes.equals(Buffer.from(JSON.stringify(doc, Object.keys(doc).sort(), 2) + '\n')) &&
+    offer.signer === signer && 'v' + offer.name === tag && apk.size === offer.size &&
+    apk.digest === 'sha256:' + offer.sha)
+  return doc
+}
+
+export default async function handler(req: IncomingMessage, res: ServerResponse) {
+  res.setHeader('Cache-Control', 'no-store')
+  if (req.method !== 'GET' || req.url?.includes('?')) {
+    res.statusCode = 405
+    res.setHeader('Allow', 'GET')
+    return res.end()
+  }
+  res.setHeader('Content-Type', 'application/json')
+  try {
+    const result = await currentRelease(process.env)
+    // Public data only. No stale-while-revalidate on withdrawn releases.
+    res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=120, must-revalidate')
+    res.end(JSON.stringify(result))
+  } catch {
+    res.statusCode = 503
+    res.end('{}')
+  }
+}

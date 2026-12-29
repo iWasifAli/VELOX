@@ -21,7 +21,7 @@ trap 'rm -rf -- "$preview"' EXIT
 export VITE_API_ORIGIN=https://api.velox.test
 export VITE_SUPABASE_URL=https://identity.velox.test
 export VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_fixture
-export VITE_BADGE_MAKES='' VITE_APK_PUBLISHED=false
+export VITE_BADGE_MAKES=''
 (cd web/site && ./node_modules/.bin/vite build --outDir "$preview" --logLevel error)
 (cd web/passenger && ./node_modules/.bin/vite build --outDir "$preview/passenger" --logLevel error)
 (cd backend && VELOX_TEST_SITE="$preview" cargo test --locked --features postgres-tests browser_pairing_and_guest_revocation -- --ignored)

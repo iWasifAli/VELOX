@@ -1,4 +1,5 @@
 import { expect, test as base, type Page, type Route } from '@playwright/test'
+import { notice } from './releaseFixture'
 import { limits } from './usageFixture'
 import QRCode from 'qrcode'
 import { baseURL, fixture } from './environment'
@@ -25,6 +26,11 @@ type MockServer = {
 async function mock(route: Route, server: MockServer, unexpected: string[]) {
   const request = route.request()
   const { origin, pathname: path } = new URL(request.url())
+  if (origin === baseURL && path === '/api/stable') {
+    expect(request.headers().authorization).toBeUndefined()
+    expect(request.headers().cookie).toBeUndefined()
+    return route.fulfill({ json: notice })
+  }
   if (origin === baseURL) return route.continue()
   const method = request.method()
   const bearer = request.headers().authorization
@@ -53,7 +59,7 @@ async function mock(route: Route, server: MockServer, unexpected: string[]) {
     if (path === pair + '/approve' && method === 'POST') return reply(server.rejectApproval ? 410 : 204)
     if (path === join + '/join' && method === 'POST') return reply(202, { requestId: '6ba7b811-9dad-41d1-80b4-00c04fd430c8' })
   }
-  if (origin === fixture.VITE_RELEASE_ORIGIN && path === fixture.VITE_APK_PATH && method === 'GET') {
+  if (request.url() === notice.apkUrl && method === 'GET') {
     return route.fulfill({
       status: 200,
       headers: { 'content-disposition': 'attachment; filename="velox-1.2.3.apk"' },
@@ -133,16 +139,55 @@ test('a published APK exposes matching metadata and an account-free download', a
   page,
   server,
 }) => {
-  await page.goto('/download')
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/')
+  await expect(page.getByText('Version 1.2.3', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Download APK', exact: true }).first().click()
   const link = page.getByRole('link', { name: 'Download APK · v1.2.3' })
-  await expect(link).toHaveAttribute('href', fixture.VITE_RELEASE_ORIGIN + fixture.VITE_APK_PATH)
-  await expect(page.getByText(fixture.VITE_APK_SHA256, { exact: true })).toBeVisible()
+  await expect(link).toHaveAttribute('href', notice.apkUrl)
+  await expect(page.getByText(notice.apkSha256, { exact: true })).toBeVisible()
+  await expect(page.getByText(notice.signerSha256, { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', notice.releaseNotesUrl)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   const [download] = await Promise.all([page.waitForEvent('download'), link.click()])
   expect(download.suggestedFilename()).toBe('velox-1.2.3.apk')
   expect(await download.failure()).toBeNull()
   expect(server.calls).toEqual([
-    { method: 'GET', path: fixture.VITE_APK_PATH, bearer: undefined, body: undefined },
+    { method: 'GET', path: new URL(notice.apkUrl).pathname, bearer: undefined, body: undefined },
   ])
+})
+
+test('stable release excludes unavailable offers and rechecks on connectivity changes', async ({ page }) => {
+  let calls = 0
+  await page.route(baseURL + '/api/stable', route => {
+    switch (++calls) {
+      case 1: return route.fulfill({ contentType: 'application/json', body: 'null' })
+      case 2: return route.fulfill({ json: { ...notice, apkUrl: 'https://foreign.example.test/velox.apk' } })
+      case 3: return route.fulfill({ status: 503 })
+      default: return route.fulfill({ json: notice })
+    }
+  })
+  await page.goto('/download')
+  await expect(page.getByText('Public release pending')).toBeVisible()
+  const link = page.locator('a[download]')
+  await expect(link).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText('Release could not be verified')).toBeVisible()
+  await expect(link).toHaveCount(0)
+  const retry = page.getByRole('button', { name: 'Check again' })
+  await retry.click()
+  await expect.poll(() => calls).toBe(3)
+  await expect(retry).toBeVisible()
+  await expect(link).toHaveCount(0)
+  await retry.click()
+  await expect(link).toHaveAttribute('href', notice.apkUrl)
+  await page.context().setOffline(true)
+  await expect(page.getByText('You’re offline')).toBeVisible()
+  await expect(link).toHaveCount(0)
+  await expect(page.getByText(notice.apkSha256, { exact: true })).toHaveCount(0)
+  await page.context().setOffline(false)
+  await expect(link).toHaveAttribute('href', notice.apkUrl)
+  expect(calls).toBe(5)
 })
 
 test('a panel link survives login and requires explicit approval for the named panel', async ({

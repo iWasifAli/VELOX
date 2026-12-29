@@ -28,7 +28,7 @@ import {
 } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import * as Dialog from '@radix-ui/react-dialog'
-import { release } from './config'
+import { useRelease } from './useRelease'
 
 const paints = [
   ['Velocity Blue', '#397bff', 'none'],
@@ -105,6 +105,7 @@ const faq = [
 ]
 
 function Hero({ paint, select }: { paint: number; select: (value: number) => void }) {
+  const { state } = useRelease()
   const reduced = useReducedMotion()
   return (
     <section id="overview" className="hero">
@@ -145,7 +146,11 @@ function Hero({ paint, select }: { paint: number; select: (value: number) => voi
             </Link>
           </div>
           <div className="meta">
-            <span>{release ? 'Version ' + release.version : 'Pre-release'}</span>
+            <span>
+              {typeof state === 'object' ? 'Version ' + state.name :
+                state === 'checking' ? 'Checking release…' :
+                state === 'pending' ? 'Pre-release' : 'Release unavailable'}
+            </span>
             <i />
             Android 9+
             <i />

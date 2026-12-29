@@ -15,7 +15,7 @@ Design for phone, tablet, desktop, portrait, landscape and ultrawide head units.
 ## Public garage, first install, authentication and scanning
 
 - **Garage.** Search the bundled Pakistan catalog and preview a car locally in the browser. Keep the example independent of the driver's saved vehicles, identity and panel commands.
-- **Download.** The site receives only public Vite build metadata. Publish a release only after verifying its signature, integrity, compatibility and unrestricted distribution status. Link directly to the first-party HTTPS download origin. Show accurate pending or unavailable information if any required setting is absent. Suppress paused offers by withdrawing delivery and updating public metadata. Never embed signing material.
+- **Download.** Home and Download query the same-origin [release function](../../web/site/api/stable.ts). It reads public GitHub release metadata and the signed notice for a fully rolled out stable tag. It checks the signature, package, release and asset identity, declared APK digest, size and signing certificate pin. Only verified entries expose a first-party HTTPS download. Offline, stale or incomplete results cannot enable installation. Preview builds offer no downloads.
 - **Sign up and log in.** The browser uses Supabase Auth directly with its publishable key. Registration may create an account. Sign-in must not silently create one. Verify the email code before exposing the account. Clear private state on logout. Only public configuration may appear in the built JavaScript.
 - **Scan.** Start the camera on explicit interaction in a secure browser context. Decode camera or image data locally, with a paste fallback. Accept exactly one recognized VELOX token on an exact first-party scan URL. Treat it as a reference for inspection. Do not follow arbitrary links. Stop capture on completion, exit and loss of visibility.
 - **Panel pairing.** Show the panel name and expiry returned for the authenticated account. Ask for explicit confirmation. A successful approval accepts a pending challenge for a specific panel. Only the originating panel can exchange its separate secret for a device-bound session, while eligible. Do not place a driver refresh token in a QR.
@@ -25,13 +25,13 @@ The public site depends on actual release metadata, authorized Supabase settings
 
 ### Public configuration boundary
 
-| Vite inputs | Responsibility |
+| Website inputs | Responsibility |
 |---|---|
-| `VITE_RELEASE_ORIGIN`, `VITE_APK_PATH`, `VITE_APK_VERSION`, `VITE_APK_SHA256`, `VITE_APK_PUBLISHED` | A complete public release record selects the first-party APK and displays its digest. Enabling publication requires a verified artifact and an explicit true flag. |
+| `VELOX_PUBLIC_DOWNLOADS`, `UPDATE_PUBLIC_KEY_B64`, `ANDROID_SIGNER_SHA256` | Server-only settings for the production website. Enable the stable channel explicitly after release clearance. Supply only the notice verification key and public signer fingerprint. |
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | Browser identity operations. Only the publishable project key belongs in the client. |
 | `VITE_API_ORIGIN` | Trusted HTTPS destination for panel and passenger inspection and confirmation. Never derive this origin from scanned content. |
 
-These values are compiled into public assets at build time. Rebuild the site after changes. Restrict requests to approved origins and review retention for browser sessions on shared panels. Publishing metadata does not sign or validate the actual file. Verify the artifact against the release record during publication and again on the Android installation path.
+Vite compiles only the public client inputs into the website. A new stable release needs no client rebuild. Withdraw an offer at the release source and invalidate cached responses. See [publication and cache rules](../../web/site/README.md#publish-a-stable-apk). Restrict requests to approved origins and review retention for browser sessions on shared panels. Publishing metadata does not sign or validate the actual file. Verify the artifact against the release record during publication and again on the Android installation path.
 
 ## Service platform
 

@@ -10,7 +10,6 @@ import '@fontsource/syncopate/latin-700.css'
 import './styles.css'
 import Home from './Home'
 import { SessionProvider, useSession } from './session'
-import { release } from './config'
 import { pages, routePath } from './routes'
 
 const Garage = lazy(() => import('./Garage'))
@@ -193,7 +192,7 @@ function Site() {
       <footer>
         <div className="wrap">
           <Logo />
-          <p>{release ? 'Android car launcher' : 'Android car launcher in development'}</p>
+          <p>Android car launcher</p>
           <Link to="/download">Download</Link>
           <Link to="/scan">Scan QR</Link>
           <Link to="/#faq">FAQ</Link>
