@@ -1,0 +1,122 @@
+name: VELOX parked test release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*-alpha.*'
+      - 'v*.*.*-beta.*'
+      - 'v*.*.*-rc.*'
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/preview.yml', 'tools/release/**', 'android/app/build.gradle.kts']
+
+permissions:
+  contents: read
+
+env:
+  NDK_VERSION: '27.0.12077973'
+  BUILD_TOOLS: '35.0.0'
+
+jobs:
+  build:
+    if: github.event_name != 'push' || (github.event.created && !github.event.deleted && !github.event.forced)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      TAG: ${{ github.event_name == 'push' && github.ref_name || 'v0.1.0-alpha.2' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check tooling and preview version
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          bin="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          if [[ ! -x "$bin/dexdump" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BUILD_TOOLS"
+          fi
+          if [[ ! -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
+          fi
+          echo "$bin" >> "$GITHUB_PATH"
+          python3 tools/check_specs.py
+          python3 tools/check_art.py
+          python3 tools/release/preview.py version "$TAG" >> "$GITHUB_ENV"
+      - name: Test and assemble both unsigned parked APKs
+        run: |
+          python3 -m unittest discover -s tools/release
+          mkdir "$RUNNER_TEMP/unsigned"
+          cd android
+          args=(--dependency-verification strict -PparkedPreview=true -PversionName="$VERSION_NAME" -PversionCode="$VERSION_CODE")
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          ./gradlew "${args[@]}" :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+          cp "$apk" "$RUNNER_TEMP/unsigned/velox-preview.apk"
+          ./gradlew "${args[@]}" -PpreviewAbi=x86_64 :app:assembleRelease
+          cp "$apk" "$RUNNER_TEMP/unsigned/velox-preview-x86_64.apk"
+          python3 ../tools/release/preview.py inspect "$TAG"
+      - name: Rehearse stable signing with disposable identities only
+        if: github.event_name != 'push'
+        run: python3 tools/release/smoke.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'push'
+        with:
+          name: unsigned-preview
+          path: ${{ runner.temp }}/unsigned/*.apk
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    environment: android-preview
+    permissions:
+      contents: write
+    concurrency:
+      group: velox-preview-publication
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require reviewed ancestry and an unused increasing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          python3 tools/release/preview.py guard
+          bin="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          if [[ ! -x "$bin/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BUILD_TOOLS"
+          fi
+          echo "$bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: unsigned-preview
+          path: ${{ runner.temp }}/unsigned
+      - run: python3 tools/release/preview.py inspect
+      - name: Sign only with the pinned preview identity
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: python3 tools/release/preview.py sign
+      - name: Publish the verified prerelease without updating Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release/preview.py publish
+      - name: Verify anonymous download and prepare website review
+        run: python3 tools/release/preview.py metadata > "$RUNNER_TEMP/parked-preview.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: reviewed-download-candidate
+          path: ${{ runner.temp }}/parked-preview.json
+          if-no-files-found: error

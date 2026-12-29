@@ -14,6 +14,9 @@ REPORT = "  Machine: AArch64\n" + LOAD
 
 class NativeTests(unittest.TestCase):
     def test_all_segments_must_support_large_pages(self):
+        native.check_report(REPORT.replace("AArch64", "Advanced Micro Devices X86-64"), "x86_64")
+        with self.assertRaises(ValueError):
+            native.check_report(REPORT, "x86_64")
         native.check_report(REPORT + "\n" + LOAD.replace("0x4000", "0x10000").replace("0x007000", "0x013000"))
         for bad in ("", "Machine: AArch64", REPORT.replace("AArch64", "ARM"),
                     REPORT + "\n" + LOAD.replace("0x4000", "0x1000"),
@@ -26,6 +29,9 @@ class NativeTests(unittest.TestCase):
             apk = Path(root) / "example.apk"
             with ZipFile(apk, "w") as archive:
                 archive.writestr("classes.dex", b"")
+                for name in ("libandroidx.graphics.path.so", "libdatastore_shared_counter.so",
+                             "libjnidispatch.so", "libvosk.so"):
+                    archive.writestr("lib/arm64-v8a/" + name, b"data")
                 archive.writestr("lib/arm64-v8a/libfilament-jni.so", b"scene")
                 archive.writestr("lib/arm64-v8a/libmaplibre.so", b"map")
             with patch.object(native.subprocess, "check_output", return_value=REPORT) as report:
@@ -39,4 +45,4 @@ class NativeTests(unittest.TestCase):
                     archive.writestr("lib/arm64-v8a/libgltfio-jni.so", b"model")
                 report.reset_mock()
                 native.inspect(apk)
-                self.assertEqual(4, report.call_count)
+                self.assertEqual(8, report.call_count)

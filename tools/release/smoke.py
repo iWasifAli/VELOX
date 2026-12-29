@@ -47,7 +47,7 @@ def test_release(folder):
     settings = dict(UPDATE_REPOSITORY=REPOSITORY, ANDROID_SIGNER_SHA256=pin,
                     UPDATE_PUBLIC_KEY_B64=encoded(public), VELOX_REQUIRE_UPDATE_PINS="true")
     name, code = release.version(TAG)
-    subprocess.run(["./gradlew", "--max-workers=1", f"-PversionName={name}", f"-PversionCode={code}",
+    subprocess.run(["./gradlew", "--max-workers=2", "--dependency-verification", "strict", f"-PversionName={name}", f"-PversionCode={code}",
                     ":app:testReleaseUnitTest", ":app:assembleRelease"],
                    cwd=source / "android", check=True, env={**os.environ, **settings})
     unsigned = source / "android/app/build/outputs/apk/release/app-release-unsigned.apk"

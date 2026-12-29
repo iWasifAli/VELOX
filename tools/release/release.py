@@ -13,6 +13,9 @@ from zipfile import ZipFile
 
 import native
 
+PREVIEW_APKS = {"arm64-v8a": "velox-preview.apk", "x86_64": "velox-preview-x86_64.apk"}
+PREVIEW_PIN = "24e23208e9f7c9b35d10dcd3df7e4283fde369877d7fcf96173bb94e99a6eea0"
+
 
 def require(ok, message):
     if not ok:
@@ -34,6 +37,16 @@ def version(tag):
     return tag[1:], code
 
 
+def preview_version(tag):
+    match = re.fullmatch(r"(v[0-9.]+)-(alpha|beta|rc)\.([1-9][0-9]?)", tag)
+    require(match, "Expected vMAJOR.MINOR.PATCH-(alpha|beta|rc).1 through .99")
+    base, stage, number = match.groups()
+    # Reserve 100 codes per stage and preserve the published alpha.1 code of 1.
+    code = (version(base)[1] - 1000) * 300 + ("alpha", "beta", "rc").index(stage) * 100 + int(number)
+    require(1 <= code <= 2_100_000_000, "Preview version outside Android range")
+    return tag[1:], code
+
+
 def command(*args):
     return subprocess.check_output(args, text=True).strip()
 
@@ -44,7 +57,7 @@ def check_order(tag, releases):
         require(code > version(previous)[1], "A stable release already has this or a higher version")
 
 
-def guard(tag, repo, draft_id=None):
+def guard(tag, repo, draft_id=None, *, preview=False):
     path = f"repos/{repo}"
     require(command("gh", "api", path, "--jq", ".visibility") == "public",
             "Account-free downloads require a public distribution repository")
@@ -52,15 +65,19 @@ def guard(tag, repo, draft_id=None):
             == command("git", "rev-parse", "HEAD"), "Remote tag changed after checkout")
     rows = command("gh", "api", "--paginate", f"{path}/releases?per_page=100", "--jq",
                    ".[] | [.id, .tag_name, .draft, .prerelease] | @tsv")
-    stable = []
+    history = []
     for line in rows.splitlines():
         identifier, name, draft, prerelease = line.split("\t")
         if name == tag:
-            require(identifier == draft_id and draft == "true" and prerelease == "false",
+            require(identifier == draft_id and draft == "true" and prerelease == str(preview).lower(),
                     "Release tag already in use. Review existing drafts and prereleases.")
-        if draft == prerelease == "false":
-            stable.append(name)
-    check_order(tag, stable)
+        if draft == "false" and prerelease == str(preview).lower():
+            history.append(name)
+    if preview:
+        for previous in history:
+            require(preview_version(tag)[1] > preview_version(previous)[1], "Preview must increase")
+    else:
+        check_order(tag, history)
 
 
 def check_package(badging, package, tag):
@@ -92,7 +109,8 @@ def check_build_config(xml, package, expected):
                         "Unexpected BuildConfig class")
                 for name, value in expected.items():
                     fields = config.findall(f"field[@name='{name}']")
-                    require(len(fields) == 1 and fields[0].get("type") == "java.lang.String"
+                    require(len(fields) == 1 and fields[0].get("type") == (
+                            "boolean" if name == "PARKED_PREVIEW" else "java.lang.String")
                             and fields[0].get("visibility") == "public"
                             and fields[0].get("static") == fields[0].get("final") == "true"
                             and fields[0].get("value") == value, f"Invalid compiled updater setting {name}")
@@ -106,6 +124,10 @@ def check_compiled_settings(apk, package, repo):
     require(re.fullmatch("[a-f0-9]{64}", pin), "Invalid signing certificate pin")
     expected = {"UPDATE_REPOSITORY": repo, "ANDROID_SIGNER_SHA256": pin,
                 "UPDATE_PUBLIC_KEY_B64": required("UPDATE_PUBLIC_KEY_B64")}
+    check_dex(apk, package, expected)
+
+
+def check_dex(apk, package, expected):
     with ZipFile(apk) as archive:
         dex = [f for f in archive.infolist() if re.fullmatch(r"classes(?:[2-9]|[1-9][0-9]+)?\.dex", f.filename)]
         names = {"classes.dex"} | {f"classes{i}.dex" for i in range(2, len(dex) + 1)}
@@ -163,20 +185,13 @@ def sign_manifest(doc, key, public):
     command("openssl", "dgst", "-sha256", "-verify", public, "-signature", sig, doc)
 
 
-def sign(tag, repo, unsigned, out):
-    package = required("PACKAGE_NAME")
-    pin = required("ANDROID_SIGNER_SHA256").lower()
+def sign_apk(unsigned, apk, pin):
     alias = required("ANDROID_KEY_ALIAS")
     required("ANDROID_STORE_PASSWORD")
     required("ANDROID_KEY_PASSWORD")
-    inspect(unsigned, package, tag, repo)
-    out.mkdir(mode=0o700)
-    apk = out / "velox.apk"
     with tempfile.TemporaryDirectory() as temp:
-        store, key, public = [Path(temp) / fn for fn in ("release.jks", "key.pem", "public.pem")]
-        for file, var in [(store, "ANDROID_KEYSTORE_B64"), (key, "UPDATE_PRIVATE_KEY_B64"),
-                          (public, "UPDATE_PUBLIC_KEY_B64")]:
-            file.write_bytes(base64.b64decode(required(var), validate=True))
+        store = Path(temp) / "release.jks"
+        store.write_bytes(base64.b64decode(required("ANDROID_KEYSTORE_B64"), validate=True))
         cert = subprocess.check_output(["keytool", "-exportcert", "-keystore", store,
                                         "-alias", alias, "-storepass:env", "ANDROID_STORE_PASSWORD"])
         require(hashlib.sha256(cert).hexdigest() == pin, "Signing key does not match certificate pin")
@@ -184,6 +199,20 @@ def sign(tag, repo, unsigned, out):
                 "--ks-pass", "env:ANDROID_STORE_PASSWORD", "--key-pass", "env:ANDROID_KEY_PASSWORD",
                 "--out", apk, unsigned)
         check_signer(command("apksigner", "verify", "--verbose", "--print-certs", apk), pin)
+
+
+def sign(tag, repo, unsigned, out):
+    package = required("PACKAGE_NAME")
+    pin = required("ANDROID_SIGNER_SHA256").lower()
+    require(pin != PREVIEW_PIN, "Preview signer cannot sign stable builds")
+    inspect(unsigned, package, tag, repo)
+    out.mkdir(mode=0o700)
+    apk = out / "velox.apk"
+    sign_apk(unsigned, apk, pin)
+    with tempfile.TemporaryDirectory() as temp:
+        key, public = Path(temp) / "key.pem", Path(temp) / "public.pem"
+        for file, var in [(key, "UPDATE_PRIVATE_KEY_B64"), (public, "UPDATE_PUBLIC_KEY_B64")]:
+            file.write_bytes(base64.b64decode(required(var), validate=True))
         sdk = inspect(apk, package, tag, repo)
         doc = out / "update.json"
         doc.write_text(json.dumps(manifest(tag, repo, package, pin, sdk, apk),
@@ -191,9 +220,20 @@ def sign(tag, repo, unsigned, out):
         sign_manifest(doc, key, public)
 
 
-def publish(tag, repo, out):
-    guard(tag, repo)
-    assets = [out / name for name in ("velox.apk", "update.json", "update.json.sig")]
+def publish(tag, repo, out, *, preview=False):
+    if preview:
+        preview_version(tag)
+        guard(tag, repo, preview=True)
+        assets = [out / (n + suffix) for n in PREVIEW_APKS.values() for suffix in ("", ".sha256")]
+        notes = ("Public test prerelease for parked evaluation only. No qualified panels. "
+                 "Android 10+, work.velox.launcher.preview. No Home role or stable updates. "
+                 "Use velox-preview.apk for ARM64, x86_64 only for the emulator.")
+        options = ["-F", "prerelease=true", "-f", "body=" + notes]
+    else:
+        version(tag)
+        guard(tag, repo)
+        assets = [out / name for name in ("velox.apk", "update.json", "update.json.sig")]
+        options = ["-F", "generate_release_notes=true"]
     expected = {}
     for asset in assets:
         require(asset.is_file() and not asset.is_symlink() and asset.stat().st_size, "Invalid release asset")
@@ -203,22 +243,22 @@ def publish(tag, repo, out):
     # Explicit REST paths scope every operation to the selected repo and the newly created ID.
     path = f"repos/{repo}/releases"
     identifier = command("gh", "api", path, "--method", "POST", "-f", f"tag_name={tag}",
-                         "-f", f"name=VELOX {tag}", "-F", "draft=true", "-F", "generate_release_notes=true",
+                         "-f", f"name=VELOX {tag}", "-F", "draft=true", *options,
                          "--jq", ".id")
     require(re.fullmatch("[1-9][0-9]*", identifier), "Expected the new draft ID")
     resource = f"{path}/{identifier}"
     for asset in assets:
         command("gh", "api", f"https://uploads.github.com/{resource}/assets?name={asset.name}",
                 "--method", "POST", "-H", "Content-Type: application/octet-stream", "--input", asset, "--silent")
-    guard(tag, repo, identifier)
+    guard(tag, repo, identifier, preview=preview)
     draft = json.loads(command("gh", "api", resource))
     require(draft["id"] == int(identifier) and draft["tag_name"] == tag and draft["draft"] is True
-            and draft["prerelease"] is False, "Unexpected draft identity")
+            and draft["prerelease"] is preview, "Unexpected draft identity")
     remote = draft["assets"]
     require(len(remote) == len(expected) and
             {item["name"]: (item["size"], item.get("digest")) for item in remote
              if item["state"] == "uploaded"} == expected, "Draft assets do not match signed files")
-    command("gh", "api", resource, "--method", "PATCH", "-F", "draft=false", "-f", "make_latest=true", "--silent")
+    command("gh", "api", resource, "--method", "PATCH", "-F", "draft=false", "-f", "make_latest=" + str(not preview).lower(), "--silent")
 
 
 def main(task):
@@ -231,6 +271,7 @@ def main(task):
     root = Path(required("RUNNER_TEMP"))
     unsigned = root / "unsigned/app-release-unsigned.apk"
     out = root / "signed"
+    require(required("PACKAGE_NAME") == "work.velox.launcher", "Wrong production package")
     if task == "guard":
         guard(tag, repo)
     elif task == "inspect":
