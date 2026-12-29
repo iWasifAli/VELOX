@@ -72,7 +72,8 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                 }
                 if (s.page == Page.Drive && route == null && s.unlocked) {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        if (maxHeight >= (if (maxWidth >= 520.dp) 294.dp else 220.dp)) DriveActions(cockpit)
+                        if (fitDriveActions(maxWidth.value.toInt(), maxHeight.value.toInt(), LocalDensity.current.fontScale))
+                            DriveActions(cockpit)
                     }
                     if (s.layout.pins.isNotEmpty() && s.motion.stationary && !s.audioBusy && !s.listening) {
                         BoxWithConstraints(Modifier.fillMaxWidth()) {

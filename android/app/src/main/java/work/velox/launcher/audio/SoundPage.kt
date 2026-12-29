@@ -26,7 +26,9 @@ fun SoundPage(cockpit: Cockpit) {
     val music by cockpit.music.screen.collectAsStateWithLifecycle()
     val local = state.attached && music.local
     val ready = local && state.levels.isNotEmpty()
-    val writable = state.loaded && !state.saving
+    val pins by cockpit.scenes.state.collectAsStateWithLifecycle()
+    val pinnedId = pins.book?.presetPin
+    val writable = state.loaded && !state.saving && !pins.pending
     val spacing = Arrangement.spacedBy(8.dp)
     var draft by remember(state.revision) { mutableStateOf<SoundPreset?>(null) }
     var deleting by remember(draft?.id) { mutableStateOf(false) }
@@ -70,6 +72,14 @@ fun SoundPage(cockpit: Cockpit) {
                             FilledTonalButton(enabled = ready && writable, onClick = {
                                 cockpit.parked { cockpit.notify(cockpit.recallPreset(preset.id)) }
                             }) { Text("Apply") }
+                            val pinned = pinnedId == preset.id
+                            OutlinedButton(enabled = writable && pins.book != null, onClick = {
+                                cockpit.scenes.pinSound(Page.Sound, pinnedId, if (pinned) null else preset.id)
+                            }) { Text(when {
+                                pinned -> "Unpin from Home"
+                                pinnedId != null -> "Replace Home pin"
+                                else -> "Pin to Home"
+                            }) }
                             TextButton(enabled = writable, onClick = {
                                 cockpit.parked { draft = preset }
                             }) { Text("Edit") }

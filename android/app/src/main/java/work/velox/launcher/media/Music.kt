@@ -408,6 +408,13 @@ class Music private constructor(private val app: Application, private val owner:
         }, app.mainExecutor)
     }
 
+    // A disconnected controller can leave the selected source marked as local.
+    internal fun localOutput(): Boolean {
+        val controller = player ?: return false
+        return instance === this && current.local && !current.connecting && controller.isConnected &&
+            controller.currentMediaItem != null && controller.playbackState != Player.STATE_IDLE
+    }
+
     fun panelSource() {
         cancelResume()
         cancelPendingPlay()

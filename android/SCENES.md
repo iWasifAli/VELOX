@@ -13,7 +13,7 @@ Open **Settings → Drive scenes and pins** while parked. Try **Night drive** or
 | Playlist | Request playback of a saved local playlist from the parked scenes page. Missing tracks are skipped. A request is separate from confirmed playback, which depends on the player, storage and audio focus. |
 | Trip | Request a new trip only from the parked scenes page and only when the trip journal permits it. Manage or finish it from trip settings. |
 
-Pin one scene and one sound preset for one-touch access. A single row appears on Home where there is space for the gauge and essential controls. Pins survive theme changes and restarts. Deleting a scene removes its pin and suggestion without deleting a playlist or equalizer preset. Reset clears a draft’s selected actions and suggestion. Cancel discards the draft.
+Pin one scene and one [sound preset](SOUND.md#pin-a-preset-on-home) for one-touch access. The EQ shortcut is shared with **Sound presets**. A single row appears on Home where there is space for the gauge and essential controls. Pins survive theme changes and restarts. Deleting a scene removes its pin and suggestion without deleting a playlist or equalizer preset. Reset clears a draft’s selected actions and suggestion. Cancel discards the draft.
 
 On panels with on-device English recognition, tap Voice and say “scene Night drive”, “apply scene Day trip”, “preset” followed by the saved name, or “undo scene”. A name must match completely. Negations, compound requests and unrecognized phrases cause no scene change. If several names match, choose a distinct name while parked.
 

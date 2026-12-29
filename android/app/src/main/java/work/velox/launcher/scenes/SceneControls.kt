@@ -18,7 +18,21 @@ data class SceneState(
     val canUndo: Boolean = false,
     val suggestion: DriveScene? = null,
     val editVersion: Int = 0
-)
+) {
+    internal fun pinnedSound(tuning: TuningState) = if (tuning.loaded)
+        tuning.presets.find { it.id == book?.presetPin } else null
+
+    // Replacing the player or losing its output changes the tuning revision.
+    internal fun currentSoundPin(id: String, revision: Int, tuning: TuningState) =
+        !pending && tuning.attached && !tuning.saving && !tuning.previewing &&
+            tuning.revision == revision && pinnedSound(tuning)?.id == id
+}
+
+internal fun SceneBook.pinSound(expected: String?, next: String?, tuning: TuningState): SceneBook {
+    if (presetPin != expected || !tuning.loaded || tuning.saving || tuning.previewing) return this
+    if (next != null && tuning.presets.none { it.id == next }) return this
+    return copy(presetPin = next)
+}
 
 private data class Undo(
     val layout: LayoutChange,
@@ -105,13 +119,33 @@ class SceneControls internal constructor(
     }
 
     fun edit(change: (SceneBook) -> SceneBook) {
-        if (!cockpit.sceneEditorAllowed() || current.pending || current.book == null) return
+        if (cockpit.sceneEditorAllowed()) save(change)
+    }
+
+    internal fun pinSound(origin: Page, expected: String?, next: String?) {
+        if (!cockpit.soundPinEditorAllowed(origin)) return
+        val tuning = cockpit.tuning.state.value
+        val book = current.book ?: return
+        if (book.pinSound(expected, next, tuning) == book) return
+        save({
+            if (cockpit.soundPinEditorAllowed(origin)) it.pinSound(expected, next, cockpit.tuning.state.value)
+            else it
+        }, origin, next)
+    }
+
+    private fun save(change: (SceneBook) -> SceneBook, origin: Page? = null, pin: String? = null) {
+        if (current.pending || current.book == null) return
         current = current.copy(pending = true)
         scope.launch {
             try {
                 val saved = preferences.editScenes(change)
-                current = current.copy(book = saved, message = "Scenes saved on this panel.",
-                    editVersion = current.editVersion + 1)
+                val message = when {
+                    origin == null -> "Scenes saved on this panel."
+                    saved.presetPin != pin -> "Sound pin unchanged. Check your presets."
+                    saved.presetPin == null -> "Sound pin removed."
+                    else -> "Sound pinned on Home."
+                }
+                current = current.copy(book = saved, message = message, editVersion = current.editVersion + 1)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: IllegalArgumentException) {
@@ -119,6 +153,7 @@ class SceneControls internal constructor(
             } catch (_: Exception) {
                 current = current.copy(message = "Could not save scenes. Check panel storage.")
             } finally { current = current.copy(pending = false) }
+            if (origin == Page.Sound && cockpit.soundPinEditorAllowed(origin)) cockpit.notify(current.message)
         }
     }
 

@@ -34,6 +34,17 @@ internal fun dockLayout(width: Int, height: Int, textScale: Float): DockLayout {
     return DockLayout(rows, gap, keyHeight, keyWidth, labels)
 }
 
+// Scene, local EQ and Undo share one 48 dp row above the instruments.
+// The dock and header have already been measured. Leave more room at large type sizes.
+internal fun fitDriveActions(width: Int, height: Int, textScale: Float): Boolean {
+    val reserve = when {
+        textScale > 1.3f -> if (width >= 520) 246 else 172
+        width >= 520 -> 152
+        else -> 164
+    }
+    return width >= 202 && height >= reserve + 48
+}
+
 // Leave a useful car and instrument area on wide layouts. Portrait keeps its full speedometer.
 internal fun fitFavorites(width: Int, height: Int) =
     width >= 264 && height >= if (width >= 520) 294 else 260

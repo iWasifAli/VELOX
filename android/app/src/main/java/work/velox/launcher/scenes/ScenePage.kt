@@ -7,6 +7,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -24,19 +26,31 @@ fun DriveActions(cockpit: Cockpit) {
     val book = state.book ?: return
     val tuning by cockpit.tuning.state.collectAsStateWithLifecycle()
     val scene = book.all.find { it.id == book.scenePin }
-    val sound = tuning.presets.find { it.id == book.presetPin }
+    val sound = state.pinnedSound(tuning)?.takeIf { cockpit.voiceProfile() != null }
+    val revision = tuning.revision
     if (scene == null && sound == null && !state.canUndo) return
     val screen by cockpit.screen.collectAsStateWithLifecycle()
-    val enabled = !screen.audioBusy && !screen.listening && !state.pending
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val assistant by cockpit.assistant.state.collectAsStateWithLifecycle()
+    val enabled = !screen.audioBusy && !screen.listening && !assistant.active && !state.pending
+    val padding = PaddingValues(horizontal = 6.dp)
+    Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (scene != null) FilledTonalButton(
-            enabled = enabled, modifier = Modifier.weight(1f), onClick = { cockpit.scenes.activate(scene.id) }
+            enabled = enabled, modifier = Modifier.weight(1f).fillMaxHeight(), contentPadding = padding,
+            onClick = { cockpit.scenes.activate(scene.id) }
         ) { Text(scene.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        if (sound != null) OutlinedButton(
-            enabled = enabled, modifier = Modifier.weight(1f),
-            onClick = { cockpit.notify(cockpit.recallPreset(sound.id)) }
-        ) { Text("EQ · ${sound.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        if (state.canUndo) TextButton(enabled = enabled, onClick = cockpit.scenes::undo) { Text("Undo") }
+        if (sound != null) key(sound.id, revision) {
+            OutlinedButton(
+                enabled = enabled && !tuning.saving && !tuning.previewing,
+                modifier = Modifier.weight(1f).fillMaxHeight().semantics {
+                    contentDescription = "Apply ${sound.name} to VELOX music only"
+                },
+                contentPadding = padding, onClick = { cockpit.recallPinnedSound(sound.id, revision) }
+            ) { Text("EQ · ${sound.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        if (state.canUndo) TextButton(enabled = enabled, onClick = cockpit.scenes::undo,
+            modifier = Modifier.width(72.dp).fillMaxHeight(), contentPadding = padding) {
+            Text("Undo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -178,12 +192,12 @@ fun ScenePage(cockpit: Cockpit) {
                     }
                     items(tuning.presets) { preset ->
                         OutlinedButton(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = {
-                            scenes.edit { it.copy(presetPin = if (it.presetPin == preset.id) null else preset.id) }
+                            scenes.pinSound(Page.Scenes, book.presetPin, preset.id.takeUnless { it == book.presetPin })
                         }) { Text((if (book.presetPin == preset.id) "Unpin" else "Pin sound") + " · ${preset.name}") }
                     }
-                    if (book.presetPin != null && tuning.presets.none { it.id == book.presetPin }) {
+                    if (tuning.loaded && book.presetPin != null && state.pinnedSound(tuning) == null) {
                         item {
-                            TextButton(onClick = { scenes.edit { it.copy(presetPin = null) } }) {
+                            TextButton(onClick = { scenes.pinSound(Page.Scenes, book.presetPin, null) }) {
                                 Text("Remove unavailable sound pin")
                             }
                         }

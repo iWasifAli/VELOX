@@ -11,6 +11,14 @@ Park safely and confirm parking when prompted. Start a song in **Settings → Mu
 
 The editor closes if parking evidence expires, the panel reports a call or the activity loses focus. An unconfirmed preview ends when you leave the editor. A confirmed preset can continue with the same local session in the background.
 
+## Pin a preset on Home
+
+While parked and unlocked, open **Settings → Sound presets** and tap **Pin to Home** beside a saved preset. **Replace Home pin** selects a different preset. **Unpin from Home** removes the shortcut and leaves the preset intact. **Drive scenes and pins** manages the same single sound pin. Pinning does not start playback or apply an effect.
+
+Tap **EQ** beside the preset name on Home to apply it once to the current VELOX music session. Check the status for unavailable output or skipped bands. If the player or output changes, check the source and tap again. Nothing is applied to the factory radio. Volume and mute stay unchanged.
+
+The shortcut shares a row with scene actions. The eight dock controls stay in place. Active guidance and screens too short to fit the row above the instruments keep priority. During calls or voice interactions, wait until the dashboard is free. The pin follows a rename, stays private to the driver on this panel and disappears from Home when the preset is deleted. Remove an unavailable pin in **Drive scenes and pins** or replace it with another preset.
+
 ## Integration boundaries
 
 - The local Media3 service supplies a positive Android audio session ID with a prepared media item. Session zero, the global mix, is always rejected. The player stops supplying its session when the item is cleared, playback goes idle or the service is destroyed.
@@ -22,6 +30,6 @@ The editor closes if parking evidence expires, the panel reports a call or the a
 
 ## Verification
 
-Run `./gradlew --offline --max-workers=1 :app:testReleaseUnitTest :app:lintRelease` with a populated Android build cache. The unit suite covers session selection, storage serialization, naming, cancellation, readback mismatch, control loss, incompatible bands and the parking gate.
+Run `./gradlew --offline --max-workers=1 :app:testReleaseUnitTest :app:lintRelease` with a populated Android build cache. The unit suite covers session selection, storage serialization, pin replacement, stale taps, compact sizing, naming, cancellation, readback mismatch, control loss, incompatible bands and the parking gate.
 
 Before shipping, test on an actual panel with local playback, a second device with a different equalizer and an unsupported output. Check the displayed target and gain readback, verify factory and call audio stay unchanged, and exercise physical route changes, loss of GPS, a call during preview, storage failure, cold restart and switching back to the factory player. The JVM tests simulate hardware and cannot verify acoustic output or vendor routing.

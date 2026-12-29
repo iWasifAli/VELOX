@@ -311,12 +311,29 @@ class Cockpit internal constructor(
             !calls.sample(panel.audioMode, phoneAccess()).busy
     }
 
-    internal fun canUseScene() = foreground && unlocked() && drivers.cockpit === this && !panel.busy && !now.listening &&
-        (now.page == Page.Drive || sceneEditorAllowed())
+    internal fun canUseScene() = foreground && unlocked() && drivers.cockpit === this && !panel.busy &&
+        !now.listening && !assistant.state.value.active && (now.page == Page.Drive || sceneEditorAllowed())
+
+    private fun soundAllowed() = foreground && unlocked() && drivers.cockpit === this &&
+        owner != null && SoundTuning.active(owner) === tuning && trips.screen.value.journal?.guest != true &&
+        !panel.busy && !now.listening && !assistant.state.value.active &&
+        !calls.sample(panel.audioMode, phoneAccess()).busy
+
+    internal fun soundPinEditorAllowed(origin: Page) = (origin == Page.Sound || origin == Page.Scenes) &&
+        now.page == origin && confirmed && canEdit() && soundAllowed()
+
+    internal fun recallPinnedSound(id: String, revision: Int) {
+        if (now.page != Page.Drive || navigation.active != null || !soundAllowed()) return
+        if (!scenes.state.value.currentSoundPin(id, revision, tuning.state.value)) {
+            notify("Check the VELOX music session")
+            return
+        }
+        notify(recallPreset(id))
+    }
 
     fun recallPreset(id: String): String = when {
-        !foreground || !unlocked() || drivers.cockpit !== this || panel.busy || now.listening -> "Sound changes unavailable right now."
-        !music.screen.value.local -> "Play VELOX music to use sound presets."
+        !soundAllowed() -> "Sound changes unavailable right now."
+        !music.localOutput() || !tuning.state.value.attached -> "Play VELOX music to use sound presets."
         else -> tuning.recall(id)
     }
 
@@ -367,6 +384,7 @@ class Cockpit internal constructor(
 
     private fun showPage(page: Page) {
         if (!unlocked() || drivers.cockpit !== this) return drive()
+        if (page == Page.Sound && !soundAllowed()) return drive()
         if (page != Page.Settings && page != Page.Welcome) {
             now = now.copy(page = page, parkedHome = false)
             return

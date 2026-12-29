@@ -183,13 +183,14 @@ class SoundTuning private constructor(app: Application, private val driver: Stri
             val result = session.apply(levels, preview = preset == null)
             if (result.matched == 0) message("No compatible bands. Sound unchanged.")
             else {
-                val action = if (preset == null) "Preview" else "Applied ${preset.name}"
-                val skipped = if (result.skipped == 0) "" else " · ${result.skipped} bands skipped"
+                val action = if (preset == null) "Preview" else "Applied"
+                val skipped = if (result.skipped == 0) "" else "${result.skipped} bands skipped · "
+                val name = preset?.let { " · ${it.name}" }.orEmpty()
                 current = current.copy(
                     levels = session.baseline, skippedBands = result.skipped,
                     revision = if (preset == null) current.revision else current.revision + 1,
                     activeId = preset?.id ?: current.activeId, previewing = session.previewing,
-                    message = "$action · VELOX music only$skipped"
+                    message = "${skipped}$action · VELOX music only$name"
                 )
             }
         } catch (_: RuntimeException) {
