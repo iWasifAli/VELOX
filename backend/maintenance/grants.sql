@@ -12,3 +12,6 @@ GRANT SELECT,UPDATE(percent,min_android,paused) ON velox.channels TO velox_api;
 GRANT SELECT,INSERT,UPDATE,DELETE ON velox.overrides TO velox_api;
 GRANT SELECT,INSERT,UPDATE ON velox.usage TO velox_api;
 GRANT EXECUTE ON FUNCTION velox.change_storage(uuid,integer,integer) TO velox_api;
+GRANT SELECT,INSERT,UPDATE ON velox.sync_accounts TO velox_api;
+GRANT SELECT,INSERT,UPDATE,DELETE ON velox.sync_permissions,velox.sync_records TO velox_api;
+GRANT SELECT,INSERT,DELETE ON velox.sync_receipts TO velox_api;

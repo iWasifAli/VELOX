@@ -22,6 +22,7 @@ use uuid::Uuid;
 mod admin;
 mod auth;
 mod passenger;
+mod sync;
 mod usage;
 
 #[derive(Clone)]
@@ -229,6 +230,7 @@ fn router(app: App) -> Router {
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
         .merge(auth::routes())
         .merge(passenger::routes())
+        .merge(sync::routes())
         .route("/v1/usage", get(usage::own))
         .layer(DefaultBodyLimit::max(128 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), gate))

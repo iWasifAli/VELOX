@@ -1,3 +1,6 @@
+#[cfg(feature = "postgres-tests")]
+#[path = "tests_sync.rs"]
+mod sync_cases;
 use super::*;
 use axum::body::{Body, to_bytes};
 use tower::ServiceExt;

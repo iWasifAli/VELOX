@@ -100,6 +100,23 @@ pub async fn own(State(app): State<App>, headers: HeaderMap) -> Result<Json<Valu
         let period = effective["period"].as_str().ok_or(Failure::Unavailable)?;
         let used = counts[period].as_i64().ok_or(Failure::Unavailable)?;
         let limit = effective["value"].as_i64().ok_or(Failure::Unavailable)?;
+        // Metered storage reserves whole MiB in the staff projection. The driver
+        // sees exact usage, including free bytes inside the final allocated MiB.
+        let precise = if key == "storage" {
+            sqlx::query("SELECT set_config('velox.sync_owner',$1,true)")
+                .bind(id.to_string())
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query_scalar::<_, i64>(
+                "SELECT used_bytes FROM velox.sync_accounts WHERE driver=$1",
+            )
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .map(|bytes| bytes as f64 / 1_048_576.0)
+        } else {
+            None
+        };
         let reset = match period {
             "daily" => Some(daily),
             "monthly" => Some(monthly),
@@ -107,7 +124,7 @@ pub async fn own(State(app): State<App>, headers: HeaderMap) -> Result<Json<Valu
         };
         let state = if default["paused"] == true {
             "paused"
-        } else if used >= limit {
+        } else if precise.unwrap_or(used as f64) >= limit as f64 {
             "exhausted"
         } else {
             "available"
@@ -119,6 +136,10 @@ pub async fn own(State(app): State<App>, headers: HeaderMap) -> Result<Json<Valu
         };
         services[key] = json!({"unit":unit,"used":used,"limit":limit,"remaining":(limit-used).max(0),"period":period,
             "resetAt":reset,"overrideExpiresAt":effective["expiresAt"],"status":state});
+        if let Some(amount) = precise.filter(|amount| *amount != used as f64) {
+            services[key]["used"] = json!(amount);
+            services[key]["remaining"] = json!((limit as f64 - amount).max(0.0));
+        }
     }
     tx.commit().await?;
     Ok(Json(json!({"asOf":now,"services":services})))
