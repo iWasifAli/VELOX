@@ -1,1 +1,8 @@
-{}
+{
+  "version": "0.1.0-alpha.1",
+  "packageName": "work.velox.launcher.preview",
+  "url": "https://github.com/iWasifAli/VELOX/releases/download/v0.1.0-alpha.1/velox-preview.apk",
+  "sha256": "c78e45d691e7c91f11f949174fb58dd963407376f5e649fbd67a77a4a1e98d4a",
+  "certificateSha256": "24e23208e9f7c9b35d10dcd3df7e4283fde369877d7fcf96173bb94e99a6eea0",
+  "sizeBytes": 85893757
+}

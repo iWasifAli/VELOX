@@ -64,7 +64,7 @@ The scanner decodes frames or PNG, JPEG and WebP uploads locally. A pasted link 
 
 ## Offer the parked evaluation
 
-The [local manifest](src/parked-preview.json) defaults to `{}`. The [preview validator](src/parkedPreview.ts) accepts one public build for parked evaluation on Android 10+ ARM64 panels. It has its own application ID, cannot become the Home launcher and receives no stable updates. The site displays the file checksum and certificate fingerprint for manual comparison.
+The [local manifest](src/parked-preview.json) pins the verified 0.1.0-alpha.1 prerelease. Set it to `{}` to disable the offer. The [preview validator](src/parkedPreview.ts) accepts one public build for parked evaluation on Android 10+ ARM64 panels. It has its own application ID, cannot become the Home launcher and receives no stable updates. The site displays the file checksum and certificate fingerprint for manual comparison.
 
 Only populate the manifest after independently verifying the signed APK downloaded from the public GitHub release, its package and version, file size, SHA-256 and signing certificate. Include exactly six fields. Set `version` to `0.1.0-alpha.1`, `packageName` to `work.velox.launcher.preview`, `url` to the exact tag-specific HTTPS asset URL for `velox-preview.apk` pinned in the validator, `sizeBytes` to the positive byte count, `sha256` to the file digest and `certificateSha256` to the signing certificate digest. Both digests must be 64 lowercase hexadecimal characters. Keep APK files, private keys and test fixtures out of this manifest. Website checks validate metadata only.
 

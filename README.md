@@ -20,13 +20,13 @@
 </div>
 
 > [!IMPORTANT]
-> **Pre-release.** There is no approved APK or qualified head unit yet. Test development builds only on stationary hardware. Keep the factory Home screen, camera, warnings and controls accessible.
+> **[Download VELOX 0.1.0-alpha.1](https://iwasifali.github.io/VELOX/download/) · Parked evaluation only.** This signed test APK requires Android 10+ on ARM64. No head unit is qualified for driving. [Install and test on a panel or emulator](docs/quality/parked-evaluation.md). Keep the factory Home screen, camera, warnings and controls accessible.
 
 ## What VELOX does
 
-VELOX runs as an app on the panel’s existing Android installation. On panels that allow it, you can choose VELOX as Home. Eight controls stay within reach across themes and route guidance. Start Voice, return Home, open maps, turn the volume down or up, mute, play or pause, or skip to the next track.
+VELOX runs as an app on the panel’s existing Android installation. The parked preview launches from Apps and leaves the factory Home app in place. The regular build supports optional Home selection on compatible panels. Eight controls stay within reach across themes and route guidance. Start Voice, return Home, open maps, turn the volume down or up, mute, play or pause, or skip to the next track.
 
-**Explore in a browser.** The [website preview](https://iwasifali.github.io/VELOX/) and [garage](https://iwasifali.github.io/VELOX/garage/) let you compare day and night dashboards, search for your car, change its finish and save a preview locally. The static site can decode a QR image locally. Accounts, connected approvals and APK downloads are disabled there.
+**Explore in a browser.** The [website preview](https://iwasifali.github.io/VELOX/) and [garage](https://iwasifali.github.io/VELOX/garage/) let you compare day and night dashboards, search for your car, change its finish and save a preview locally. The static site can decode a QR image locally. The [download page](https://iwasifali.github.io/VELOX/download/) offers the signed parked preview. Accounts and connected approvals stay disabled on the static site.
 
 **Test the Android app.** Start with a local profile. Try [music from a local or USB folder](android/MEDIA.md), [voice controls](android/VOICE.md) and [drive scenes](android/SCENES.md) without a VELOX account. Hardware capabilities vary. Use an external map app while the catalog of approved offline regions is empty.
 
@@ -204,7 +204,11 @@ For database integration tests, follow the [backend guide](backend/README.md) an
 
 ## Updates and recovery
 
-1. **First install.** After an approved APK becomes available, install it once while parked. The [configured website](web/site/README.md#publish-a-stable-apk) checks the signed notice, APK digest and release metadata. Downloads stay disabled in the static preview.
+The [parked prerelease](https://github.com/iWasifAli/VELOX/releases/tag/v0.1.0-alpha.1) has its own package, `work.velox.launcher.preview`. It has no automatic update channel. Uninstall it separately after testing.
+
+The following steps apply to future stable releases.
+
+1. **First install.** Install an approved stable APK once while parked. The [configured website](web/site/README.md#publish-a-stable-apk) checks the signed notice, APK digest and release metadata. The static preview cannot serve the stable update feed.
 2. **Receive updates.** A stable version tag such as `v1.2.3` starts the [release workflow](.github/workflows/release.yml). After successful publication, compatible panels discover the new version on their next check. Configured builds check at startup, on reconnection and roughly every 12 hours, subject to Android scheduling. Downloads default to any connection. Use **Settings → App updates** to select unmetered downloads, turn off automatic checks and downloads, or check manually.
 3. **Install while parked.** The [panel updater](android/UPDATES.md) verifies the signature, package, version, signer, device compatibility and download digest. Start installation from parked Settings and grant any permission or approval Android requests. A failed download leaves the running app in place. Corrections ship with a higher version code.
 
