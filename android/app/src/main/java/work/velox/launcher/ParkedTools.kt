@@ -70,6 +70,7 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                 if (cockpit.owner != null) item { Choice("Passenger requests") { cockpit.open(Page.Passengers) } }
                 if (cockpit.owner != null) item { Choice("Music library") { cockpit.open(Page.Library) } }
                 if (cockpit.owner != null) item { Choice("OpenAI voice settings") { cockpit.open(Page.Assistant) } }
+                item { Choice("Offline maps") { cockpit.open(Page.Regions) } }
                 item { Choice("Trips and parking") { cockpit.open(Page.Trips) } }
                 if (cockpit.owner != null) item { Choice("Sound presets") { cockpit.open(Page.Sound) } }
                 item { Choice("Drive scenes and pins") { cockpit.open(Page.Scenes) } }

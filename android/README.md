@@ -34,6 +34,7 @@ adb shell am start -n work.velox.launcher/.MainActivity
 
 - **Drivers** manages [local drivers, optional PINs and Guest](DRIVERS.md).
 - **Trips and parking** offers [manual trips, local summaries and a parking spot](TRIPS.md). A timer and measured distance accompany GPS speed.
+- **[Offline maps](MAPS.md)** manages verified region downloads and updates without an account. The approved catalog is currently empty.
 - **Map app** sets a preferred external navigator from installed launchers with a maps or geographic intent handler. The Maps control and local voice command use this choice. If the app disappears, select another while parked. Android default restores system selection. VELOX sends no route or coordinates to launch the app.
 - **Sound presets** controls a [session-scoped equalizer](SOUND.md) on supported local playback outputs.
 - **Link driver account** opens [phone QR or email-code sign-in](PANEL_LINK.md) on configured, securely locked panels. The ordinary development build leaves linking disabled.

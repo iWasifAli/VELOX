@@ -100,6 +100,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (s.page) {
                         Page.Drive -> Instruments(s, cockpit)
+                        Page.Regions -> work.velox.launcher.navigation.RegionPage(cockpit)
                         Page.PanelCheck -> work.velox.launcher.compatibility.PanelCheck(s, cockpit)
                         Page.Garage -> GaragePage(s, cockpit)
                         Page.Passengers -> work.velox.launcher.passenger.PassengerPage(cockpit)
