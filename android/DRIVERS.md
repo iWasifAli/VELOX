@@ -9,7 +9,11 @@ Open **Settings → Drivers** while parked and unlocked. A new installation star
 3. Select **Switch to guest** before lending the car. Guest controls, theme changes, garage previews and trips are temporary. The guest cannot open a personal library, saved presets, account link or passenger host. Returning to a driver starts a fresh cockpit without automatically resuming local audio.
 4. Finish the current trip and resolve pending writes or passenger closure before changing drivers. A shared or PIN-protected panel opens in Guest after a cold start or screen-off event. A single unprotected driver may reopen without a prompt unless Guest was explicitly selected.
 
-The PIN controls local access inside VELOX. Android app isolation, a non-exportable Android Keystore key and per-driver authentication checks protect the verifier. Five consecutive incorrect attempts pause that driver for 30 seconds. Further failures increase the wait up to one hour. VELOX stores the retry state across restarts. An incorrect panel clock can affect the wait. Keep the screen lock enabled. Cloud credentials still require the [secure panel link](PANEL_LINK.md). A profile PIN alone does not enable cloud sign-in on unsupported hardware.
+The PIN controls local access inside VELOX. Android app isolation, a non-exportable Android Keystore key and per-driver authentication checks protect the verifier. Five consecutive incorrect attempts pause that driver for 30 seconds. Further failures increase the wait up to one hour. VELOX stores the retry state across restarts. Changing the panel clock cannot shorten or extend the pause. A new boot or an older wall-clock record starts the current penalty once from the next attempt. Panels that hide the boot count also restart this wait on process restart. New PINs use a salted PBKDF2-HMAC-SHA256 derivation before the Keystore check. Existing verifiers upgrade after a successful unlock.
+
+If the PIN key goes missing, VELOX preserves the protected roster and offers Android app info while parked. Unlock Android and retry first. If the loss is permanent, use Guest, revoke the panel from a phone and clear VELOX storage only if you accept losing all local profiles and unsynced data. Restore eligible cloud copies after signing in again.
+
+Keep the screen lock enabled. Cloud credentials still require the [secure panel link](PANEL_LINK.md). A profile PIN alone does not enable cloud sign-in on unsupported hardware.
 
 ## Remove a driver
 

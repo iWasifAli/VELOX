@@ -27,10 +27,10 @@ class DriversTest {
         val list = default.add("Sana", pin, signer)
         val driver = list.items.last()
         assertFalse(list.json().contains(pin))
-        assertTrue(list.check(owner.id, "", 900, signer).accepted)
-        assertTrue(Drivers.read(list.json()).check(driver.id, pin, 900, signer).accepted)
-        assertFalse(list.check(driver.id, "901123", 900, signer).accepted)
-        assertFalse(list.check(driver.id, pin, 900, PinSigner { ByteArray(32) }).accepted)
+        assertTrue(list.check(owner.id, "", 900, signer, 1).accepted)
+        assertTrue(Drivers.read(list.json()).check(driver.id, pin, 900, signer, 1).accepted)
+        assertFalse(list.check(driver.id, "901123", 900, signer, 1).accepted)
+        assertFalse(list.check(driver.id, pin, 900, PinSigner { ByteArray(32) }, 1).accepted)
         assertNotEquals(driver.id, owner.id)
     }
 
@@ -38,13 +38,13 @@ class DriversTest {
         var roster = default.add("Sana", pin, signer)
         val driver = roster.items.last()
         repeat(5) {
-            val denied = roster.check(driver.id, "900000", 1000, signer)
+            val denied = roster.check(driver.id, "900000", 1000, signer, 1)
             assertFalse(denied.accepted)
             roster = Drivers.read(denied.next.json())
         }
-        assertTrue(roster.check(owner.id, "", 1001, signer).accepted)
-        assertFalse(roster.check(driver.id, pin, 30999, signer).accepted)
-        val unlocked = roster.check(driver.id, pin, 31001, signer)
+        assertTrue(roster.check(owner.id, "", 1001, signer, 1).accepted)
+        assertFalse(roster.check(driver.id, pin, 30999, signer, 1).accepted)
+        val unlocked = roster.check(driver.id, pin, 31001, signer, 1)
         assertTrue(unlocked.accepted)
         assertEquals(0, unlocked.next.items.last().failed)
     }
@@ -56,7 +56,7 @@ class DriversTest {
         assertEquals(removed.id, pending.erasing)
         assertNull(pending.onStart())
         assertEquals(listOf(owner), pending.items)
-        assertThrows(IllegalArgumentException::class.java) { pending.check(removed.id, "", 0, signer) }
+        assertThrows(IllegalArgumentException::class.java) { pending.check(removed.id, "", 0, signer, 1) }
         val clean = pending.cleaned()
         assertNull(clean.erasing)
         assertNotEquals(removed.id, clean.add("Sana", "", signer).items.last().id)
@@ -73,5 +73,36 @@ class DriversTest {
             assertThrows(IllegalArgumentException::class.java) { default.protect("local", digits, signer) }
         assertThrows(IllegalArgumentException::class.java) { Drivers.read(default.json().replace("local", "../other")) }
         assertThrows(Exception::class.java) { Drivers.read("{}") }
+    }
+
+    @Test fun legacyDeadlineRebasesOnceAndOnlyASuccessfulUnlockMigratesTheProof() {
+        val salt = "AAAAAAAAAAAAAAAAAAAAAA=="
+        val value = signer.sign("velox.driver.v1|local|$salt|$pin".toByteArray())
+        val old = Driver("local", "Driver", salt, java.util.Base64.getEncoder().encodeToString(value),
+            failed = 5, lockedUntil = Long.MAX_VALUE, version = 1)
+        val json = org.json.JSONObject(Drivers(listOf(old)).json())
+        json.getJSONArray("drivers").getJSONObject(0).remove("proof")
+        val first = Drivers.read(json.toString()).check("local", pin, 100, signer, 3)
+        assertEquals(30L, first.waitSeconds)
+        assertFalse(first.accepted)
+        assertEquals(1, first.next.items.single().version)
+        val restored = Drivers.read(first.next.json())
+        assertEquals(1L, restored.check("local", pin, 30099, signer, 3).waitSeconds)
+        val reboot = restored.check("local", pin, 90000, signer, 4)
+        assertEquals(30L, reboot.waitSeconds)
+        val success = Drivers.read(reboot.next.json()).check("local", pin, 120000, signer, 4)
+        assertTrue(success.accepted)
+        assertEquals(2, success.next.items.single().version)
+        assertTrue(Drivers.read(success.next.json()).check("local", pin, 120001, signer, 4).accepted)
+    }
+
+    @Test fun missingKeystoreKeyCanOnlyBeCreatedForAnUnprotectedRoster() {
+        default.requireNewPinKeySafe()
+        val shared = default.add("Other", pin, signer)
+        assertThrows(MissingPinKey::class.java) { Drivers.read(shared.json()).requireNewPinKeySafe() }
+        val stale = shared.items.last().copy(failed = 100, lockedUntil = Long.MAX_VALUE, boot = 5)
+        val denied = Drivers(listOf(stale)).check(stale.id, pin, 240L, signer, 5)
+        assertEquals(3600L, denied.waitSeconds)
+        assertEquals(3600240L, denied.next.items.single().lockedUntil)
     }
 }

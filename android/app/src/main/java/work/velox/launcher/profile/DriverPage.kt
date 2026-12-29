@@ -44,6 +44,21 @@ internal fun DriverPage(cockpit: Cockpit) {
         Text("Drivers", style = MaterialTheme.typography.headlineMedium)
         Text("Active · " + (active?.name ?: "Guest"))
         if (host.message.isNotEmpty()) Text(host.message, color = MaterialTheme.colorScheme.error)
+        if (host.missingKey) {
+            Text("If the key is permanently lost, protected drivers cannot be recovered locally. " +
+                "Use Guest or revoke this panel from your phone before resetting. " +
+                "In Android app info, clearing VELOX storage deletes every local driver, trip and setting. " +
+                "Cloud copies remain available after sign-in.")
+            OutlinedButton(onClick = {
+                if (cockpit.driversAllowed()) {
+                    val activity = window.context
+                    runCatching {
+                        activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package", activity.packageName, null)))
+                    }.onFailure { cockpit.notify("Open VELOX app info in Android Settings") }
+                }
+            }) { Text("Open VELOX app info") }
+        }
         if (host.busy) {
             Text("Checking private storage…")
             return@Column

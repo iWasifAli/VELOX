@@ -69,6 +69,8 @@ internal class DriverStore(private val app: Application) : PinSigner {
         val vault = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val algorithm = KeyProperties.KEY_ALGORITHM_HMAC_SHA256
         val key = vault.getKey(alias, null) as? SecretKey ?: KeyGenerator.getInstance(algorithm, "AndroidKeyStore").run {
+            load().requireNewPinKeySafe()
+            check(!vault.containsAlias(alias))
             init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN).setKeySize(256).build())
             generateKey()
         }

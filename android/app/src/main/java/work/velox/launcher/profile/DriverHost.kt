@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -23,6 +25,13 @@ import work.velox.launcher.Cockpit
 // One active cockpit. Switching replaces its whole Compose subtree, scope and private stores.
 internal class DriverHost(private val app: Application) : AndroidViewModel(app) {
     private val store = DriverStore(app)
+    // A restricted OEM boot counter may restart the bounded pause on process restart.
+    private val boot by lazy {
+        runCatching { Settings.Global.getLong(app.contentResolver, Settings.Global.BOOT_COUNT) }
+            .getOrNull()?.takeIf { it >= 0 } ?: kotlin.random.Random.nextLong(Long.MIN_VALUE, 0)
+    }
+    var missingKey by mutableStateOf(false)
+        private set
     private var roster: Drivers? by mutableStateOf(null)
     val choices get() = roster?.items.orEmpty()
     val needsRecovery get() = roster == null || roster?.erasing != null
@@ -133,7 +142,7 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
     }
 
     private suspend fun authenticate(state: Drivers, owner: String, pin: String): Drivers? {
-        val attempt = state.check(owner, pin, System.currentTimeMillis(), store)
+        val attempt = state.check(owner, pin, SystemClock.elapsedRealtime(), store, boot)
         if (attempt.accepted) return attempt.next
         store.write(attempt.next)
         withContext(Dispatchers.Main.immediate) {
@@ -154,6 +163,7 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
             return
         }
         val start = epoch
+        missingKey = false
         busy = true
         message = ""
         viewModelScope.launch {
@@ -182,6 +192,10 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (_: MissingPinKey) {
+                missingKey = true
+                message = "Android could not find the private PIN key. Unlock the panel and retry."
+                if (cockpit.driver?.protected == true) replace(null)
             } catch (_: IllegalArgumentException) {
                 message = "Use a unique name and a PIN of 6 to 10 digits, or leave the new PIN empty."
             } catch (_: Exception) {
