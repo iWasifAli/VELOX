@@ -1,11 +1,11 @@
 # Six instrument designs
 
-All six ship locally. These are art directions for the first visual concepts. Exact typefaces, color values and artwork will be evaluated in design review.
+All six ship locally. Modern with Night lighting is the default for a new driver. Compare each design with the public website and verify the instrument against live and missing data.
 
 | Theme | Instruments and composition | Material and light | Signature movement |
 |---|---|---|---|
 | Clean | Open space, unboxed readouts, thin horizontal rules and one clear speed figure | Porcelain surfaces by day, charcoal with restrained blue at night | A quiet change of emphasis on selection |
-| Modern | Asymmetric vehicle stage, soft rectangular surfaces and a compact progress arc | Satin graphite with cool daylight highlights | The active module expands in place |
+| Modern | A digital speed readout in a graduated ring beside the vehicle, with direct Apps and Settings controls | Blue-black glass, fine cyan markings and the website’s alpine backdrop before vehicle selection | A short arc tracks measured speed |
 | Futuristic | Projected scale markings and dimensional route depth around a sharp digital center | Dark glass, cyan edge light and controlled luminous detail | A short trace follows a confirmed interaction |
 | Elegant | Fine analog rings, precise tick marks and a separate digital speed readout | Warm metallic bezels, ink and ivory | A damped needle follows a valid measurement |
 | Simple | Oversized numerals, visible labels, minimal context and strong boundaries | Flat high contrast with a single accent | Immediate state change, minimal decoration |
@@ -15,10 +15,10 @@ All six ship locally. These are art directions for the first visual concepts. Ex
 
 ## Theme selection contract
 
-1. While parked, open appearance settings and preview a design with the current vehicle and chosen driver side. Compare day, night and reduced motion.
+1. Open appearance settings and preview a design with the current vehicle and chosen driver side. Compare day, night and reduced motion.
 2. Apply or cancel. Preserve the original layout, active destination, audio source, selected vehicle, badge and sound settings. Store the applied design in the active profile.
 3. Offer a reset and a path back from a missing or corrupt preference. A saved Drive Scene can recall a validated design without opening the editor.
-4. Keep day and night treatment independent of rendering quality and reduced motion. A still vehicle retains the theme identity.
+4. Start new profiles in Night mode. Preserve the driver's saved System, Day or Night choice across upgrades. Keep day and night treatment independent of rendering quality and reduced motion. A still vehicle retains the theme identity.
 
 ## Acceptance gallery
 

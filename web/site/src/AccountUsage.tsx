@@ -115,7 +115,7 @@ function Allowance({ title, item }: { title: string; item: Usage['services'][key
       {resetAt && <div>{period === 'daily' ? 'Daily' : 'Monthly'} reset <Utc time={resetAt} /></div>}
       {overrideExpiresAt && <div>Custom limit ends <Utc time={overrideExpiresAt} /></div>}
       {period === 'storage' && (
-        <div>Storage has no scheduled reset. To free space, open Cloud backup on a parked panel,
+        <div>Storage has no scheduled reset. To free space, open Cloud backup on your panel,
           review saved copies and choose Delete cloud item. Check the effect on future restores first.</div>
       )}
     </div>

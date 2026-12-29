@@ -9,7 +9,7 @@
 
 ### User Story 1 - Play a local collection (Priority: P1)
 
-While parked, a driver connects a USB drive, finds an album and starts a playlist that also includes music stored on the panel.
+A driver connects a USB drive, finds an album and starts a playlist that also includes music stored on the panel.
 
 **Why this priority** A sign-in, phone or network failure must leave drivers with useful entertainment.
 
@@ -55,17 +55,17 @@ The driver takes a call, receives a passenger track request and decides when to 
 - Missing titles use recognizable file names. Missing artwork uses a local placeholder and never leaves the previous track's cover visible.
 - A corrupt item must allow a skip, with a clear stopped state if nothing playable remains.
 - If a device disconnects or an external player withdraws access, clear stale controls and offer available alternatives. Avoid starting an unrelated source.
-- Denied library or media access leaves other permitted sources available with parked recovery guidance.
+- Denied library or media access leaves other permitted sources available with guidance on restoring access.
 
 ## Requirements
 
 ### Functional Requirements
 
-- **FR-001** VELOX MUST play supported local and USB music directly offline. Offer parked browsing by track, artist and album, text search, source filtering and library refresh.
+- **FR-001** VELOX MUST play supported local and USB music directly offline. Offer browsing by track, artist and album, text search, source filtering and library refresh.
 - **FR-002** Drivers MUST be able to save favorites and create, edit, reorder, rename and remove playlists without deleting the original files.
-- **FR-003** The local player MUST provide play, pause, next, previous, seek, shuffle, repeat and queue management. Continue local playback when VELOX is hidden, subject to driver intent and interruptions. Keep detailed browsing and queue editing for parked use.
+- **FR-003** The local player MUST provide play, pause, next, previous, seek, shuffle, repeat and queue management. Continue local playback when VELOX is hidden, subject to driver intent and interruptions.
 - **FR-004** The cockpit MUST show active source, track or station, artist, artwork and progress as available. Provide single-touch play/pause and next where supported, including during guidance.
-- **FR-005** Source selection MUST reflect actual capabilities for Bluetooth music, factory radio and installed players. Ask for optional session access only when needed and explain how to decline it. Mirror supported physical buttons, indicate unavailable actions and preserve an explicit factory access path where possible. For explicit track requests, prefer playback by search in the named installed Spotify, YouTube Music or YouTube app. If only search is supported, label it clearly. Require parked confirmation before sending the title or opening that app. Never report playback from an intent alone.
+- **FR-005** Source selection MUST reflect actual capabilities for Bluetooth music, factory radio and installed players. Ask for optional session access only when needed and explain how to decline it. Mirror supported physical buttons, indicate unavailable actions and preserve an explicit factory access path where possible. For explicit track requests, prefer playback by search in the named installed Spotify, YouTube Music or YouTube app. If only search is supported, label it clearly. Require explicit confirmation of the target app and operation before sending the title or opening that app. Never report playback from an intent alone.
 - **FR-006** Playback MUST respect calls, prompts, user pauses, source changes and driver changes. Offer resume for the same driver and available source without exposing another driver's queue.
 - **FR-007** Passenger requests MUST be limited to the approved playable selection. An accepted addition MUST leave playback and driver control intact.
 

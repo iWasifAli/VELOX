@@ -17,7 +17,7 @@ On the configured first-party origin, accept one fragment field in a scan URL. T
 
 Both POSTs accept an empty body. Inspection is read-only. Return a non-sensitive panel label and an absolute timestamp. Suppress caching. Confirm token scope, validity and expiry at the server immediately before each state change. Atomically consume a pending token once. Two passengers need separate invitations.
 
-Pairing binds a phone approval to a waiting panel challenge. The panel holds a separate proof to complete exchange. Verify the parked, unlocked state on-device before completing sign-in. Do not transfer the phone's session through the QR, route or response. If a challenge expires during email verification the driver must request a fresh one.
+Pairing binds a phone approval to a waiting panel challenge. The panel holds a separate proof to complete exchange. Verify the current driver and unlocked state on-device before completing sign-in. Do not transfer the phone's session through the QR, route or response. If a challenge expires during email verification the driver must request a fresh one.
 
 A passenger receipt is only an identifier. Bind subsequent approval to the requesting browser through a separate short-lived session, then restrict access to the host-approved collection. A guest grant must never yield account credentials. Support first-party cookie boundaries for browser binding with secure, HTTP-only, same-site delivery and origin checks. Recheck the binding and host membership on reconnect.
 

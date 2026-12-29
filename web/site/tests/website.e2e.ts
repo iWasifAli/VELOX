@@ -138,7 +138,7 @@ test('a rejected email code keeps the account locked and allows retry', async ({
   await expect(page).toHaveURL(baseURL + '/account')
 })
 
-test('visitors can find the working map handoff and parked update steps', async ({ page }) => {
+test('visitors can find the working map handoff and restart approval', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /Offline maps/i }).click()
   const maps = page.getByRole('dialog')
@@ -148,7 +148,7 @@ test('visitors can find the working map handoff and parked update steps', async 
   await page.getByText('How do updates work?').click()
   const guide = page.locator('details[open]')
   await expect(guide).toContainText('Settings → App updates')
-  await expect(guide).toContainText('confirm you’re parked')
+  await expect(guide).toContainText('approve the restart')
   await expect(guide).toContainText('Install verified update')
 })
 

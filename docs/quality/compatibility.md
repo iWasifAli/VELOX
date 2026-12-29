@@ -39,19 +39,19 @@ Create one dated report per actual firmware and hardware combination. Record mod
 | Local audio | Device file playback, USB removal, manual pause during interruption | Working local player and accurate source state |
 | Touch | All default actions on each supported shape | One tap, zero scrolling and measured feedback |
 | Factory priority | Start, reverse, warnings, wheel controls and app failure | No delayed or obscured safety function |
-| Parking | Trusted Park, Drive at zero, conflicting signals, missing gear and stale data | Valid evidence and safe setup path documented |
+| Access | Missing gear, denied GPS, stale data, changing speed and Android restrictions | Usable editors and controls, accurate or unavailable measurements and respected platform restrictions |
 | Application updates | Stable feed on startup, reconnect, scheduled and manual checks, source approval, Android installer and interrupted restart | Safe installation or clearly identified system restriction |
 | Optional equipment | Phone roles, radio, tuning, projection, lights, doors, voice and physical buttons | Report each separately |
 
 For each optional function distinguish **direct**, **read-only**, **factory handoff**, **permission required**, **temporarily unavailable**, **unsupported** and **unverified**. Verify the actual effect after a request. Provide a recheck after permissions or equipment change. A shortcut opening a radio app only verifies the handoff.
 
-For a panel lacking gear data, document the evidence source, minimum stationary interval, freshness cutoff and contrary signals. Test just below, at and above each boundary and after wake. A missing previously trusted gear feed cannot silently switch to a weaker rule. Without a validated path, report limited setup and keep detailed actions locked. A safety handoff failure rules out support.
+On a stationary rig, simulate changing and conflicting signals before and after wake. Opening Apps, Settings and each editor must work without a parking prompt or GPS delay. Verify that a lock, revoked permission, call or foreground loss still protects the relevant data. Record any Android Automotive restrictions by image and firmware. A safety handoff failure rules out support.
 
 ## Web compatibility
 
 Check public routes, direct URL reloads and browser back navigation on phones, tablets, desktop and actual panel browsers. Include at least 320 × 568, 390 × 844, 768 × 1024, 800 × 480, 1024 × 600, 1280 × 720, 1440 × 900 and 1920 × 720 CSS pixels. Test rotation, on-screen keyboard, touch, keyboard focus and zoom. Confirm no page-level horizontal overflow, clipped error states or unreachable action. Repeat at 200% text zoom. Retain the [accessibility checks](../design/accessibility.md) for contrast, labeling, motion and focus.
 
-Exercise camera permission granted, denied, revoked, no camera and unsupported camera access in a non-secure context. Test photo decoding and paste with a valid code, invalid file, expired invitation and a different origin. Verify passwordless login and invitation handling using separate test identities. A browser on a head unit cannot certify Park. Explain parked use to the driver, and require the panel to recheck parking before protected operations.
+Exercise camera permission granted, denied, revoked, no camera and unsupported camera access in a non-secure context. Test photo decoding and paste with a valid code, invalid file, expired invitation and a different origin. Verify passwordless login and invitation handling using separate test identities. Recommend stopping safely for setup. The panel must verify identity and permission for protected operations independently of the browser.
 
 ## Region report
 

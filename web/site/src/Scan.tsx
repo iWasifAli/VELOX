@@ -100,7 +100,7 @@ function Review({ invite, reset }: { invite: Invitation; reset: () => void }) {
           <div className="notice">
             {driver ? <Check /> : <Clock3 />}
             {driver
-              ? 'Panel sign-in approved. Return to your parked panel to finish.'
+              ? 'Panel sign-in approved. Return to your panel to finish.'
               : 'Join request sent. Waiting for the driver to approve your music session.'}
           </div>
           {receipt && (
@@ -118,7 +118,7 @@ function Review({ invite, reset }: { invite: Invitation; reset: () => void }) {
       ) : driver && !owner ? (
         <>
           {error && <p role="alert">{error}</p>}
-          <p>Log in to check this sign-in request. Only approve a code from your own parked panel.</p>
+          <p>Log in to check this sign-in request. Only approve a code from your own panel.</p>
           <Link
             to="/login"
             className="button full"
@@ -312,7 +312,7 @@ export default function Scan() {
         />
       ) : (
         <>
-          <p>Use your parked panel’s sign-in code or a passenger music invitation.</p>
+          <p>Use your panel’s sign-in code or a passenger music invitation.</p>
           <div className={'finder ' + (active ? 'active' : '')}>
             <video muted playsInline ref={video} aria-label="Camera preview" />
             {!active && <ScanLine size={57} strokeWidth={1.2} />}

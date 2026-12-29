@@ -7,7 +7,7 @@
 
 ## User Scenarios & Testing
 
-### User Story 1 - Prepare a scene while parked (Priority: P1)
+### User Story 1 - Prepare a scene offline (Priority: P1)
 
 I want to start with a built-in scene and adjust it for my evening commute. Before saving, I want to see exactly what it will do.
 
@@ -61,12 +61,12 @@ I want timely suggestions, such as a higher-contrast scene when rain is forecast
 
 ### Functional Requirements
 
-- **FR-001** VELOX MUST provide built-in examples and parked creation, editing, duplication, naming, preview, saving, reset and removal of driver-owned scenes.
+- **FR-001** VELOX MUST provide built-in examples and support creation, editing, duplication, naming, preview, saving, reset and removal of driver-owned scenes.
 - **FR-002** Scene actions MUST support theme, permitted brightness, sound preset, playback, favorite shortcuts and trip actions. Keep essential control positions, reduced-motion preferences and visibility limits intact.
 - **FR-003** VELOX MUST support one-touch pinned activation and spoken scene names, ask about ambiguous names, and enforce every action's usual permissions and confirmation rules. Preview MUST never initiate a call, share information or change a route.
 - **FR-004** Show a concise result for applied, skipped and pending actions. A single Undo MUST restore the latest scene's reversible settings that remain unchanged by later actions. Exclude completed calls, external disclosures and confirmed trip changes from automatic undo.
 - **FR-005** Smart suggestions MUST be opt-in. Support permitted time, connected phone, current location, saved places, active route, weather and traffic events. Show the reason and require explicit acceptance before applying any scene.
-- **FR-006** Keep suggestions quiet during critical maneuvers, calls, camera takeover or warnings. Allow at most one prompt per continuous event. After dismissal suppress that suggestion for the rest of the trip. Ignore stale signals and let drivers disable each trigger while parked.
+- **FR-006** Keep suggestions quiet during critical maneuvers, calls, camera takeover or warnings. Allow at most one prompt per continuous event. After dismissal suppress that suggestion for the rest of the trip. Ignore stale signals and let drivers disable each trigger.
 
 ### Key Entities
 

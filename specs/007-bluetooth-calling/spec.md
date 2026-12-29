@@ -27,7 +27,7 @@ I want my phone to handle calls and a passenger's phone to play music without ch
 
 **Why this priority** Selecting the wrong phone may expose contacts or interrupt an active call.
 
-**Independent Test** Pair two phones while parked, reconnect them in reverse order, and exercise both a split-role panel and one supporting a single active phone.
+**Independent Test** Pair two phones, reconnect them in reverse order, and exercise both a split-role panel and one supporting a single active phone.
 
 **Acceptance Scenarios**
 
@@ -59,12 +59,12 @@ With permission, I can find a recent caller or favorite and confirm an outgoing 
 
 ### Functional Requirements
 
-- **FR-001** VELOX MUST show paired devices, active call and music roles, connection progress and verified results. Allow parked discovery, pairing, preference selection, connection, disconnection and forgetting where supported.
+- **FR-001** VELOX MUST show paired devices, active call and music roles, connection progress and verified results. Allow discovery, pairing, preference selection, connection, disconnection and forgetting where supported.
 - **FR-002** VELOX MUST route restricted pairing, radio power, call or connection actions to the appropriate factory or Android screens where available and refresh state on return. Keep existing phone software usable without requiring a change of default dialer.
 - **FR-003** VELOX MUST preserve split-role preferences where supported and offer an explicit quick switch on single-phone panels without interrupting active calls.
 - **FR-004** VELOX MUST expose answer, reject, microphone mute and hang-up as appropriate to the current call, mirroring supported steering-wheel controls.
 - **FR-005** During a call, VELOX MUST keep built-in navigation running in front wherever it controls the screen, pause or quiet entertainment and suspend assistant listening and speech. Keep turn prompts visual by default and allow quiet spoken prompts where supported.
-- **FR-006** VELOX MUST restrict contacts, favorites and recent calls to an authorized driver and selected phone. Provide parked browsing and favorite management, one-touch shortcuts and voice dialing. Require explicit confirmation of outgoing calls.
+- **FR-006** VELOX MUST restrict contacts, favorites and recent calls to an authorized driver and selected phone. Provide browsing and favorite management, one-touch shortcuts and voice dialing. Require explicit confirmation of outgoing calls.
 - **FR-007** Changing phone, profile or access rights MUST immediately hide unrelated caller information and invalidate pending dialing choices. Guest mode MUST conceal private history.
 
 ### Key Entities

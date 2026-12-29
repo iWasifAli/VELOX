@@ -10,7 +10,7 @@ The shared web stack uses React, TypeScript and Vite. Use Tailwind CSS, shadcn/u
 | Passenger | A first-party invitation opens the scanning flow. An admitted browser can see the permitted titles and request songs in the companion experience. | No driver account, library access, audio files, route view or remote control. |
 | Administration | Separate web console for limits, policy overrides, release controls and minimal audit history. | Staff role and MFA required on the server for every privileged operation. Hiding UI controls alone is insufficient. |
 
-Design for phone, tablet, desktop, portrait, landscape and ultrawide head units. Preserve native form behavior, keyboard navigation, physical touch reach and reduced motion. A panel browser cannot infer safe parking. Communicate parked-only tasks explicitly. Installation and approval inside VELOX still require [verified parking](android.md).
+Design for phone, tablet, desktop, portrait, landscape and ultrawide head units. Preserve native form behavior, keyboard navigation, physical touch reach and reduced motion. Recommend stopping safely for tasks that require sustained attention. The [Android panel](android.md) checks identity, platform permissions and interruptions at the point of action.
 
 ## Public garage, first install, authentication and scanning
 
@@ -19,7 +19,7 @@ Design for phone, tablet, desktop, portrait, landscape and ultrawide head units.
 - **Sign up and log in.** The browser uses Supabase Auth directly with its publishable key. Registration may create an account. Sign-in must not silently create one. Verify the email code before exposing the account. Clear private state on logout. Only public configuration may appear in the built JavaScript.
 - **Scan.** Start the camera on explicit interaction in a secure browser context. Decode camera or image data locally, with a paste fallback. Accept exactly one recognized VELOX token on an exact first-party scan URL. Treat it as a reference for inspection. Do not follow arbitrary links. Stop capture on completion, exit and loss of visibility.
 - **Panel pairing.** Show the panel name and expiry returned for the authenticated account. Ask for explicit confirmation. A successful approval accepts a pending challenge for a specific panel. Only the originating panel can exchange its separate secret for a device-bound session, while eligible. Do not place a driver refresh token in a QR.
-- **Passenger entry.** Request admission without requiring driver sign-in. A request ID signals pending admission. Track selection becomes available only after a parked host approves this browser. A participant cannot access host routes, phone numbers or another participant's requests.
+- **Passenger entry.** Request admission without requiring driver sign-in. A request ID signals pending admission. Track selection becomes available only after the authorized host approves this browser. A participant cannot access host routes, phone numbers or another participant's requests.
 
 The public site depends on actual release metadata, authorized Supabase settings and [pairing services](contracts.md). Treat missing configuration, unavailable backends, denied permissions and expired codes as normal recovery cases. Website deployment alone cannot create a signed APK or complete a panel handshake.
 

@@ -25,13 +25,13 @@ Verify both the detached signature on the [stable notice](../architecture/contra
 
 - On the panel, persist cloud sessions and AI credentials only behind a secure device lock or a protected VELOX profile PIN. Use Android Keystore-backed protection and app-private storage. A device without a safe storage path retains local and guest use. Reverify after loss of protection and invalidate inaccessible secrets safely.
 - Never put provider secrets, PINs, phone pairing records, copied contacts or session tokens in driver sync, automatic OS backups, exports, screenshots of protected screens or diagnostic artifacts. A restored panel requires local authorization and fresh credentials.
-- Administrative changes, account changes, credential setup, pairing, edits to private sharing and manual exports require parked, unlocked access on the panel. Recheck the current driver, permissions, capability, safety state and action immediately before execution. Loss of eligibility closes private interactions. The browser cannot assert a parked state.
+- Administrative changes, account changes, credential setup, pairing, edits to private sharing and manual exports require an authorized driver at the unlocked panel. Recheck the current driver, permissions, capability, safety state and action immediately before execution. Loss of eligibility closes private interactions. GPS and gear data cannot grant or revoke access.
 - Treat speech, AI outputs, QR contents and scene actions as requests. Confirm outgoing calls and voluntary itinerary changes against an exact target. Cancel expired requests, ambiguity, competing driver changes or interruptions without replay. Automatic recalculation toward the same stops and deliberately answering a call retain their existing behavior.
 - Activate the local wake phrase only after opt-in while VELOX is visible, unlocked and call-free. Release capture when that state changes. Keep ambient speech on device. Send only necessary, previously authorized context directly to the selected AI provider after activation. No silent fallback to another provider.
 
 ## Phone and Bluetooth permissions
 
-Android grants permissions to the whole application. The [phone controls](../../android/CALLING.md) require separate driver consent to show the system call shortcut. Request `READ_PHONE_STATE` only from parked setup when the panel exposes Android Telecom. Check only for a managed call while the opted-in driver is unlocked and VELOX is visible. Disabling the shortcut stops observation for that driver. Revoke Android permission from app settings to withdraw it for every driver. The dialer and Bluetooth settings handoffs remain independent.
+Android grants permissions to the whole application. The [phone controls](../../android/CALLING.md) require separate driver consent to show the system call shortcut. Request `READ_PHONE_STATE` only from setup when the panel exposes Android Telecom. Check only for a managed call while the opted-in driver is unlocked and VELOX is visible. Disabling the shortcut stops observation for that driver. Revoke Android permission from app settings to withdraw it for every driver. The dialer and Bluetooth settings handoffs remain independent.
 
 Request Nearby devices access on Android 12 or later only to inspect paired accessories. Keep their names in memory on the protected screen. No phone number, contact, call log, device identifier or Bluetooth pairing record belongs in cloud backup or diagnostics. Check permission denial, revocation, calls on a factory-only panel and Guest behavior before each release.
 
@@ -56,7 +56,7 @@ The following are initial policy defaults. Verify expiry server-side and on the 
 | Passenger session | 4 hours maximum | End earlier on trip end, revocation, sign-out or driver change |
 | Personal trip summary | Local on by default until user deletion or profile removal | Allow opt-out, isolate profiles and hide endpoints on share cards by default |
 | Exact track and cloud backup | Each requires separate opt-in | Stop capture or pending transfers on withdrawal. Offer removal of stored copies. |
-| Client diagnostics | At most 14 days on device | No automatic analytics or crash uploads. Manual redacted export while parked and unlocked. |
+| Client diagnostics | At most 14 days on device | No automatic analytics or crash uploads. Manual redacted export by the unlocked driver. |
 | Administrative audit metadata | 180 days | Retain scoped reason, actor, time and policy change only. Minimize identifiers on account deletion. |
 | Deleted account | Access revoked immediately, active personal data removed within 24 hours | Reject queued uploads and block stale restores |
 | Deleted data in disaster backups | Purged within 30 days | Apply the deletion record before reopening restored services |

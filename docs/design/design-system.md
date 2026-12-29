@@ -19,7 +19,7 @@ A landscape example for a driver on the left, with a route and an active call. T
 └────────────────────────────────────────────────────────┘
 ```
 
-- **Primary area.** The vehicle anchors idle Home. Directions occupy the largest area during guidance. Keep the next turn visible above secondary information. Arrival restores the vehicle without discarding the trip.
+- **Primary area.** Place a legible speed readout on the driver’s side. On a wide screen, show the primary vehicle alongside it. The Modern theme uses the website’s alpine scene when there is no selected car. Directions occupy the largest area during guidance. Keep the next turn visible above secondary information. Arrival restores the vehicle without discarding the trip.
 - **Driver controls.** Put voice and frequent actions near the driver. Preserve the selected order and physical position within a layout. A compact call strip must differentiate microphone mute from entertainment mute. Emergency and factory surfaces always take priority.
 - **Supporting information.** Show time, phone and source status, relevant pins and available supplemental instruments. Remove nonessential artwork before shrinking action targets. A speed reading always carries its unit.
 - **Other shapes.** Stack the primary and secondary areas on a tall display. Use a side region for extra context on ultrawide panels. Choose a near-edge dock or two fixed rows at constrained widths. Any supported layout must keep default essentials visible without a swipe. Mirror driver reach, never the writing or map geography.
@@ -39,7 +39,7 @@ Use the same names for controls across touch, voice help and accessibility label
 
 ## Three surfaces
 
-**Cockpit.** Glanceable instruments, large touch areas and a stable dock. Give parked editing room for preview, reset and cancel without disrupting the running trip.
+**Cockpit.** Glanceable instruments, large touch areas and a stable dock. Use a responsive grid for Settings, with an icon and text on each tile. Keep optional setup dismissible. Give editors room for preview, reset and cancel without disrupting the running trip.
 
 **Passenger phone.** Open directly to the approved music selection after host approval. Use compact artwork, a prominent search field and request feedback. Provide distinct waiting, accepted, unavailable and closed states. Do not expose the surrounding cockpit.
 

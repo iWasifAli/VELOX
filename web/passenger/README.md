@@ -1,6 +1,6 @@
 # VELOX passenger music
 
-This browser client lets an approved guest search the driver's shared titles and request queue additions. It has no driver account, file access, music downloads or playback controls. The Android host remains responsible for safe parked admission, appending each accepted request once and acknowledging it.
+This browser client lets an approved guest search the driver's shared titles and request queue additions. It has no driver account, file access, music downloads or playback controls. The Android host remains responsible for checking the host’s identity, confirming each guest, appending each accepted request once and acknowledging it.
 
 ## Deploy with the public site
 

@@ -13,7 +13,7 @@ A driver previews all six designs with their own vehicle and familiar controls b
 
 **Why this priority** Distinct, usable instruments and materials define VELOX's visual identity.
 
-**Independent Test** With the panel parked and offline, preview the six themes in sequence. Apply Elegant, restart, then cancel a preview of Sport.
+**Independent Test** With the panel offline and location permission denied, preview the six themes in sequence. Apply Elegant, restart, then cancel a preview of Sport.
 
 **Acceptance Scenarios**
 
@@ -52,7 +52,7 @@ A driver on limited hardware can still use the selected design with simpler effe
 ### Edge Cases
 
 - A missing visual asset falls back to a readable local equivalent. The saved selection remains recoverable.
-- If movement begins during a preview, close the editor and return to the last applied design.
+- A lost GPS fix or change of speed leaves the preview intact. A call or loss of focus closes the editor and restores the last applied design.
 - Where automatic day/night information is absent or unreliable, keep a stable appearance and expose a manual choice.
 - A muted state, stale measurement or selected action must remain identifiable without relying on color alone.
 
@@ -72,7 +72,7 @@ A driver on limited hardware can still use the selected design with simpler effe
 | Sport | Performance-oriented gauges, bold shapes and prominent speed markings |
 
 - **FR-002** Every theme MUST cover idle Home, route guidance, media controls and call states with day and night treatments. Reduced motion MUST work independently in both.
-- **FR-003** Drivers MUST be able to preview, apply, cancel or restore a default design while parked. Selections MUST persist separately per profile.
+- **FR-003** Drivers MUST be able to preview, apply, cancel or restore a default design. Start new profiles in Night mode and preserve explicit Day, Night and System choices on upgrade. Selections MUST persist separately per profile.
 - **FR-004** A theme change MUST preserve physical control locations within the same layout, driver side, shortcut choices, units, active trip, playback and vehicle customization.
 - **FR-005** Instrument labels, controls, status and focus indicators MUST remain readable at supported sizes in both driver-side layouts.
 - **FR-006** Every supported panel MUST offer all six themes and live 3D. Adapt reflections, shadows, scene resolution, geometry and frame rate independently from guidance and controls. Reserve a still car for a driver preference, actual rendering failure or severe resource pressure.

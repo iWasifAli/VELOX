@@ -1,6 +1,6 @@
 # The VELOX public website
 
-The first visit should answer three questions. What will the cockpit look like? Can I preview my own car? Can I install VELOX on this panel today? The website also handles email verification and invitation review. Drivers should use it only while parked.
+The first visit should answer three questions. What will the cockpit look like? Can I preview my own car? Can I install VELOX on this panel today? The website also handles email verification and invitation review. Recommend that drivers stop safely before using the site on a panel.
 
 [Website requirements](../../specs/017-public-website/spec.md) · [Vehicle catalog](vehicle-catalog.md) · [Frontend decisions](frontend.md) · [Acceptance journeys](../product/user-journeys.md)
 
@@ -15,7 +15,7 @@ Let visitors reach Download and the theme preview directly. Explain the garage, 
 | Destination | What matters first | Recovery and privacy |
 |---|---|---|
 | `/garage` | Quick picks, local search, model year, optional trim, finishes, removable text badges and labeled previews | Use a dedicated model in its documented scope and a generic body style elsewhere. Keep browsing, variant and paint controls usable. Save and clear only in this browser |
-| `/download` | Release status, target hardware and parked installation steps | Show version and copyable SHA-256 for a published APK. When unavailable, keep setup guidance visible without a package link |
+| `/download` | Release status, target hardware and installation guidance | Show version and copyable SHA-256 for a published APK. When unavailable, keep setup guidance visible without a package link |
 | `/signup` and `/login` | One email field, then the numeric code | Provide a correction path, resend delay and explicit failures. No unverified session or automatic authorization of a panel |
 | `/account` | Identify the verified account and make sign-out easy to find | Return signed-out visitors to login. Remind users to sign out on shared screens and clear any separate local preview |
 | `/scan` | Start camera, choose a QR image or paste a first-party invitation | Decode locally. Show the panel name and purpose before approval. A passenger request still awaits the driver. Offer cancel, retry and permission alternatives |

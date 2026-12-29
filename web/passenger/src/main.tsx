@@ -26,16 +26,16 @@ const api = secureOrigin(import.meta.env.VITE_API_ORIGIN)
 const issueText = {
   invalid: [
     'Scan a music invitation',
-    'Use the QR code on the parked panel to ask the driver for access.',
+    'Scan the QR code on the panel to ask the driver for access.',
   ],
   blocked: [
     'Access declined',
     'This browser does not have access to the shared music. Ask the driver for a new invitation.',
   ],
-  expired: ['Session expired', 'Ask the driver for a new music invitation when parked.'],
+  expired: ['Session expired', 'Ask the driver for a new music invitation.'],
   ended: [
     'Session closed',
-    'The invitation was declined, expired or ended by the driver. Ask for a new code when parked.',
+    'The invitation was declined, expired or ended by the driver. Ask for a new code.',
   ],
   missing: [
     'Music service unavailable',
@@ -149,7 +149,7 @@ function Catalog({ url }: { url: string }) {
   if (room.status === 'pending')
     return (
       <Notice title="Waiting for the driver">
-        <p>Match this label with the parked panel. Shared songs will appear here after approval.</p>
+        <p>Check that the panel shows this label. Shared songs appear after the driver approves.</p>
         <div className="admission">
           <Clock3 size={19} /> {room.label}
         </div>

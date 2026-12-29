@@ -9,7 +9,7 @@
 
 ### User Story 1 - Navigate without a hotspot (Priority: P1)
 
-A signed-out driver downloads a region while parked, then completes a new trip without a phone connection.
+A signed-out driver downloads a region, then completes a new trip without a phone connection.
 
 **Why this priority** Many aftermarket panels lose internet service as soon as the driver leaves Wi-Fi.
 
@@ -56,7 +56,7 @@ The driver can take a call, lose live traffic information and continue following
 - An interrupted region update or insufficient storage must leave the previous usable download intact.
 - If a requested route crosses an uncovered area, explain the gap before departure and offer the missing region or an available external navigator.
 - If a route cannot satisfy all avoidances, ask before relaxing them.
-- A location permission denial must leave parked map browsing and destination planning from a chosen origin available.
+- A location permission denial must leave map browsing and destination planning from a chosen origin available.
 
 ## Requirements
 
@@ -69,8 +69,8 @@ The driver can take a call, lose live traffic information and continue following
 - **FR-005** Live traffic MUST use an authorized free feed and require eligible account access and regional availability. State freshness and clearly distinguish local estimates. On outage, quota exhaustion or sign-out, identify the loss of live estimates and maintain available offline directions.
 - **FR-006** VELOX MUST distinguish automatic recovery after a missed turn from elective changes. Confirm proposed changes to the active itinerary or selected route before applying them.
 - **FR-007** Navigation MUST yield to factory safety functions, remain visible during compatible calls and resume after interruptions. Use visual prompts by default during calls with optional spoken guidance where supported.
-- **FR-008** Drivers MUST be able to select a preferred external navigator, including Google Maps where installed, launch it and return to Home. State clearly which app is guiding. Avoid duplicate prompts. A local navigation command may propose the installed Google Maps app. Show the exact destination or the request to share the current driver’s saved Home coordinates. Require an unlocked parked confirmation, reject missing or ambiguous saved places and never silently replace active guidance.
-- **FR-009** Arrival or ending guidance MUST return the dashboard to the car view, without closing the trip record. Offer the final summary once the driver ends the trip while parked.
+- **FR-008** Drivers MUST be able to select a preferred external navigator, including Google Maps where installed, launch it and return to Home. State clearly which app is guiding. Avoid duplicate prompts. A local navigation command may propose the installed Google Maps app. Show the exact destination or the request to share the current driver’s saved Home coordinates. Require confirmation from the unlocked driver, reject missing or ambiguous saved places and never silently replace active guidance.
+- **FR-009** Arrival or ending guidance MUST return the dashboard to the car view, without closing the trip record. Offer the final summary once the driver ends the trip.
 - **FR-010** Built-in maps, regional search, route calculation, guidance and rerouting MUST work without paid navigation services or driver-supplied map credentials. Keep routes within validated coverage and explain missing alternatives per leg.
 
 ### Key Entities
@@ -90,4 +90,4 @@ The driver can take a call, lose live traffic information and continue following
 
 ## Assumptions
 
-Coverage varies internationally. See [calling](../007-bluetooth-calling/spec.md), [voice confirmation](../008-ai-assistant/spec.md), [trip summaries](../010-trip-intelligence/spec.md) and [driving restrictions](../014-safety-privacy/spec.md). Specialist EV and commercial routing are outside the agreed launch journeys. Map compilation, storage and distribution still consume project resources. No regional availability is implied before validation.
+Coverage varies internationally. See [calling](../007-bluetooth-calling/spec.md), [voice confirmation](../008-ai-assistant/spec.md), [trip summaries](../010-trip-intelligence/spec.md) and [access rules](../014-safety-privacy/spec.md). Specialist EV and commercial routing are outside the agreed launch journeys. Map compilation, storage and distribution still consume project resources. No regional availability is implied before validation.

@@ -67,7 +67,7 @@ paths:
       - $ref: '#/components/parameters/Token'
     post:
       operationId: requestPassengerAdmission
-      summary: Request approval from the parked host
+      summary: Request approval from the session host
       description: >
         Bind this request to the requesting browser. A public request ID is
         unsuitable as a credential. Host approval is a separate action.

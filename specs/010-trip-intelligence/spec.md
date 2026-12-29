@@ -45,7 +45,7 @@ After parking, I can review my trip, save a parking spot, revisit a favorite rou
 
 **Acceptance Scenarios**
 
-1. **Given** default personal settings, **When** I end a drive while parked, **Then** a local summary appears without an exact track or automatic cloud copy.
+1. **Given** default personal settings, **When** I explicitly end a drive, **Then** a local summary appears without an exact track or automatic cloud copy.
 2. **Given** a fresh parking fix, **When** I explicitly save the spot, **Then** I can retrieve, replace or clear it independently of the trip summary.
 3. **Given** recorded route details, **When** I prepare a shared card, **Then** precise endpoints, personal labels and parking coordinates are hidden and sending requires my confirmation.
 4. **Given** a saved itinerary without a recorded track, **When** I mark it as a favorite, **Then** I can plan another drive from its chosen stops without reconstructing past movement.
@@ -54,7 +54,7 @@ After parking, I can review my trip, save a parking spot, revisit a favorite rou
 ### Edge Cases
 
 - A brief stop, red light or lost signal must not finish a trip. Preserve an interrupted trip for a resume or finish choice when safe.
-- A route may end before the car is parked. Keep detailed review and sharing locked until parking conditions are satisfied.
+- Ending guidance leaves the current trip open for the driver to finish explicitly. Keep sharing under separate profile and confirmation checks.
 - With no reliable parking fix, explain the limitation instead of saving the last known location as current.
 - If a quota or connectivity problem prevents backup, distinguish locally saved data from a confirmed cloud copy.
 
@@ -64,10 +64,10 @@ After parking, I can review my trip, save a parking spot, revisit a favorite rou
 
 - **FR-001** Provide a departure brief with the current trip plan, arrival estimate, stops and available weather and traffic from authorized free sources. Clearly identify estimates, missing coverage and unavailable live services.
 - **FR-002** Provide a supplemental GPS speedometer with km/h or mph, trip distance and elapsed duration with or without navigation. Never substitute a previous speed or zero for an invalid reading or imply the display replaces factory instruments.
-- **FR-003** Support starting a trip independently or with guidance and ending it while parked. Ending guidance alone MUST keep the trip and any unexpired passenger session open. End the session when the trip closes. Mark incomplete distance records and avoid duplicate summaries on resume.
-- **FR-004** Offer a parked arrival summary, explicit parking-location save and a personal journal with favorites, favorite routes, distance and trip-count milestones and individual or complete history deletion. Recalculate milestones from retained summaries after deletion.
+- **FR-003** Support starting a trip independently or with guidance and ending it explicitly. Ending guidance alone MUST keep the trip and any unexpired passenger session open. End the session when the trip closes. Mark incomplete distance records and avoid duplicate summaries on resume.
+- **FR-004** Offer an arrival summary, explicit parking-location save and a personal journal with favorites, favorite routes, distance and trip-count milestones and individual or complete history deletion. Recalculate milestones from retained summaries after deletion.
 - **FR-005** Save summaries locally by default for personal profiles with a clear opt-out. Require independent consent for exact track recording and cloud backup. Disabling capture MUST stop further collection without silently deleting existing history.
-- **FR-006** Require parked, unlocked access for export and sharing. Preview the exact card, conceal sensitive locations by default and require explicit approval before release.
+- **FR-006** Require an unlocked personal profile for export and sharing. Preview the exact card, conceal sensitive locations by default and require explicit approval before release.
 
 ### Key Entities
 
@@ -85,4 +85,4 @@ After parking, I can review my trip, save a parking spot, revisit a favorite rou
 
 ## Assumptions
 
-The launch scope covers GPS essentials. Engine diagnostics and additional vehicle telemetry are excluded. See [navigation](../004-navigation/spec.md), [profiles](../011-profiles-cloud-sync/spec.md), [service limits](../013-admin-console/spec.md) and [parking rules](../014-safety-privacy/spec.md).
+The launch scope covers GPS essentials. Engine diagnostics and additional vehicle telemetry are excluded. See [navigation](../004-navigation/spec.md), [profiles](../011-profiles-cloud-sync/spec.md), [service limits](../013-admin-console/spec.md) and [access rules](../014-safety-privacy/spec.md).

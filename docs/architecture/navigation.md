@@ -39,13 +39,13 @@ Object storage → staged local download → verified active edition
 2. Generate neighboring regions from the same underlying edition. Preserve compatible tile identifiers and boundary connections. Test cross-border travel and routes extending outside the installed area. Reject incompatible combinations with clear information about additional downloads.
 3. Publish immutable artifacts to Cloudflare R2. Advertise validated coverage, bytes, supported app versions, component versions, integrity metadata and update availability. Separate public map downloads from individual hosted-service quotas.
 4. Check free space including staging, resume against the same object version and verify all files before activation. Atomically switch editions while retaining a working previous version. Keep an active route on its existing edition until safe to switch. Defer deletion of assets that are in use.
-5. Keep permission loss, partial downloads, damaged archives and a missing data provider isolated from Home. Offer retry or removal while parked. Verify the offline scenario independently of the server.
+5. Keep permission loss, partial downloads, damaged archives and a missing data provider isolated from Home. Offer retry or removal. Verify the offline scenario independently of the server.
 
 ## Route and trip lifecycles
 
 - Search by address, place or saved destination. Compare duration, distance, stops and avoidances. Show alternative routes only for supported calculations, including eligible individual legs when multi-stop alternatives are unavailable. Preserve other stops.
 - During guidance show the next maneuver, distance, remaining journey and available lane instructions. A voluntary itinerary change presents its detour and requires confirmation. Automatic recovery after a missed turn retains the itinerary.
-- A trip can run independently from a route. Cancelling guidance restores the vehicle view. It leaves the trip record and any eligible passenger session active. Parked trip closure produces at most one summary and ends passenger access.
+- A trip can run independently from a route. Cancelling guidance restores the vehicle view. It leaves the trip record and any eligible passenger session active. Explicit trip closure produces at most one summary and ends passenger access.
 - Track valid distance and elapsed time across restart. Flag measurement gaps. Save an explicit parking point and generate milestones from retained summaries. Sensitive endpoints stay hidden on share previews by default.
 
 ## Live conditions

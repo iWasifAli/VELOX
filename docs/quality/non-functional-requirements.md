@@ -27,14 +27,14 @@ Use the [compatibility matrix](compatibility.md) to distinguish a device limitat
 | ID | Acceptance target | Verification |
 |---|---|---|
 | NFR-010 | No delayed or covered factory camera, missed warning, blocked physical control or interrupted command replay. | J01 and J10, compare factory baseline |
-| NFR-011 | Deny restricted tasks when moving or uncertain. Relock immediately on loss of evidence. Touch, voice, scenes and shortcuts apply the same checks. | J04, J05 and J10, signal boundaries |
+| NFR-011 | No app interaction requires a parking prompt, gear signal or speed check. Missing GPS affects only features using actual location data. Apply the same profile, permission and platform checks to touch, voice, scenes and shortcuts. | J04, J05 and J10, GPS denial, simulated travel and interruptions |
 | NFR-012 | No stale GPS value, fictional vehicle state or unsupported operation presented as successful. | J02, J03 and J10, disconnect and reconnect |
 | NFR-013 | Local profiles, basic voice, playback, controls and downloaded routes work signed out, in airplane mode and during service suspension. | J02, J04 and J09, deny each dependency |
 | NFR-014 | After process death, power loss or a cancelled download, retain the last complete state, region and usable installation. Recover without duplicating a trip or resuming private actions. | J01, J08 and J11, interrupt each commit stage |
 | NFR-015 | Synchronize only approved categories. Resolve revision conflicts without silent data loss. Duplicated operations apply once. | J06, J08, two panels and a delayed retry |
 | NFR-016 | Each acknowledged passenger request appends once to the right queue, with no playback or source takeover. | J07, retries, expiry and profile switch |
 | NFR-017 | On Android 9+ ARM64 qualification panels, validate Home or app mode, all core functions and explicit optional capability fallbacks per firmware. | J01 and J10, dated device report |
-| NFR-018 | Every approved stable tag must reach 100% of compatible eligible installations at their next successful check. Check and download automatically on reconnect by default. Install only a newer verified build in a safe parked window with required Android approval. | J11, tag validation, stable feed, managed rollout and rejection tests |
+| NFR-018 | Every approved stable tag must reach 100% of compatible eligible installations at their next successful check. Check and download automatically on reconnect by default. Install only a newer verified build with restart approval, no active guidance, call or factory takeover and any required Android approval. | J11, tag validation, stable feed, managed rollout and rejection tests |
 
 ## Privacy and security
 

@@ -1,6 +1,6 @@
 # Opt-in driver backup
 
-This implements the panel store for [driver sync](../specs/011-profiles-cloud-sync/spec.md). Authentication, local driver unlocking and permission to record a trip are separate from consent to back it up. The client must offer each category independently while parked. Never upload a whole preferences file, device journal or pending command.
+This implements the panel store for [driver sync](../specs/011-profiles-cloud-sync/spec.md). Authentication, local driver unlocking and permission to record a trip are separate from consent to back it up. The client must offer each category independently to the unlocked driver. Never upload a whole preferences file, device journal or pending command.
 
 ## Enable the service
 
@@ -42,7 +42,7 @@ The reply contains the current `enabled` and `version`. Persist it before transf
 
 The response contains `status` (`complete` or `conflict`) and `revision`. Retries with identical input, registration and valid consent receive the original result even if the record later changed. A reused operation ID with different content returns 409. Mutation receipts retain a fingerprint, identifiers and the result only. They expire with the panel registration or category erasure.
 
-To remove an existing record send explicit `value:null`. A tombstone keeps its ID and revision so older panels see the deletion. A stale edit retains the current value and up to four distinct alternatives. A deletion can itself be a competing choice. During a pause or quota reduction, an explicit resolution may keep or reduce the stored byte count. A new tombstone must free bytes. Equivalent JSON numbers such as `31` and `31.0` match an existing choice and preserve its stored representation. Pull the current record, show every option while parked and submit the chosen value unchanged with `resolve:true`, a fresh mutation ID and the latest record revision. A further race or fifth alternative returns 409. Keep the pending local change, refresh and ask again. No client should silently choose a winner.
+To remove an existing record send explicit `value:null`. A tombstone keeps its ID and revision so older panels see the deletion. A stale edit retains the current value and up to four distinct alternatives. A deletion can itself be a competing choice. During a pause or quota reduction, an explicit resolution may keep or reduce the stored byte count. A new tombstone must free bytes. Equivalent JSON numbers such as `31` and `31.0` match an existing choice and preserve its stored representation. Pull the current record, show every option to the unlocked driver and submit the chosen value unchanged with `resolve:true`, a fresh mutation ID and the latest record revision. A further race or fifth alternative returns 409. Keep the pending local change, refresh and ask again. No client should silently choose a winner.
 
 ### Restore and reconcile
 

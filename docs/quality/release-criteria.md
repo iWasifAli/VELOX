@@ -12,7 +12,7 @@ Each row traces the [feature specifications](../product/requirements.md) and [no
 |---|---|---|---|
 | Cockpit 001–003 | Six-theme gallery, fixed essential positions, both driver sides, lighting, motion and rich 3D on 2 GB | J01, J05, J10 | 001–005, 034–035 |
 | Vehicle identity 003, 017 | Complete generic coverage of seven body styles, explicit labels, usable 3D and posters for every selection. Verify real references and permissions separately for each released dedicated model. | J05, J10, J12 | 004, 034–036, 040 |
-| Hardware and safety 014–015 | Camera and warning priority, stationary evidence boundaries, accurate instruments, factory exit and no interrupted-action replay | J01, J10 | 010–012, 017 |
+| Hardware and safety 014–015 | Camera and warning priority, access without location, system restrictions, accurate instruments, factory exit and no interrupted-action replay | J01, J10 | 010–012, 017 |
 | Navigation and trips 004, 010 | Local setup, region download, search, alternatives, missed turns, spoken and visual guidance, coverage loss, journal and parking | J02, J08 | 009, 012–015, 031 |
 | Media and calls 005–007 | USB removal, phone and radio control or handoff, split and single phone reports, tuning scope, foreground guidance and manual pause respected | J03 | 002, 010, 012–013 |
 | Voice and scenes 008–009 | Test OpenAI, Gemini, Claude, Ollama and a compatible endpoint. Include rejected credentials, unknown model, quota, cancellation, ambiguity, partial results and undo. | J04, J05 | 007, 019, 021–023 |
@@ -36,7 +36,7 @@ Both detailed studies remain unapproved. The local 2016–2018 Civic X study cov
 ## Before a public release
 
 - Run every story’s independent test and all acceptance scenarios and success criteria. Resolve failed, blocked and unrun required checks. Priorities order private work within the complete first release.
-- Qualify physical devices against the [compatibility matrix](compatibility.md) and [performance protocol](performance.md). Record exact OS and firmware, storage and memory budgets, stationary evidence intervals, source freshness and accepted import limits.
+- Qualify physical devices against the [compatibility matrix](compatibility.md) and [performance protocol](performance.md). Record exact OS and firmware, storage and memory budgets, platform restrictions, source freshness and accepted import limits.
 - Validate actual regional downloads, update frequency, free traffic coverage, weather permissions and attribution. Publish region-specific limitations and configure account allowances within the [service budget](../operations/service-operations.md).
 - Apply Apache 2.0 to VELOX-owned software. Verify redistribution terms separately for dependencies, artwork, logos, text, speech models, typography, maps and data. Provide all six design galleries and seven clearly labeled generic vehicle styles.
 - Complete [security and retention checks](../security/privacy-and-security.md), applicable privacy, driving and data-transfer reviews, provider eligibility and tested support and recovery procedures.

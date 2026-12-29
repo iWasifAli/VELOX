@@ -8,7 +8,7 @@ That sequence is the standard for VELOX. Delight belongs in the car's stance, th
 
 | Person | What they can count on |
 |---|---|
-| Visitor | Public APK availability, parked setup help and a way to scan a panel or passenger code |
+| Visitor | Public APK availability, setup help and a way to scan a panel or passenger code |
 | Daily driver | One-touch essentials, familiar placement, voice commands and offline guidance |
 | Second driver | Independent layout, sound, destinations and history with a protected profile |
 | Guest driver | A neutral cockpit with local essentials and no inherited personal information |
@@ -18,7 +18,7 @@ That sequence is the standard for VELOX. Delight belongs in the car's stance, th
 
 ## Product promise
 
-- Install a signed app once from the public site. Use it as Home where supported. Keep an exit to the original interface. Receive each compatible stable version through automatic checks or Settings, with installation deferred until parked and Android approval when required.
+- Install a signed app once from the public site. Use it as Home where supported. Keep an exit to the original interface. Receive each compatible stable version through automatic checks or Settings, with restart confirmation and Android approval when required.
 - Bring up a useful cockpit before artwork, a phone, login or location becomes available. Give navigation the largest area during a route, even while talking.
 - Make the car feel personal. Six distinct instrument designs, an editable 3D garage and reversible Drive Scenes share the driver's control arrangement. Every supported panel, including the 2 GB tier, gets live 3D with adaptive rendering.
 - Complete ordinary interactions by touch or local voice. Optional AI adds contextual requests with a provider chosen by the driver.

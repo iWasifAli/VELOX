@@ -40,7 +40,7 @@ A driver uses email verification to create an account or sign in. On a shared de
 
 ### User Story 3 - Scan a panel code or passenger invitation (Priority: P1)
 
-A driver scans a login QR from a trusted parked panel. A passenger can use the same scanner for a music invitation with a different permission scope.
+A driver scans a login QR from a trusted panel. A passenger can use the same scanner for a music invitation with a different permission scope.
 
 **Why this priority** Recognizing a QR code must never silently authorize a panel, launch an unknown website or expose a driver's private account.
 
@@ -76,7 +76,7 @@ A visitor uses the public garage to find their car, compare paint colors and sav
 - A challenge may expire while the driver checks email. Revalidate before approval. If the original request cannot be recovered, ask the driver to scan a fresh code.
 - A slow request, repeated tap or browser refresh cannot silently approve multiple pairings. Reject requests for a different purpose.
 - A small landscape screen, on-screen keyboard or large text setting must not hide a required action. Permit vertical scrolling and retain visible focus.
-- A website on a car panel cannot independently determine driving state. Present parked-use guidance for garage interaction, installation and account setup.
+- Recommend that drivers stop safely before setup or installation. A browser cannot establish driving state or grant permission to the panel.
 - A visitor may change vehicles while a model loads. Clear the previous vehicle immediately. A late result cannot replace the current choice. A shared browser may retain local previews after sign-out, so identify the storage scope and offer removal.
 
 ## Requirements

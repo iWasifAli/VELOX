@@ -21,22 +21,22 @@ A driver leaves an underground garage and reconnects to a mobile hotspot. VELOX 
 2. **Given** a compatible release offered to this panel, **When** internet returns on a metered connection with default settings, **Then** VELOX checks eligibility and automatically downloads the update without an account or driving prompt.
 3. **Given** an interrupted download, **When** the same eligible release becomes reachable again, **Then** VELOX resumes valid partial content or safely restarts the transfer if resumption is unavailable.
 4. **Given** unmetered-only downloading, **When** a hotspot is reported as metered, **Then** Settings shows the update as available and explains why transfer is waiting.
-5. **Given** automatic updates are disabled, **When** the driver opens Settings while parked, **Then** manual check, download and installation remain available subject to the same safeguards.
+5. **Given** automatic updates are disabled, **When** the driver opens Settings, **Then** manual check, download and installation remain available subject to the same safeguards.
 
 ### User Story 2 - Finish installation safely (Priority: P1)
 
-The driver finishes a trip. The parked panel can install a verified update silently where Android permits, or request the required system approval directly.
+After finishing a trip the driver approves restarting VELOX. Android can install the verified update without a second prompt where permitted or request system approval.
 
 **Why this priority** Restarting the launcher must never interrupt an active driving task or conceal a factory warning.
 
-**Independent Test** Stage a valid release. Simulate motion, uncertain parking, a call, a route and camera takeover separately. Then test both unattended and system-confirmed installation on eligible hardware.
+**Independent Test** Stage a valid release on a test rig. Deny GPS and simulate changing speed. Separately trigger a call, guidance, focus loss and camera takeover. Test both unattended and system-confirmed installation on eligible hardware.
 
 **Acceptance Scenarios**
 
-1. **Given** motion, uncertain parking, active guidance, a call or a factory takeover, **When** the update becomes ready, **Then** installation and any permission or confirmation prompts wait.
-2. **Given** a safe idle panel allowing unattended installation, **When** eligibility and package checks still pass, **Then** VELOX initiates the update and restores the driver's settings and safe state after restart.
-3. **Given** Android requires installer permission or user approval, **When** the panel is safely parked and VELOX is visible, **Then** the driver can open the required system step from Settings without locating an APK.
-4. **Given** approval is refused or parking eligibility disappears before submission, **When** VELOX checks the current state, **Then** the old version remains usable and the update waits for another safe attempt.
+1. **Given** active guidance, a call, loss of focus or a factory takeover, **When** the update becomes ready, **Then** installation and any permission or confirmation prompts wait.
+2. **Given** an idle panel with restart approval and Android authorization for unattended installation, **When** eligibility and package checks still pass, **Then** VELOX initiates the update and restores the driver's settings and safe state after restart.
+3. **Given** Android requires installer permission or user approval, **When** VELOX has foreground focus, **Then** the driver can open the required system step from Settings without locating an APK.
+4. **Given** approval is refused or an interruption occurs before submission, **When** VELOX checks the current state, **Then** the old version remains usable and the update waits for another safe attempt.
 5. **Given** a wrong signer, different app, altered file, older build or incompatible panel, **When** verification runs, **Then** VELOX rejects the update and offers a safe recovery path.
 
 ### User Story 3 - Publish a version to every eligible panel (Priority: P1)
@@ -73,8 +73,8 @@ A maintainer pushes a new stable version after private acceptance. The release p
 - **FR-001** VELOX MUST offer account-independent checks at startup, on reconnection, periodically when permitted and on demand, without delaying the cockpit.
 - **FR-002** Settings MUST show installed version, latest eligible version, release notes, progress, last check result, waiting reason, retry, pause and resume. Enable automatic updates on any connection by default and offer an unmetered-only preference.
 - **FR-003** VELOX MUST verify the release notice, file integrity, application identity, trusted signing identity, increasing build version, supported upgrade path and hardware compatibility. Reject failures before submission.
-- **FR-004** Immediately before installation, VELOX MUST reconfirm current rollout eligibility and safe parking. Defer while uncertain, navigating, in a call or yielding to a factory safety function.
-- **FR-005** Use unattended updating only with Android authorization. If user action is required, VELOX MUST offer the system permission or approval step from the foreground while parked. Respect a denial and preserve retry access.
+- **FR-004** Immediately before installation, VELOX MUST recheck rollout eligibility, foreground access and approval to restart. Defer during navigation, a call or a factory takeover. Neither speed nor access to location determines eligibility.
+- **FR-005** Use unattended updating only with Android authorization. If user action is required, VELOX MUST offer the system permission or approval step from the foreground. Respect a denial and preserve retry access.
 - **FR-006** Preserve the working version on download or verification failure. Confirm installation using the actual installed version. Preserve user data through supported upgrades and recover safely from interrupted data upgrades.
 - **FR-007** Authorized release administrators MUST manage private testing, stable publication, minimum supported versions, panel compatibility and corrective releases. Keep percentage rollout, pause and resumption controls on a separate managed channel. Record each change and review the affected scope.
 - **FR-008** Distribution MUST keep private or paused packages out of public download offers. Restrict stable first installs to releases explicitly cleared for general distribution. The owner may separately authorize a signed public prerelease for parked evaluation. It must have a distinct app ID and signer, carry a parked-only warning and stay outside Latest, the stable update channel and the Android Home role. Always preserve local driving access when an update service is unavailable.

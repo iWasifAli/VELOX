@@ -63,7 +63,7 @@ export default function Account() {
           Signed in as <b>{session.user.email}</b>
         </p>
         <p>
-          Scan the code on your parked panel to review a sign-in request. Sign out when you leave a
+          Scan the code on your panel to review a sign-in request. Sign out when you leave a
           shared device.
         </p>
         <Link className="button full" to="/scan">

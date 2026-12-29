@@ -25,7 +25,7 @@ Every action uses the [same local dispatcher](android.md) as touch. The online m
 
 ## Personal providers
 
-Each profile can configure one active provider and model from OpenAI, Gemini, Claude, Ollama or an OpenAI-compatible custom endpoint. Configure, test or remove access on a parked, unlocked panel. Show the destination, potential provider charges and authorized context categories. The driver may decline AI and still navigate or speak local commands.
+Each profile can configure one active provider and model from OpenAI, Gemini, Claude, Ollama or an OpenAI-compatible custom endpoint. Configure, test or remove access on an unlocked panel. Show the destination, potential provider charges and authorized context categories. The driver may decline AI and still navigate or speak local commands.
 
 Use a dedicated client per provider. Verify HTTPS and the chosen destination, disable cross-host credential forwarding and permit keyless HTTP only for loopback. A local-network Ollama server on a different machine still requires trusted HTTPS. The protected on-panel credential travels only as needed to authenticate that destination. No VELOX relay, prompt embedding, admin view, cloud copy or diagnostic export may receive it.
 
@@ -35,9 +35,9 @@ One tap tests the selected endpoint and model using synthetic, minimal input. Re
 
 1. Activate deliberately. Classify known local actions before sending an authorized request. Limit remote context to what this interaction requires within existing consent. Keep follow-up context temporary and scoped to the same driver.
 2. Parse a typed proposal. Reject malformed, unsupported or out-of-scope actions, and ask about ambiguity. Validate every sub-action independently. Never accept free-form executable content.
-3. Apply ordinary reversible commands where authorized. Describe the proposed call target or route change and wait for specific approval. A changed target, interrupted session or 15-second timeout cancels approval. Personal sharing and private changes also require parked unlock.
+3. Apply ordinary reversible commands where authorized. Describe the proposed call target or route change and wait for specific approval. A changed target, interrupted session or 15-second timeout cancels approval. Personal sharing and private changes also require an unlocked driver’s approval.
 4. Report what actually happened. If the volume changed but a station search failed, say so. Never replay unconfirmed or stale requests after reconnect, wake or a profile switch.
-5. Apply the same checks to Drive Scenes. Parked preview must not call, disclose or change the trip. One-tap Undo reverses only eligible changes untouched since activation. Preserve manual changes and report skipped settings.
+5. Apply the same checks to Drive Scenes. The scene preview must not call, disclose or change the trip. One-tap Undo reverses only eligible changes untouched since activation. Preserve manual changes and report skipped settings.
 
 Contextual suggestions use permitted time, phone connection, location, saved places, route, weather and traffic. Present one relevant suggestion with its reason outside critical maneuvers or interruptions. Require an explicit choice. Suppress duplicate cues during a continuous event and dismissed suggestions for that trip. Guest mode exposes no saved personal routines.
 

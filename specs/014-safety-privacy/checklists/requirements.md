@@ -30,6 +30,6 @@
 
 ## Review focus
 
-Test missing gear data, contradictory motion, startup permission refusal and interrupted private edits through touch, voice and scene entry points. Check stale confirmations, installation deferral and local-only manual diagnostic export.
+Test first launch without location, simulated movement, GPS loss mid-edit and platform restrictions across touch, voice and scenes. Verify identity, interruption handling, expiring confirmations, installation deferral and local-only manual diagnostic export.
 
 Cross-feature checks include [journeys J01, J04, J06, J10, J11](../../../docs/product/user-journeys.md). These checks assess the written requirements. See the [release criteria](../../../docs/quality/release-criteria.md) for delivery evidence.

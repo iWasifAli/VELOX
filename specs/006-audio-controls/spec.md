@@ -3,7 +3,7 @@
 **Feature directory** `specs/006-audio-controls`\
 **Created** 2026-12-29\
 **Status** Draft\
-**Input** Give drivers immediate control of sound and let them tune each available output while parked.
+**Input** Give drivers immediate control of sound and let them tune each available output.
 
 ## User Scenarios & Testing
 
@@ -37,7 +37,7 @@ As a driver I want a call or spoken direction to interrupt playback predictably,
 
 ### User Story 3 - Build a sound preset (Priority: P2)
 
-While parked, I can tune bass, treble and speaker position, save the result, and see whether it applies to USB playback, another source or the whole panel.
+I can tune bass, treble and speaker position, save the result, and see whether it applies to USB playback, another source or the whole panel.
 
 **Why this priority** Meaningful tuning depends on knowing which outputs the panel lets VELOX change.
 
@@ -53,7 +53,7 @@ While parked, I can tune bass, treble and speaker position, save the result, and
 
 - A disconnected output invalidates its displayed level. Refresh the target before accepting further adjustments.
 - Simultaneous physical and touch changes settle on the last confirmed level. Never amplify a stale output on reconnect.
-- If parking evidence disappears during editing, close detailed controls and preserve the last committed preset.
+- On loss of focus or a call during editing, close detailed controls and preserve the last committed preset.
 
 ## Requirements
 
@@ -63,7 +63,7 @@ While parked, I can tune bass, treble and speaker position, save the result, and
 - **FR-002** VELOX MUST distinguish media, guidance, call and shared levels where the panel exposes them, mirror supported physical adjustments and respect panel limits.
 - **FR-003** VELOX MUST leave factory warnings and camera audio under factory control. Calls take priority over assistant speech and entertainment. Spoken navigation reduces competing entertainment audio where supported.
 - **FR-004** VELOX MUST restore only changes it made once all relevant interruptions have ended, provided the same source, device and user intent remain active.
-- **FR-005** Parked drivers MUST be able to preview, name, save, rename, reset and delete presets, including available equalizer bands, balance and fader. Cancelling a preview MUST restore previous settings where still supported.
+- **FR-005** Drivers MUST be able to preview, name, save, rename, reset and delete presets, including available equalizer bands, balance and fader. Cancelling a preview MUST restore previous settings where still supported.
 - **FR-006** Presets MUST identify output scope, show skipped controls and support recall through pinned actions, scenes and voice. Recall MUST preserve current volume and mute.
 - **FR-007** Unsupported controls MUST be identified or omitted with a factory handoff when available. Unconfirmed changes MUST never appear successful. Limit local-only sound effects to VELOX playback.
 

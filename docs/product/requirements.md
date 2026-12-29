@@ -31,14 +31,14 @@ A driver can use VELOX without an account. A driver with a free account can use 
 | Feature | What must hold across the system |
 |---|---|
 | [013 · Admin console](../../specs/013-admin-console/spec.md) | Administrators can manage service limits and audit changes without access to private content. Drivers can see their usage and resets. |
-| [014 · Safety and privacy](../../specs/014-safety-privacy/spec.md) | Factory alerts take priority. Driving restrictions and disclosure rules apply to every way of requesting an action. |
+| [014 · Safety and privacy](../../specs/014-safety-privacy/spec.md) | Factory alerts take priority. Use the same identity, consent and platform checks across all entry points. No interaction requires a parking check. |
 | [015 · Compatibility](../../specs/015-device-compatibility/spec.md) | Publish verified capability by panel and firmware, including live 3D on the supported 2 GB tier. |
 
 ## Public access and distribution
 
 | Feature | What visitors and drivers must be able to do |
 |---|---|
-| [016 · Application updates](../../specs/016-application-updates/spec.md) | Discover each approved stable release on the next successful check. Every eligible panel receives the offer. Use Settings for progress, preferences and any required Android approval. Install only when safely parked. |
+| [016 · Application updates](../../specs/016-application-updates/spec.md) | Discover each approved stable release on the next successful check. Every eligible panel receives the offer. Use Settings for progress, preferences and any required Android approval. Confirm restart without interrupting a call, guidance or factory takeover. |
 | [017 · Public website](../../specs/017-public-website/spec.md) | Preview cars and themes, obtain the public APK when released, verify an account by email and scan panel or passenger invitations. |
 
 The responsive site in `web/site` serves `/`, `/garage`, `/download`, `/signup`, `/login`, `/account` and `/scan`. The two unapproved garage studies cover local 2016–2018 Civic X with 1.8 Oriel or unspecified trim and local 2007 Cultus with unspecified trim. Other choices, including unsupported trims, get a clearly labeled generic body-style preview. Launch requires all seven styles and verified rights for distributed art. The [catalog](../design/vehicle-catalog.md) tracks further dedicated models as future work. The current checkout has no production APK, authentication settings or live pairing service. Unavailable operations must show a truthful status. A browser reading a QR code cannot independently authorize a connection.
@@ -48,7 +48,7 @@ The responsive site in `web/site` serves `/`, `/garage`, `/download`, `/signup`,
 | Capability | Minimum access | If unavailable |
 |---|---|---|
 | Home, local audio, basic voice | Local installation and relevant permission or source | Keep touch controls and explain the affected feature |
-| Panel garage | Bundled [Pakistan catalog](../design/vehicle-catalog.md), parked editing, local profile | Preserve the identity, optional trim and paint. Use a labeled generic body style when no approved model matches |
+| Panel garage | Bundled [Pakistan catalog](../design/vehicle-catalog.md) and local profile | Preserve the identity, optional trim and paint. Use a labeled generic body style when no approved model matches |
 | Website garage | Public browsing, browser storage for local saves | Keep search, variant and paint controls usable. Identify the poster and 3D view as generic, a study or verified |
 | Public map downloads | Internet and storage, signed out allowed | Preserve usable downloaded regions |
 | Routing inside a downloaded region | Local region and location for live position | Mark loss of position, keep route context |
@@ -59,7 +59,7 @@ The responsive site in `web/site` serves `/`, `/garage`, `/download`, `/signup`,
 | Passenger requests | A valid invitation and host approval | Reject expired or unapproved requests |
 | Service management | Authorized admin role with multi-factor authentication | Deny access without disclosing user information |
 | First installation | Publicly cleared signed APK, no account required | Show release status and setup guidance, omit the package link |
-| App update | A compatible installed updater, eligible verified build, sufficient space, safe parked installation window and Android authorization | Retain the working version, indicate the waiting reason and retry when eligible |
+| App update | A compatible installed updater, eligible verified build, sufficient space, restart approval and Android authorization | Retain the working version, indicate the waiting reason and retry when eligible |
 | Website account | Verified email session | Keep private information hidden and offer retry or sign-in |
 | QR scanner | Camera permission on a secure page, QR image or pasted first-party link | Offer alternatives and keep recognized codes separate from server approval |
 

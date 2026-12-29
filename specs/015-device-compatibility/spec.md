@@ -17,7 +17,7 @@ A driver installing VELOX wants to discover whether calls, radio, sound tuning a
 
 **Acceptance Scenarios**
 
-1. **Given** a panel allowing launcher selection, **When** the user chooses VELOX as Home, **Then** pressing Home returns to the cockpit and a parked option explains how to restore the original launcher.
+1. **Given** a panel allowing launcher selection, **When** the user chooses VELOX as Home, **Then** pressing Home returns to the cockpit and an option explains how to restore the original launcher.
 2. **Given** a locked Home setting, **When** the driver opens VELOX, **Then** it works as an ordinary app and reports that the panel controls its own Home button.
 3. **Given** a factory-only equalizer, **When** the driver selects sound tuning, **Then** VELOX labels and opens that screen where available without claiming a sound change.
 
@@ -31,7 +31,7 @@ A driver installing VELOX wants to discover whether calls, radio, sound tuning a
 
 1. **Given** slow vehicle asset loading, **When** the dashboard starts, **Then** essential controls work independently of the car, online services and phone connection.
 2. **Given** sustained visual load, **When** performance falls, **Then** vehicle reflections, shadows, resolution and motion adapt independently while navigation and essential controls stay usable. A static vehicle requires severe resource pressure, rendering failure or an explicit preference.
-3. **Given** portrait, horizontal or ultrawide displays, **When** the driver changes driving side or units while parked, **Then** controls stay readable and reachable and the new preferences survive wake.
+3. **Given** portrait, horizontal or ultrawide displays, **When** the driver changes driving side or units, **Then** controls stay readable and reachable and the new preferences survive wake.
 4. **Given** a 2 GB panel under normal load, **When** a live vehicle is visible alongside an animated route and local playback, **Then** the vehicle can run at 15–30 frames per second while guidance sustains at least 30 and the dock remains sharp.
 
 ### User Story 3 - Recover after a firmware or permission change (Priority: P2)
@@ -49,7 +49,7 @@ A driver installing VELOX wants to discover whether calls, radio, sound tuning a
 
 - An unknown panel may expose a feature without proving that its control works. Keep the feature unverified until the outcome is observable.
 - A supported panel can be outside a live-data coverage area. Report regional availability separately from device support.
-- No eligible parking signal means restricted editing stays locked. Explain the reason without offering a motion bypass.
+- With no location or gear signal, verify that setup and editing remain usable and that unsupported measurements stay unavailable.
 
 ## Requirements
 
@@ -58,10 +58,10 @@ A driver installing VELOX wants to discover whether calls, radio, sound tuning a
 - **FR-001** The public compatibility list MUST identify tested panel and firmware combinations, available display formats, launch mode, test date and limitations. Unknown combinations MUST remain unverified.
 - **FR-002** To qualify for core support, a panel MUST provide reliable Home or app operation, navigation, local audio, essential touch controls and unobstructed factory safety handoffs. Optional integrations MUST be reported separately.
 - **FR-003** Setup and Settings MUST distinguish direct control, read-only status, factory handoff, missing permission, temporary unavailability and unsupported or unverified functions. Offer a recheck after relevant changes.
-- **FR-004** Report update permission requirements, Bluetooth calling and music roles, player and radio control, sound tuning, steering-wheel actions, projection shortcuts, positioning, parking evidence, voice and available door or light status. Never imply successful execution without confirmation.
+- **FR-004** Report update permission requirements, Bluetooth calling and music roles, player and radio control, sound tuning, steering-wheel actions, projection shortcuts, positioning, operating-system restrictions, voice and available door or light status. Never imply successful execution without confirmation.
 - **FR-005** VELOX MUST adapt to landscape, portrait and ultrawide panels, left- or right-hand driving layouts, English labels, km/h or mph, and regional clock and temperature formats.
 - **FR-006** Every supported tier including 2 GB MUST offer all themes, an interactive garage and live vehicle rendering with adaptive detail and reduced-motion options. On capable devices target 60 frames per second where sustainable. Preserve audio, navigation and input priority during visual degradation.
-- **FR-007** Panel qualification MUST document startup, resume, touch response and guidance performance under concurrent audio and graphics load. Record the validated source, minimum stationary interval and freshness threshold for each parking signal. Test the boundaries and verify camera and warning priority during start, wake and interruptions. Mark panels without a safe setup path as limited and identify unavailable functions.
+- **FR-007** Panel qualification MUST document startup, resume, touch response and guidance performance under concurrent audio and graphics load. Verify access with GPS denied, missing or changing measurements and no gear data. Record system restrictions and test camera and warning priority during start, wake and interruptions. Identify any unavailable functions.
 - **FR-008** The minimum qualification target is an Android 9 or later panel with a 64-bit ARM environment, 2 GB RAM and compatible graphics. Every feature, including wake activation, voice assistance and AI requests, MUST offer an Android 10+ path with the relevant hardware, permissions and services. Retain Android 9 installation compatibility. Report actual measured results per panel separately from nominal specifications.
 
 ### Key Entities

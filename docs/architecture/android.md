@@ -18,7 +18,7 @@ Use a native Kotlin application with Gradle modules. The app composes dependenci
 1. Offer the Android Home role where allowed and keep an ordinary launch entry. Display the essential dock, safe default theme and factory exit before network calls, large assets, maps, AI, or library scans.
 2. Resolve local profile and protection, capabilities, regional units and safe layout. A known phone may suggest a profile. It cannot unlock a private session. On a panel without a secure device lock, require a VELOX PIN before persisting cloud sessions or provider credentials.
 3. Restore an authorized driver's controls first. Offer to resume playback or a recent trip. Warm artwork, vehicle scene and speech independently. Restore directions in front if navigation remains active.
-4. On process death recover durable state and a neutral surface until authorized. Discard interrupted confirmations, private dialogs, temporary parking evidence and command proposals. Never replay a call or route change on restart.
+4. On process death recover durable state and a neutral surface until authorized. Discard interrupted confirmations, private dialogs and command proposals. Never replay a call or route change on restart.
 
 ## One action path
 
@@ -27,7 +27,7 @@ Touch · wheel · voice · scene · scoped passenger request
     ↓
 Resolve action, initiator, active driver and intended target
     ↓
-Check role, permissions, panel capability and current parking evidence
+Check role, permissions, panel capability, platform policy and interruptions
     ↓
 Clarify ambiguity → obtain action-specific confirmation where needed
     ↓
@@ -36,9 +36,9 @@ Recheck context immediately before execution → adapter → verified result
 Present applied, pending, skipped, rejected or uncertain outcome
 ```
 
-Factory events preempt every stage. A pending confirmation expires after 15 seconds or immediately on a relevant state change. Require confirmation for outgoing calls and elective edits to active itineraries. Keep answer and reject direct. Recalculating a missed turn preserves the same stops. Private changes and sharing require parked, unlocked screen interaction. Passenger credentials can propose an approved queue addition only.
+Factory events preempt every stage. A pending confirmation expires after 15 seconds or immediately on a relevant state change. Require confirmation for outgoing calls and elective edits to active itineraries. Keep answer and reject direct. Recalculating a missed turn preserves the same stops. Private changes and sharing require approval on the unlocked driver screen. Passenger credentials can propose an approved queue addition only.
 
-A trusted Park signal must agree with other evidence. Where no gear source exists, use the validated panel-specific stationary window and freshness checks plus an explicit parked confirmation. A missing normally trusted input, stale reading, lone GPS zero or contradictory signal locks detailed tasks immediately. Keep minimal permission help and skip available. Document the measured thresholds per firmware in the [compatibility report](../quality/compatibility.md).
+Open Apps and Settings directly. Keep optional setup inside Settings. There is no parking state in the interaction path. GPS denial or changing speed can affect measurements, position capture and navigation data. Neither can close an editor or authorize a private operation. Preserve platform restrictions and document them per firmware in the [compatibility report](../quality/compatibility.md).
 
 ## Independent rendering budgets
 

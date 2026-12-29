@@ -24,7 +24,7 @@ Start with self-contained GLB models and transparent PNG badges as the proposed 
 ## Truth and interaction
 
 - Only validated fresh door and light signals may change live indicators. A closed-looking decorative mesh cannot imply a verified closed door. Use explicit unavailable state when necessary.
-- Restrict orbit, zoom, camera reset and lighting exploration to parked use. Paint must leave glass, chrome and lamps unchanged. Review clear-coat highlights and studio reflections as the car rotates. Check for crushed blacks, clipped whites, shimmering flakes, floating wheels and missing contact shadows on light and dark paint.
+- Offer orbit, zoom, camera reset and lighting controls in the garage, including on panels without GPS. Paint must leave glass, chrome and lamps unchanged. Review clear-coat highlights and studio reflections as the car rotates. Check for crushed blacks, clipped whites, shimmering flakes, floating wheels and missing contact shadows on light and dark paint.
 - Render when content changes. Reuse the active scene and cached thumbnails. Avoid rendering an independent car in every list item. Stop hidden work, release unused resources and test re-entry after camera takeover.
 - Missing lighting, a rejected import or graphics initialization failure must preserve a usable cockpit. Reduce reflections, shadows, resolution and motion before showing the matching still. Never lower legibility to maintain 3D.
 

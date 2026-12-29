@@ -57,6 +57,7 @@ test('invalid links never contact the guest API or reuse the previous receipt', 
   await expect(page.getByRole('link', { name: 'Open scanner' })).toHaveAttribute('href', '/scan')
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Scan a music invitation' })).toBeVisible()
+  await expect(page.getByRole('status')).not.toContainText(/park(ed|ing)?/i)
   expect(calls).toBe(1)
 })
 
@@ -73,6 +74,8 @@ test('shows no music before admission, filters and confirms a request only after
   })
   await page.goto(path)
   await expect(page.getByText('Waiting for the driver')).toBeVisible()
+  await expect(page.getByRole('status')).not.toContainText(/park(ed|ing)?/i)
+  await expect(page.getByText(data.label)).toBeVisible()
   expect(new URL(page.url()).hash).toBe('')
   await expect(page.getByText('Night road')).toHaveCount(0)
   admitted = true
@@ -111,6 +114,7 @@ test('a lost submission can be retried with one UUID and revoked guests lose the
   expect(Object.keys(sent[0]).sort()).toEqual(['id', 'trackId'])
   await page.getByRole('button', { name: 'Request Early light' }).click()
   await expect(page.getByText('Session closed')).toBeVisible()
+  await expect(page.getByRole('status')).not.toContainText(/park(ed|ing)?/i)
   await expect(page.getByRole('listitem')).toHaveCount(0)
   await page.reload()
   await expect(page.getByText('Scan a music invitation')).toBeVisible()
@@ -145,6 +149,7 @@ test('denied access and expiry hide every track', async ({ page }) => {
   denied = false
   await page.goto('./?expired#request=' + requestId)
   await expect(page.getByText('Session expired')).toBeVisible()
+  await expect(page.getByRole('status')).not.toContainText(/park(ed|ing)?/i)
   await expect(page.getByRole('listitem')).toHaveCount(0)
 })
 

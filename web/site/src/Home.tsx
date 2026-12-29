@@ -54,7 +54,7 @@ const features = [
     icon: Map,
     title: 'Offline maps',
     line: 'Coverage pending',
-    text: 'No offline regions are approved yet. While parked, choose an installed navigator in Settings → Map app. Tap Maps on the dock to open it.',
+    text: 'No offline regions are approved yet. Choose an installed navigator in Settings → Map app. Tap Maps on the dock to open it.',
     detail:
       'Built-in search and guidance need a verified map download. Live traffic also requires a linked account and an approved regional feed.',
   },
@@ -102,11 +102,11 @@ const faq = [
   [
     'How will I install updates?',
     (preview ? 'The evaluation APK is separate and gets no stable updates. For stable releases, follow these steps. ' : '') +
-      'Install the first signed APK while parked. VELOX checks again when you reconnect and downloads eligible updates by default. When safely parked, start installation in Settings → App updates and approve any Android prompts.',
+      'Install the first signed APK while parked. VELOX checks again when you reconnect and downloads eligible updates by default. Approve the restart in Settings → App updates and approve any Android prompts.',
   ],
   [
     'What does the QR scanner do?',
-    'Scan a sign-in code shown by a parked panel, or join a passenger music session with the driver’s approval. A passenger invitation does not sign you into a driver account.',
+    'Scan a sign-in code shown by your panel, or join a passenger music session with the driver’s approval. A passenger invitation does not sign you into a driver account.',
   ],
 ]
 

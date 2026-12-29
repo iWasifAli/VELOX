@@ -9,7 +9,7 @@
 
 ### User Story 1 - Choose and customize a car (Priority: P1)
 
-While parked, a driver selects their car by model, year and optional trim, changes the paint, wheels and emblem, and views the result from several angles.
+A driver selects their car by model, year and optional trim, changes the paint, wheels and emblem, and views the result from several angles.
 
 **Why this priority** Drivers recognize a car by its proportions, window line, lights and wheels. An unrelated shape under the chosen model name makes the selection misleading.
 
@@ -38,7 +38,7 @@ The driver can tell whether a depicted door or light reflects a real observation
 
 ### User Story 3 - Bring personal artwork (Priority: P2)
 
-A parked driver imports a model or badge for personal use and can recover from a bad file.
+A driver imports a model or badge for personal use and can recover from a bad file.
 
 **Why this priority** Import supports vehicle identities beyond the bundled catalog.
 
@@ -70,9 +70,9 @@ A driver owns a white 2016 Honda Civic X 1.8 Oriel and a silver 2007 Suzuki Cult
 ### Edge Cases
 
 - Real brand rights may differ by model, emblem or territory. Do not advertise clearance for an unapproved combination.
-- A reverse signal, incoming safety alert or movement during editing interrupts the garage without committing a draft.
+- A reverse signal or incoming safety alert during editing interrupts the garage without committing a draft.
 - Registration year can differ from model year, especially for imports. Preserve the driver's selected model year. A missing trim stays unspecified even when only one trim is listed.
-- A catalog update may retire an asset or correct a year range. Preserve the saved identity and paint. Remove invalid artwork, show the appropriate generic preview and request review while parked. Removing a primary car must leave a usable neutral Home until a replacement is chosen.
+- A catalog update may retire an asset or correct a year range. Preserve the saved identity and paint. Remove invalid artwork, show the appropriate generic preview and request review. Removing a primary car must leave a usable neutral Home until a replacement is chosen.
 - A badge change never establishes a data connection or proves vehicle compatibility.
 - A severe thermal or memory event can require a labeled still of the same preview. If that image is unavailable, omit the vehicle while keeping Home responsive. Restore the saved interactive vehicle when safe, respecting any deliberate still-image preference.
 
@@ -81,16 +81,16 @@ A driver owns a white 2016 Honda Civic X 1.8 Oriel and a silver 2007 Suzuki Cult
 ### Functional Requirements
 
 - **FR-001** The offline catalog MUST offer an interactive preview for each selection. Use an approved dedicated model for its recorded generation, market, year, facelift and visible trim. Otherwise use the corresponding generic sedan, hatchback, SUV, pickup, van, wagon or coupe. Label the generic style visibly and accessibly. Never present it as an exact car or substitute an unrelated model.
-- **FR-002** Settings MUST provide parked vehicle selection, paint color, finish, wheels, badge choice and removal. Show which options a particular vehicle supports. Every vehicle, including a generic preview, MUST support entering, changing and clearing a decorative number plate. Offer regional designs for Islamabad, all four provinces, Gilgit-Baltistan and Azad Jammu and Kashmir and a plain design. Render the same number upright on both ends in 3D and as an inset on stills. Keep the plate local to the car and driver. The public browser preview MUST keep plate data in memory only.
-- **FR-003** Parked previews MUST support orbit, zoom, lighting changes, restoring a useful camera angle, saving and discarding. Offer an optional short, skippable welcome scene only when parked. Skip or stop it immediately if eligibility is lost, reduced motion applies or a factory interruption begins. Never delay controls.
-- **FR-004** Home MUST keep driving motion restrained and prioritize guidance. Lock free camera interaction and detailed editing outside parked use.
+- **FR-002** Settings MUST provide vehicle selection, paint color, finish, wheels, badge choice and removal. Show which options a particular vehicle supports. Every vehicle, including a generic preview, MUST support entering, changing and clearing a decorative number plate. Offer regional designs for Islamabad, all four provinces, Gilgit-Baltistan and Azad Jammu and Kashmir and a plain design. Render the same number upright on both ends in 3D and as an inset on stills. Keep the plate local to the car and driver. The public browser preview MUST keep plate data in memory only.
+- **FR-003** Garage previews MUST support orbit, zoom, lighting changes, restoring a useful camera angle, saving and discarding. Offer an optional short, skippable welcome scene. Skip or stop it immediately if eligibility is lost, reduced motion applies or a factory interruption begins. Never delay controls.
+- **FR-004** Home MUST keep animation restrained and prioritize guidance. Offer free camera controls and detailed editing in the garage regardless of location permission or speed.
 - **FR-005** Only fresh verified door and light data MAY drive live indicators. Preserve the distinction between observed, unavailable and decorative states on full 3D, simplified and still views.
 - **FR-006** VELOX MUST keep personal models and emblems separate from the public catalog. Explain supported formats and limits before import, allow removal and recover safely from unsupported content.
 - **FR-007** A rejected model or renderer failure MUST leave a usable cockpit. Prefer a simplified version of the same model that preserves its identifying details. Use a still only for actual rendering failure, severe pressure or explicit driver choice. Memory class alone cannot disable 3D.
 - **FR-008** Bundle a searchable Pakistan catalog spanning Toyota, Honda, Suzuki and other common local and imported vehicles, with make, model, generation, model years, supported variants, body style and local aliases. Browsing, matching, previewing and saving MUST work from first launch without an account or network.
 - **FR-009** Offer direct search and guided filtering. Provide a dedicated 2011 Pakistan Corolla XLi 1.3 VVT-i facelift preview. Keep the earlier 2011 body and unrelated trims distinct. Preserve an unspecified trim, distinguish overlapping generations and incompatible year or trim choices, and offer recovery from no results. Changing the selected identity requires explicit reselection. An unspecified trim may use a dedicated study only within its documented scope. It never implies a named variant.
 - **FR-010** Verify rights for distributed data, geometry, images and manufacturer marks. Include cleared logos. Check every dedicated accuracy claim against real references, including visible trim differences. Document the exact scope and reviewer decision. Label development studies as work in progress. Keep further dedicated models on the backlog.
-- **FR-011** Let a parked driver add, edit and remove multiple private vehicles, choose one primary vehicle for Home and switch without losing other appearances. Persist by profile and keep Guest separate. Only explicit appearance backup consent permits eligible settings to leave the panel.
+- **FR-011** Let a driver add, edit and remove multiple private vehicles, choose one primary vehicle for Home and switch without losing other appearances. Persist by profile and keep Guest separate. Only explicit appearance backup consent permits eligible settings to leave the panel.
 - **FR-012** Keep catalog lists lightweight. Thumbnails, interactive models, lower-detail versions and stills MUST maintain the same scoped preview and label. A missing dedicated asset must route to the generic body style. Keep search, selection, optional variant, paint and saving available. A missing badge must never block the garage.
 
 ### Key Entities
