@@ -38,25 +38,70 @@ fun VoicePage(cockpit: Cockpit) {
             if (!protected) activity.window.clearFlags(flag)
         }
     }
-    // Do not use saved instance state, a ViewModel, or an autofill hint for draft credentials.
-    var secret by remember(profile) { mutableStateOf("") }
-    var model by remember(profile) { mutableStateOf(DEFAULT_MODEL) }
-    var consent by remember(profile) { mutableStateOf(false) }
+    var service by remember(profile) { mutableStateOf(Service.OpenAI) }
+    var model by remember(profile, service) { mutableStateOf(service.example) }
+    var server by remember(profile, service) {
+        mutableStateOf(if (service == Service.Ollama) "http://127.0.0.1:11434" else "")
+    }
+    // Switching provider or editing the address always discards the credential. Never prefill it.
+    var secret by remember(profile, service, server) { mutableStateOf("") }
+    var consent by remember(profile, service, server, model) { mutableStateOf(false) }
     var removing by remember(profile) { mutableStateOf(false) }
-    val enabled = allowed && secure && !state.busy
+    val enabled = allowed && !state.busy
+    val destination = runCatching { service.destination(server, model, secret.isEmpty()) }.getOrNull()
+    val canTest = runCatching {
+        val draft = Access(model, secret, service = service, server = server)
+        secure || draft.keyless
+    }.getOrDefault(false)
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Optional OpenAI voice", style = MaterialTheme.typography.headlineSmall)
+        Text("Voice providers", style = MaterialTheme.typography.headlineSmall)
         if (!allowed) {
-            Text("OpenAI needs an unlocked personal driver profile. Local voice remains available.")
+            Text("Unlock a personal driver profile. Local voice remains available.")
             return@Column
         }
-        Text("Local commands work without an API key. To request an online interpretation, tap Voice and say “Ask OpenAI, could you make the music a little quieter?”")
-        Text("Only the current supported command text is sent directly to $DESTINATION. No audio, locations, contacts, history or saved names are attached. OpenAI may bill and process requests under its policies.")
-        Text("The API key authenticates requests to OpenAI only. Storage requires a hardware-backed Android screen lock and recent unlock. No VELOX account is required.")
-        state.enabledModel?.let { Text("Enabled · OpenAI · $it", color = MaterialTheme.colorScheme.primary) }
-        if (!secure) Text(Problem.Protection.note)
+        Text("Local commands work without an account. Select one optional provider for this driver.")
+        state.enabledModel?.let { Text("Enabled · $it", color = MaterialTheme.colorScheme.primary) }
         if (state.note.isNotBlank()) Text(state.note, color = MaterialTheme.colorScheme.primary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Service.entries.forEach { choice ->
+                FilterChip(selected = service == choice, enabled = enabled, onClick = {
+                    if (choice != service) {
+                        assistant.changed()
+                        removing = false
+                        service = choice
+                    }
+                }, label = { Text(choice.label) })
+            }
+        }
+        if (service.custom) {
+            OutlinedTextField(value = server, enabled = enabled, onValueChange = {
+                assistant.changed()
+                server = it.take(256)
+            }, label = { Text("Server URL or HTTPS base path") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
+            Text("Use trusted HTTPS, including for a computer on your network. Only a keyless server on " +
+                "this panel can use HTTP at 127.0.0.1. Check which local app runs that port.")
+        }
+        OutlinedTextField(value = model, enabled = enabled, onValueChange = {
+            assistant.changed()
+            model = it.take(96)
+        }, label = { Text("Model ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (destination != null) Text("Destination · $destination")
+        else Text("Enter a valid server and model ID.")
+        if (secure && (!service.custom || server.startsWith("https://"))) {
+            OutlinedTextField(value = secret, enabled = enabled, onValueChange = {
+                assistant.changed()
+                consent = false
+                secret = it.take(480)
+            }, label = { Text(if (service == Service.Ollama) "API key (optional)" else "Personal API key") },
+                singleLine = true, modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
+        }
+        Text("Keys require a hardware-backed Android screen lock and recent unlock. Ollama can also use a keyless server.")
+        Text("Tap Voice and say “Ask ${service.wake}, could you make the music a little quieter?” " +
+            "Only supported command text goes to the selected server. No audio, locations, contacts, history or saved names. " +
+            "Your provider may charge you and retain requests under its own policies.")
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (state.unlock && secure) {
             Button(enabled = !state.busy, onClick = {
@@ -69,22 +114,12 @@ fun VoicePage(cockpit: Cockpit) {
                 }
             }) { Text("Unlock panel") }
         }
-        OutlinedTextField(value = model, enabled = enabled, onValueChange = {
-            assistant.changed()
-            model = it.take(80)
-        }, label = { Text("OpenAI model ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = secret, enabled = enabled, onValueChange = {
-            assistant.changed()
-            secret = it.take(480)
-        }, label = { Text("Personal API key") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = consent, enabled = enabled, onCheckedChange = {
+            Checkbox(checked = consent, enabled = enabled && (canTest || state.testedModel != null), onCheckedChange = {
                 consent = it
                 assistant.changed()
             })
-            Text("I authorize a neutral test. After enabling, I allow explicit “Ask OpenAI” command text, including while driving.")
+            Text("I authorize a neutral test. After enabling, I allow explicit “Ask ${service.wake}” commands at this destination, including while driving.")
         }
         Text("Testing keeps the current setup. Enabling replaces it. Confirm each online suggestion within 15 seconds or tap Voice to cancel.")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -93,10 +128,10 @@ fun VoicePage(cockpit: Cockpit) {
                 assistant.open()
             }) { Text("Cancel") }
             else if (state.testedModel != null) {
-                Button(enabled = enabled && consent, onClick = assistant::enable) { Text("Enable OpenAI") }
+                Button(enabled = enabled && consent, onClick = assistant::enable) { Text("Enable ${service.label}") }
                 OutlinedButton(onClick = assistant::open) { Text("Discard test") }
-            } else Button(enabled = enabled && consent && model.isNotBlank() && secret.isNotBlank(), onClick = {
-                assistant.test(model, secret)
+            } else Button(enabled = enabled && consent && canTest, onClick = {
+                assistant.test(service, server, model, secret, consent)
                 secret = ""
             }) { Text("Test API") }
             if (removing) {

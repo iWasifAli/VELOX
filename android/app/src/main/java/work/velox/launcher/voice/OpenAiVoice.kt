@@ -21,6 +21,7 @@ import work.velox.launcher.nowMs
 data class VoiceState(
     val busy: Boolean = false,
     val processing: Boolean = false,
+    val providerLabel: String = "",
     val confirm: LocalCommand? = null,
     val confirmationId: Int = -1,
     val enabledModel: String? = null,
@@ -36,7 +37,7 @@ private fun time(epoch: Long): String = Instant.ofEpochMilli(epoch)
 
 class OpenAiVoice internal constructor(
     private val context: Context, private val cockpit: Cockpit,
-    private val scope: CoroutineScope, private val provider: Provider = OpenAiTransport
+    private val scope: CoroutineScope, private val provider: Provider = VoiceTransport
 ) {
     companion object {
         // Called by the parked owner-removal path after cancelling work for the outgoing driver.
@@ -57,6 +58,9 @@ class OpenAiVoice internal constructor(
     private var owner: String? = null
     private var proposal: Proposal? = null
     private var generation = 0
+    private var requireLock = true
+
+    private fun Access.summary() = "${service.label} · $model · $destination"
 
     fun close() {
         generation++
@@ -67,6 +71,7 @@ class OpenAiVoice internal constructor(
         target = null
         owner = null
         settingsOwner = null
+        requireLock = true
         current = VoiceState()
     }
 
@@ -99,7 +104,7 @@ class OpenAiVoice internal constructor(
         settingsOwner = profile
         settings { id ->
             val saved = withContext(Dispatchers.IO) { VoiceVault(context, id).read() }
-            current = current.copy(enabledModel = saved?.model,
+            current = current.copy(enabledModel = saved?.summary(),
                 note = saved?.let { "Last verified ${time(it.testedAt)}" } ?: "Local voice only.")
         }
     }
@@ -109,27 +114,28 @@ class OpenAiVoice internal constructor(
         current = current.copy(testedModel = null, note = "")
     }
 
-    fun test(model: String, secret: String) {
-        if (current.busy) return
+    internal fun test(service: Service, server: String, model: String, secret: String, consent: Boolean) {
+        if (current.busy || !consent) return
         changed()
-        val access = try { Access(model.trim(), secret.trim()) } catch (_: IllegalArgumentException) {
-            current = current.copy(note = "Enter a model ID and a valid OpenAI key.")
+        val access = try { Access(model, secret, service = service, server = server) }
+        catch (_: IllegalArgumentException) {
+            current = current.copy(note = "Check the server address, model ID and credential for this provider.")
             return
         }
         settings { profile ->
             val id = generation
             try {
-                withContext(Dispatchers.IO) { VoiceVault(context, profile).prepare() }
+                withContext(Dispatchers.IO) { VoiceVault(context, profile).prepare(access.keyless) }
                 if (generation != id || !cockpit.voiceSettingsAllowed(profile)) return@settings
                 if (provider.request(access, null) != null) throw VoiceFailure(Problem.Unclear)
                 if (generation != id || !cockpit.voiceSettingsAllowed(profile)) return@settings
                 val stamp = System.currentTimeMillis()
-                verified = Access(access.model, access.key, stamp)
+                verified = Access(access.model, access.key, stamp, access.service, access.server)
                 current = current.copy(testedModel = access.model,
-                    note = "OpenAI · ${access.model} · Test passed · ${time(stamp)}")
+                    note = "${access.service.label} · ${access.model} · Test passed · ${time(stamp)}")
             } catch (failure: VoiceFailure) {
                 if (generation == id) current = current.copy(unlock = failure.problem == Problem.Unlock,
-                    note = "OpenAI · ${access.model} · ${time(System.currentTimeMillis())} · ${failure.problem.note}")
+                    note = "${access.service.label} · ${access.model} · ${time(System.currentTimeMillis())} · ${failure.problem.note}")
             }
         }
     }
@@ -139,8 +145,8 @@ class OpenAiVoice internal constructor(
         settings { profile ->
             withContext(Dispatchers.IO) { VoiceVault(context, profile).write(access) { isActive } }
             verified = null
-            current = current.copy(enabledModel = access.model, testedModel = null,
-                note = "OpenAI · ${access.model} enabled for explicit requests.")
+            current = current.copy(enabledModel = access.summary(), testedModel = null,
+                note = "${access.service.label} · ${access.model} enabled for explicit requests.")
         }
     }
 
@@ -148,7 +154,7 @@ class OpenAiVoice internal constructor(
         settings { profile ->
             if (!clearProfile(context, profile)) throw VoiceFailure(Problem.Storage)
             verified = null
-            current = VoiceState(note = "OpenAI settings removed. Local voice remains available.")
+            current = VoiceState(note = "Assistant settings removed. Local voice remains available.")
         }
     }
 
@@ -158,25 +164,30 @@ class OpenAiVoice internal constructor(
             return
         }
         val profile = owner ?: return
-        if (!cockpit.onlineAllowed(profile) || target != cockpit.voiceTarget() ||
+        if (!cockpit.onlineAllowed(profile, requireLock) || target != cockpit.voiceTarget() ||
             proposal?.valid(profile, cockpit.voiceTarget(), nowMs()) == false) close()
     }
 
-    internal fun ask(text: String) {
+    internal fun ask(activation: Activation) {
         val profile = cockpit.voiceProfile()
-        if (profile == null || !cockpit.onlineAllowed(profile)) return cockpit.notify("OpenAI unavailable")
-        val input = classify(text) ?: return cockpit.notify("Try one music or dashboard command")
+        if (profile == null || !cockpit.onlineAllowed(profile, !activation.service.custom))
+            return cockpit.notify("Assistant unavailable")
+        val input = classify(activation.text) ?: return cockpit.notify("Try one music or dashboard command")
         close()
         val id = generation
         val snapshot = cockpit.voiceTarget()
         target = snapshot
         owner = profile
-        current = VoiceState(processing = true)
-        fun valid() = generation == id && cockpit.onlineAllowed(profile) && snapshot == cockpit.voiceTarget()
+        requireLock = !activation.service.custom
+        current = VoiceState(processing = true, providerLabel = activation.service.label)
+        fun valid() = generation == id && cockpit.onlineAllowed(profile, requireLock) && snapshot == cockpit.voiceTarget()
         operation = scope.launch {
             try {
                 val access = withContext(Dispatchers.IO) { VoiceVault(context, profile).read() }
                     ?: throw VoiceFailure(Problem.NotSet)
+                if (!valid()) return@launch
+                if (access.service != activation.service) throw VoiceFailure(Problem.NotSet)
+                requireLock = !access.keyless
                 if (!valid()) return@launch
                 val command = provider.request(access, input) ?: throw VoiceFailure(Problem.Unclear)
                 if (!valid()) return@launch
@@ -185,7 +196,7 @@ class OpenAiVoice internal constructor(
                     throw VoiceFailure(Problem.Unclear)
                 }
                 proposal = pending
-                current = VoiceState(confirm = command, confirmationId = id)
+                current = VoiceState(confirm = command, confirmationId = id, providerLabel = access.service.label)
                 delay(15_000)
             } catch (e: CancellationException) {
                 throw e
@@ -200,7 +211,7 @@ class OpenAiVoice internal constructor(
     fun confirm(expectedId: Int) {
         if (expectedId != generation) return
         val pending = proposal ?: return
-        val valid = cockpit.onlineAllowed(pending.owner) &&
+        val valid = cockpit.onlineAllowed(pending.owner, requireLock) &&
             pending.valid(cockpit.voiceProfile(), cockpit.voiceTarget(), nowMs())
         close()
         if (valid) cockpit.performVoice(pending.action) else cockpit.notify("Request expired")

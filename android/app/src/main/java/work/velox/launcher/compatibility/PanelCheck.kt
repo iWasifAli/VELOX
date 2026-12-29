@@ -112,7 +112,7 @@ private fun Introduction(screen: Screen, cockpit: Cockpit) {
         OutlinedButton(onClick = { cockpit.open(Page.Appearance) }) { Text("Appearance") }
         OutlinedButton(onClick = { cockpit.open(Page.Garage) }) { Text("My garage") }
         OutlinedButton(onClick = { cockpit.open(Page.Account) }) { Text("Link driver account") }
-        OutlinedButton(onClick = { cockpit.open(Page.Assistant) }) { Text("OpenAI voice settings") }
+        OutlinedButton(onClick = { cockpit.open(Page.Assistant) }) { Text("Voice providers") }
     }
 }
 

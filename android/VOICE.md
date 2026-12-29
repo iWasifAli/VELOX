@@ -1,28 +1,36 @@
-# Optional OpenAI voice commands
+# Optional voice providers
 
-Online interpretation is off by default. VELOX uses the panel's on-device English speech recognizer on supported Android 12+ panels. Tap Voice, speak one short command and wait for feedback. Tap Voice again to cancel. “Volume down”, “mute”, “next track”, “show dashboard”, saved scene and preset names, and other recognized local commands run locally. Without microphone access, a compatible recognizer or internet, touch controls remain available.
+Tap **Voice** on a supported Android 12 or newer panel and speak one short command. Tap again to cancel. “Volume down”, “mute”, “next track”, “show dashboard”, scene names and other supported local commands work with the on-device recognizer. Touch controls remain available without microphone access, a compatible recognizer or internet. Online interpretation starts disabled.
 
-## Enable a personal provider
+## Choose one provider
 
-1. Park safely, unlock Android and open **Settings → OpenAI voice settings**. Use a trusted panel and keyboard. This is a personal, billable OpenAI API key. It is separate from any VELOX account.
-2. Enter an OpenAI model ID that supports structured output from the Responses API and your own key. The example model is `gpt-4.1-mini`. Check that your account has access. Read the disclosure and select the consent box.
-3. Tap **Test API**. The panel checks protected storage before making one neutral request to `https://api.openai.com/v1/responses`. A successful test must return the expected neutral command from the selected model. A failed or cancelled test leaves the stored configuration untouched.
-4. Tap **Enable OpenAI** to store the tested setup for this driver. **Remove key and settings** deletes the protected local copy. Revoke a lost or exposed key with OpenAI as well.
-5. On Home, tap Voice and say “Ask OpenAI, could you make the music a little quieter?” Check the suggested action, then tap its button to accept. Dismiss it with Cancel or Voice. Suggestions expire in 15 seconds. No response automatically controls the panel.
+Park, unlock the panel and select a personal driver. Open **Settings → Voice providers**. Choose one provider and enter a model ID available to you. No VELOX account is required. The panel sends requests directly to the selected service, which may charge you and retain your requests.
+
+| Choice | Destination | Authentication | Spoken prefix |
+|---|---|---|---|
+| OpenAI | https://api.openai.com/v1/responses | Personal API key | Ask OpenAI |
+| Gemini | https://generativelanguage.googleapis.com/v1beta/models/ followed by the chosen model and its generateContent method | Google AI API key | Ask Gemini |
+| Claude | https://api.anthropic.com/v1/messages | Anthropic API key | Ask Claude |
+| Ollama | Your server’s /api/chat endpoint | Optional bearer key over HTTPS | Ask Ollama |
+| OpenAI compatible | Your server’s /v1/chat/completions endpoint | Bearer key, optional on the panel’s IPv4 loopback | Ask Custom |
+
+For Ollama and compatible services, enter the server origin with any required port and optional path prefix. For example, `https://models.example.org:9443/gateway` becomes `https://models.example.org:9443/gateway/v1/chat/completions` for a compatible service. You can also enter the complete endpoint. Avoid usernames, passwords, query strings and fragments. Review the full destination before entering a key. Changing the server or provider discards the draft credential and the previous test.
+
+A different computer on your own network still requires trusted HTTPS. Only a keyless server running on the panel itself may use HTTP. Use the exact IPv4 address `127.0.0.1`, for example `http://127.0.0.1:11434`. Check which local app runs that port. A different local service could receive requests if it later takes over the port. VELOX does not install or start the model server.
+
+1. Use a trusted panel and keyboard. Supply your own key if needed. The provider’s example model is a starting point. Account access and model availability vary.
+2. Read the destination and disclosure. Tick the consent box and tap **Test API**. This sends a neutral classification prompt, the chosen model and protocol settings. It includes no speech, recorded audio, location, contacts, trip data, media details or driver identity. The model must return the expected neutral result. A connection alone cannot pass.
+3. Choose **Enable** after a successful test. This replaces the active setup for this driver. A failed or cancelled test leaves the active configuration intact. **Remove key and settings** deletes the panel copy after confirmation. Revoke a lost key with the provider too.
+4. Return Home, tap Voice and say the matching prefix followed by one supported command, such as “Ask Gemini, could you make the music a little quieter?” No request goes to another provider if the prefix differs. Confirm the displayed action within 15 seconds or dismiss it with **Cancel** or **Voice**.
 
 ## Privacy and safety
 
-- A typed **Test API** request sends the chosen model, a fixed classification schema and a synthetic test. It uses no speech, music, location or driver data. The key is only the HTTPS authorization credential. Redirections are rejected. There is no secondary provider or VELOX relay.
-- During normal use, explicit “Ask OpenAI” activation and saved consent are both required. A limited English vocabulary restricts outbound text to one supported command. Known local commands run first. The app sends no audio, wake listening, stored context, personal names, routes, contacts, track IDs or profile IDs. Requests specify `store: false`. OpenAI's processing, retention and charges follow its own policies.
-- The provider can propose one allowlisted media volume, mute, local playback, dashboard or map-app action. No free-form tools, vehicle control, outgoing call, route edit, sharing, credential change or scene execution is available to the provider. Proposals must match the allowed input category. Malformed, incomplete and multiple responses fail closed.
-- Confirmation checks the exact pending request, current owner, permissions, audio mode, visible unlocked activity, clock and current playback or navigation target. Leaving Home, interruption, cancellation or target changes discard pending work. An expired response cannot replay an action.
-- The app stores the selected model, key and successful test time together under a per-owner hardware-backed Android Keystore key in app-private no-backup storage. The protected file is authenticated against that owner and the OpenAI destination. No plaintext fallback is available. Storage requires recent Android device authentication, currently five minutes. If access expires, use local voice and unlock again when parked.
-- Draft input is masked, held only in memory and excluded from saved instance state. The settings window uses Android screenshot protection. An untrusted keyboard, compromised OS or malicious firmware may still observe typed input.
+- Local commands take priority. Only recognized words for one supported command may leave the panel after explicit activation. Names, addresses, routes, contact lists, stored context, playback IDs, profile IDs and audio stay off the request. Keys are sent only in the authentication header for the selected destination. The panel rejects redirects and uses no VELOX relay. OpenAI requests set `store` to false. Provider retention policies still apply.
+- One completed response from the requested model can propose a media volume, mute, local playback, dashboard or map-app action. Multiple responses, tool calls, malformed replies and commands outside the requested category fail closed. No provider can place calls, issue vehicle commands, edit routes, share data or change credentials.
+- Confirmation rechecks the request, active driver, foreground and lock state, microphone permission, call state, elapsed time and current playback or navigation target. Cancellation, interruption, profile changes and stale targets discard pending actions. Nothing retries against a different destination.
+- Private no-backup storage encrypts the provider, destination, model, optional key and successful test time together under a driver-specific Android Keystore key. Stored API keys require hardware-backed protection and recent Android screen-lock authentication, currently five minutes. A driver PIN alone cannot authorize this key. Keyless configurations use a separate encryption key and remain usable without a secure device credential on an unlocked personal profile. Existing OpenAI records retain their original destination.
+- Draft keys are masked, held only in memory and excluded from saved instance state. Android screenshot protection covers the settings page. An untrusted keyboard or compromised firmware may still observe typed input. Guest and temporary journal sessions cannot use personal providers. Driver deletion removes both storage keys and the settings file.
 
-## Integration and verification
+## Verification
 
-The assistant belongs to the active personal driver. Guest, locked and temporary journal sessions cannot send online requests. Switching drivers cancels pending work and discards draft values. Removing a driver clears their protected OpenAI settings as part of local deletion. A driver PIN by itself cannot unlock the Android Keystore.
-
-Run `./gradlew --offline --max-workers=1 :app:testReleaseUnitTest` with the Android build cache available. The unit suite uses synthetic requests and responses and no real provider keys. Before release, verify the hardware-backed lock, protected screen, cancellation during slow networking, process restart, lock removal, driver switching, deletion, physical microphone availability and a user-authorized provider test on a stationary test rig.
-
-This slice covers OpenAI, on-device push-to-talk and bounded single commands. Other providers, offline recognition on older Android versions, wake detection, wheel activation, multi-step dialogue, calls and itinerary changes remain separate work.
+The release unit suite uses synthetic responses for all five protocols. Run `./gradlew --offline --max-workers=1 :app:testReleaseUnitTest` with the Android build cache available. Before release, verify model compatibility with an authorized test account, on-panel loopback behavior, TLS failures, cancellation, screen locking, microphone interruptions, hardware-backed key access, restart and driver removal on stationary hardware. Wake detection, wheel activation, multi-step dialogue and general-purpose dictation remain separate work.

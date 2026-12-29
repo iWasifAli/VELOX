@@ -538,10 +538,12 @@ class Cockpit internal constructor(
         if (!unlocked() || trips.screen.value.journal?.guest == true) null else owner
 
     internal fun voiceSettingsAllowed(owner: String) = now.page == Page.Assistant && confirmed &&
-        canEdit() && !now.listening && voiceProfile() == owner
+        drivers.cockpit === this && canEdit() && !now.listening && voiceProfile() == owner
 
-    internal fun onlineAllowed(owner: String) = now.page == Page.Drive && foreground && !now.listening &&
-        !panel.busy && panel.microphoneGranted && keyguard?.isDeviceSecure == true && voiceProfile() == owner
+    internal fun onlineAllowed(owner: String, requireLock: Boolean) =
+        now.page == Page.Drive && drivers.cockpit === this && foreground && !now.listening &&
+            !panel.busy && panel.microphoneGranted && (!requireLock || keyguard?.isDeviceSecure == true) &&
+            voiceProfile() == owner
 
     internal fun voiceTarget(): Target {
         val local = music.screen.value
@@ -599,7 +601,7 @@ class Cockpit internal constructor(
                 stopListening()
                 if (panel.busy || !panel.microphoneGranted || !unlocked() || profile != voiceProfile()) return@result
                 val query = phrase?.let(::afterActivation)
-                val local = query ?: phrase
+                val local = query?.text ?: phrase
                 val phone = local?.let(::phoneRequest)
                 val command = local?.let(::localCommand)
                 when {

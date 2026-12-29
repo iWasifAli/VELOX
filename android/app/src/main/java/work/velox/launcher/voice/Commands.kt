@@ -9,27 +9,19 @@ internal const val DESTINATION = "https://api.openai.com/v1/responses"
 internal const val DEFAULT_MODEL = "gpt-4.1-mini"
 internal const val MAX_REPLY = 32 * 1024
 
-// A regular class intentionally has no generated toString or destructuring functions.
-internal class Access(val model: String, val key: String, val testedAt: Long = 0L) {
-    init {
-        require(model.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}")) && !model.startsWith("sk-", true))
-        require(key.matches(Regex("sk-[A-Za-z0-9_-]{12,480}")))
-    }
-}
-
 internal enum class Problem(val note: String) {
     Protection("Secure hardware and a protected Android screen lock are required."),
     Unlock("Confirm the panel screen lock while parked, then try again."),
     Storage("Could not use private storage. Check protection and free space."),
-    NotSet("Set up OpenAI while parked. Local voice still works."),
-    Offline("Cannot reach OpenAI. Check the internet connection."),
-    Timeout("OpenAI timed out. No action taken."),
-    Auth("OpenAI rejected access. Check the key and its permissions."),
-    Model("OpenAI could not use that model. Check its name and access."),
-    Limit("OpenAI usage or rate limit reached. Check your plan."),
-    Service("OpenAI is unavailable. Try again later."),
-    Unclear("OpenAI returned no usable command. No action taken."),
-    Redirect("Connection stopped. OpenAI requested a redirect.")
+    NotSet("Set up the named assistant while parked. Local voice still works."),
+    Offline("Cannot reach this provider. Check the address and connection."),
+    Timeout("Provider timed out. No action taken."),
+    Auth("Provider rejected access. Check the key and its permissions."),
+    Model("Provider could not use that model. Check its name and access."),
+    Limit("Provider usage or rate limit reached. Check your plan."),
+    Service("Provider is unavailable. Try again later."),
+    Unclear("Provider returned no usable command. No action taken."),
+    Redirect("Connection stopped. The provider requested a redirect.")
 }
 
 internal class VoiceFailure(val problem: Problem) : Exception(problem.name)
@@ -75,10 +67,14 @@ private val filler = ("can could would will you please i want like need make the
 
 internal class Request(val text: String, val allowed: Set<LocalCommand>)
 
-internal fun afterActivation(raw: String): String? {
+internal class Activation(val service: Service, val text: String)
+
+internal fun afterActivation(raw: String): Activation? {
     if (raw.length > 220) return null
     val words = raw.lowercase().trim().trimEnd('.', '?', '!').replace(Regex("\\s+"), " ")
-    return Regex("ask open ?ai,? (.+)").matchEntire(words)?.groupValues?.get(1)
+    val named = Regex("ask (open ?ai|gemini|claude|ollama|custom),? (.+)").matchEntire(words) ?: return null
+    val service = Service.entries.single { it.wake.equals(named.groupValues[1].replace(" ", ""), true) }
+    return Activation(service, named.groupValues[2])
 }
 
 internal fun classify(text: String): Request? {
@@ -97,8 +93,12 @@ internal fun classify(text: String): Request? {
     return Request(text, allowed)
 }
 
+internal const val INSTRUCTIONS = "Classify exactly one simple cockpit command. For unclear, negative, compound, unrelated or unsupported input return unknown. Never execute an action."
+internal const val TEST_TEXT = "Connectivity test. Return unknown."
+internal fun Request?.choices() = this?.allowed.orEmpty().map { it.name.lowercase() } + "unknown"
+
 internal fun payload(model: String, request: Request?): ByteArray {
-    val choices = request?.allowed.orEmpty().map { it.name.lowercase() } + "unknown"
+    val choices = request.choices()
     val schema = JSONObject().put("type", "object").put("additionalProperties", false)
         .put("required", JSONArray(listOf("command")))
         .put("properties", JSONObject().put("command", JSONObject()
@@ -110,8 +110,8 @@ internal fun payload(model: String, request: Request?): ByteArray {
         .put("store", false)
         .put("max_output_tokens", 96)
         .put("text", JSONObject().put("format", format))
-        .put("instructions", "Classify exactly one simple cockpit command. For unclear, negative, compound, unrelated or unsupported input return unknown. Never execute an action.")
-        .put("input", request?.text ?: "Connectivity test. Return unknown.")
+        .put("instructions", INSTRUCTIONS)
+        .put("input", request?.text ?: TEST_TEXT)
         .toString().toByteArray()
 }
 
@@ -133,14 +133,18 @@ internal fun answer(raw: String, model: String, request: Request?): LocalCommand
         val content = message.getJSONArray("content")
         require(content.length() == 1 && content.getJSONObject(0).getString("type") == "output_text")
         val text = content.getJSONObject(0).get("text") as String
-        val command = Regex("""\s*\{\s*"command"\s*:\s*"([a-z]+)"\s*}\s*""").matchEntire(text)!!.groupValues[1]
-        if (command == "unknown" && request == null) return null
-        val chosen = requireNotNull(commands[command])
-        require(request != null && chosen in request.allowed)
-        return chosen
+        return selectedCommand(text, request)
     } catch (_: Exception) {
         throw VoiceFailure(Problem.Unclear)
     }
+}
+
+internal fun selectedCommand(text: String, request: Request?): LocalCommand? {
+    val command = Regex("""\s*\{\s*"command"\s*:\s*"([a-z]+)"\s*}\s*""").matchEntire(text)!!.groupValues[1]
+    if (command == "unknown" && request == null) return null
+    val chosen = requireNotNull(commands[command])
+    require(request != null && chosen in request.allowed)
+    return chosen
 }
 
 internal data class Target(val local: Boolean, val track: String?, val playing: Boolean, val maps: String?,

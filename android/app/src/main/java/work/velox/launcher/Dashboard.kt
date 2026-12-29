@@ -120,7 +120,7 @@ private fun Header(s: Screen, cockpit: Cockpit) {
     val message = when {
         s.phone.busy -> s.status ?: s.phone.label
         s.listening -> "Listening… Tap Voice to stop"
-        assistant.processing -> "OpenAI · Tap Voice to cancel"
+        assistant.processing -> "${assistant.providerLabel} · Tap Voice to cancel"
         else -> s.status
     }
     @Composable
@@ -128,7 +128,7 @@ private fun Header(s: Screen, cockpit: Cockpit) {
         if (prompt == null) StatusLine(message, compact, Modifier.weight(1f))
         else {
             FilledTonalButton(modifier = Modifier.weight(1f), onClick = { cockpit.assistant.confirm(confirmationId) }) {
-                Text("OpenAI · " + work.velox.launcher.voice.labels.getValue(prompt) + "?", maxLines = 2)
+                Text("${assistant.providerLabel} · " + work.velox.launcher.voice.labels.getValue(prompt) + "?", maxLines = 2)
             }
             TextButton(onClick = cockpit::cancelVoice) { Text("Cancel") }
         }

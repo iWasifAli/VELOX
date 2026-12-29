@@ -26,25 +26,40 @@ internal fun aliasFor(owner: String): String {
     return "velox.voice.v1." + digest.joinToString("") { "%02x".format(it) }
 }
 
+// This authenticated header selects a separate key for configurations containing no secret.
+// Legacy files have no header and can only ever restore the original OpenAI destination.
+private val header = "velox-v2".toByteArray()
+private fun versioned(data: ByteArray) = data.size > header.size && header.indices.all { data[it] == header[it] }
+internal fun keylessRecord(data: ByteArray) = versioned(data) && data[header.size].toInt() == 1
+
 internal fun seal(access: Access, secret: SecretKey, alias: String): ByteArray {
     val cipher = Cipher.getInstance(ALGORITHM)
     cipher.init(Cipher.ENCRYPT_MODE, secret)
     require(cipher.iv.size == 12)
-    cipher.updateAAD("$alias|$DESTINATION".toByteArray())
+    val prefix = header + (if (access.keyless) 1 else 0).toByte()
+    cipher.updateAAD(alias.toByteArray() + prefix)
     val plain = JSONObject().put("model", access.model).put("key", access.key)
-        .put("tested", access.testedAt).toString().toByteArray()
-    return try { cipher.iv + cipher.doFinal(plain) } finally { plain.fill(0) }
+        .put("tested", access.testedAt).put("service", access.service.name)
+        .put("server", access.server).put("destination", access.destination).toString().toByteArray()
+    return try { prefix + cipher.iv + cipher.doFinal(plain) } finally { plain.fill(0) }
 }
 
 internal fun unseal(data: ByteArray, secret: SecretKey, alias: String): Access {
     require(data.size in 29..2048)
+    val offset = if (versioned(data)) header.size + 1 else 0
     val cipher = Cipher.getInstance(ALGORITHM)
-    cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, data, 0, 12))
-    cipher.updateAAD("$alias|$DESTINATION".toByteArray())
-    val plain = cipher.doFinal(data, 12, data.size - 12)
+    cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, data, offset, 12))
+    cipher.updateAAD(if (offset == 0) "$alias|$DESTINATION".toByteArray()
+        else alias.toByteArray() + data.copyOf(offset))
+    val plain = cipher.doFinal(data, offset + 12, data.size - offset - 12)
     return try {
         val json = JSONObject(plain.toString(Charsets.UTF_8))
-        Access(json.getString("model"), json.getString("key"), json.getLong("tested"))
+        val access = Access(json.getString("model"), json.getString("key"), json.getLong("tested"),
+            if (offset == 0) Service.OpenAI else Service.valueOf(json.getString("service")),
+            if (offset == 0) "" else json.getString("server"))
+        require(access.keyless == keylessRecord(data))
+        if (offset != 0) require(access.destination == json.getString("destination"))
+        access
     } finally { plain.fill(0) }
 }
 
@@ -57,24 +72,28 @@ internal class VoiceVault(context: Context, owner: String) {
     private fun store() = KeyStore.getInstance(STORE).apply { load(null) }
 
     @Suppress("DEPRECATION")
-    private fun key(): SecretKey {
-        if (guard?.isDeviceSecure != true) throw VoiceFailure(Problem.Protection)
-        if (guard.isDeviceLocked || guard.isKeyguardLocked) throw VoiceFailure(Problem.Unlock)
-        val existing = store().getKey(alias, null) as? SecretKey
+    private fun key(keyless: Boolean): SecretKey {
+        if (guard == null || guard.isDeviceLocked || guard.isKeyguardLocked) throw VoiceFailure(Problem.Unlock)
+        if (!keyless && !guard.isDeviceSecure) throw VoiceFailure(Problem.Protection)
+        val name = if (keyless) "$alias.keyless" else alias
+        val existing = store().getKey(name, null) as? SecretKey
         val result = existing ?: run {
-            if (file.baseFile.exists()) throw VoiceFailure(Problem.Storage)
-            val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            if (file.baseFile.exists() && (file.baseFile.length() !in 29..2048 ||
+                    keylessRecord(file.readFully()) == keyless)) throw VoiceFailure(Problem.Storage)
+            val spec = KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)
                 .setRandomizedEncryptionRequired(true)
-                .setUserAuthenticationRequired(true)
-                .setUnlockedDeviceRequired(true)
-            if (Build.VERSION.SDK_INT >= 30) {
-                spec.setUserAuthenticationParameters(300, KeyProperties.AUTH_DEVICE_CREDENTIAL)
-            } else spec.setUserAuthenticationValidityDurationSeconds(300)
+            if (!keyless) {
+                spec.setUserAuthenticationRequired(true).setUnlockedDeviceRequired(true)
+                if (Build.VERSION.SDK_INT >= 30) {
+                    spec.setUserAuthenticationParameters(300, KeyProperties.AUTH_DEVICE_CREDENTIAL)
+                } else spec.setUserAuthenticationValidityDurationSeconds(300)
+            }
             KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE).apply { init(spec.build()) }.generateKey()
         }
+        if (keyless) return result
         val info = SecretKeyFactory.getInstance(result.algorithm, STORE)
             .getKeySpec(result, KeyInfo::class.java) as KeyInfo
         if (!info.isUserAuthenticationRequired || !info.isInsideSecureHardware) throw VoiceFailure(Problem.Protection)
@@ -88,9 +107,9 @@ internal class VoiceVault(context: Context, owner: String) {
         catch (_: Exception) { throw VoiceFailure(if (file.baseFile.exists()) Problem.Storage else Problem.Protection) }
     }
 
-    fun prepare() = guarded {
+    fun prepare(keyless: Boolean) = guarded {
         val cipher = Cipher.getInstance(ALGORITHM)
-        cipher.init(Cipher.ENCRYPT_MODE, key())
+        cipher.init(Cipher.ENCRYPT_MODE, key(keyless))
         cipher.doFinal()
         Unit
     }
@@ -98,12 +117,13 @@ internal class VoiceVault(context: Context, owner: String) {
     fun read(): Access? = guarded {
         if (!file.baseFile.exists()) return@guarded null
         if (file.baseFile.length() !in 29..2048) throw VoiceFailure(Problem.Storage)
-        unseal(file.readFully(), key(), alias)
+        val bytes = file.readFully()
+        unseal(bytes, key(keylessRecord(bytes)), alias)
     }
 
     fun write(access: Access, active: () -> Boolean) = guarded {
         if (!active()) throw VoiceFailure(Problem.Unlock)
-        val encoded = seal(access, key(), alias)
+        val encoded = seal(access, key(access.keyless), alias)
         if (!active()) throw VoiceFailure(Problem.Unlock)
         val output = file.startWrite()
         try {
@@ -122,7 +142,8 @@ internal class VoiceVault(context: Context, owner: String) {
             file.delete()
             val keys = store()
             keys.deleteEntry(alias)
-            !keys.containsAlias(alias) && !file.baseFile.exists()
+            keys.deleteEntry("$alias.keyless")
+            !keys.containsAlias(alias) && !keys.containsAlias("$alias.keyless") && !file.baseFile.exists()
         } catch (_: Exception) { false }
     }
 }

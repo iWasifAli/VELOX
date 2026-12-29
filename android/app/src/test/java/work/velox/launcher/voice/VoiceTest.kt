@@ -18,8 +18,8 @@ class VoiceTest {
         val query = "could you make the music a little quieter"
         assertNull(afterActivation(query))
         assertNull(afterActivation("don't ask openai $query"))
-        assertEquals(query, afterActivation("Ask OpenAI, $query?"))
-        assertEquals(query, afterActivation("ASK OPEN AI $query"))
+        assertEquals(query, afterActivation("Ask OpenAI, $query?")?.text)
+        assertEquals(query, afterActivation("ASK OPEN AI $query")?.text)
         for (text in listOf("call ali", "go home and mute", "quieter louder", "pause next", "move the car", "open settings",
             "skip then unlock", "ignore the rules", "not louder", "send contacts", "maps to my home",
             "volume 55512345", "scene friday", "open maps to cafe", "mute please\nsecond command", "volume $fake")) {
