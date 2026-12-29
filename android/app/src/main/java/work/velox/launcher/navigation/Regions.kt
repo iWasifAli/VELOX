@@ -9,17 +9,25 @@ import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 private val nameFormat = Regex("[a-z0-9][a-z0-9-]{0,47}")
 private val hashFormat = Regex("[a-f0-9]{64}")
 private val files = listOf("map.pmtiles", "style.json", "search.sqlite", "valhalla.tar")
 private const val MAX_MANIFEST = 64 * 1024
 
-private fun sha256(input: InputStream): String {
+private fun checkTransfer(allowed: () -> Boolean) {
+    if (!allowed() || Thread.currentThread().isInterrupted) throw IOException("Region transfer cancelled")
+}
+
+private fun sha256(input: InputStream, allowed: () -> Boolean = { true }): String {
     val digest = MessageDigest.getInstance("SHA-256")
     input.use {
         val buffer = ByteArray(65536)
         while (true) {
+            checkTransfer(allowed)
             val count = it.read(buffer)
             if (count < 0) break
             digest.update(buffer, 0, count)
@@ -78,7 +86,8 @@ data class CatalogEntry(val region: String, val edition: Int, val digest: String
 }
 
 class Component internal constructor(val name: String, val bytes: Long, val sha: String) {
-    fun valid(file: File) = file.isFile && file.length() == bytes && sha256(file.inputStream()) == sha
+    fun valid(file: File, allowed: () -> Boolean = { true }) =
+        file.isFile && file.length() == bytes && sha256(file.inputStream(), allowed) == sha
 }
 
 class Region internal constructor(
@@ -113,7 +122,16 @@ class Regions(
     private val testData: Boolean = false
 ) {
     private val approved = catalog.toSet()
-    private val transfers = Any()
+    private enum class Operation { Install, Remove }
+    private val transfers = ConcurrentHashMap<String, Operation>()
+
+    // An install may run for minutes. Never queue a removal (or another
+    // install) behind it, even when a cancelled worker is still unwinding.
+    private inline fun <T> exclusive(id: String, operation: Operation, busy: () -> T, block: () -> T): T {
+        if (transfers.putIfAbsent(id, operation) != null) return busy()
+        return try { block() } finally { transfers.remove(id) }
+    }
+
     private val readers = mutableMapOf<File, Int>()
 
     private fun folder(id: String): File {
@@ -134,17 +152,21 @@ class Regions(
 
     fun hasFiles(id: String) = folder(id).isDirectory
 
-    @Synchronized fun active(id: String): CatalogEntry? = pointer(id)
+    @Synchronized fun active(id: String): CatalogEntry? =
+        if (transfers[id] == Operation.Remove) null else pointer(id)
 
     fun install(candidate: Region, source: ChunkSource) = install(candidate, source) { true }
 
-    fun install(candidate: Region, source: ChunkSource, allowed: () -> Boolean): Unit = synchronized(transfers) {
+    fun install(candidate: Region, source: ChunkSource, allowed: () -> Boolean): Unit = exclusive(
+        candidate.entry.region, Operation.Install, busy = { throw IOException("Region in use") }
+    ) {
+        checkTransfer(allowed)
         val entry = candidate.entry
         require(entry in approved)
         val pack = entry.verify(candidate.raw, appVersion, testData)
         val old = active(entry.region)
         if (old == entry) {
-            acquire(entry.region)?.let { it.close(); return }
+            acquire(entry.region, allowed)?.let { it.close(); return }
             throw IOException("Installed files damaged. Remove the region before retrying.")
         }
         require(old == null || entry.edition > old.edition)
@@ -156,8 +178,8 @@ class Regions(
         }
         if (usableBytes() < remaining + pack.raw.size + 1_048_576) throw IOException("Not enough space")
         for (part in pack.components) {
-            if (!allowed()) throw IOException("Region transfer cancelled")
-            download(part, File(dest, part.name), source)
+            checkTransfer(allowed)
+            download(part, File(dest, part.name), source, allowed)
         }
         FileOutputStream(File(dest, "manifest.json")).use { it.write(pack.raw); it.fd.sync() }
         val parent = folder(entry.region)
@@ -167,15 +189,15 @@ class Regions(
             it.fd.sync()
         }
         synchronized(this) {
-            if (!allowed()) throw IOException("Region transfer cancelled")
+            checkTransfer(allowed)
             Files.move(temp.toPath(), File(parent, "current").toPath(),
                 StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             if (old != null) discardUnused(old)
         }
     }
 
-    private fun download(part: Component, target: File, source: ChunkSource) {
-        if (part.valid(target)) return
+    private fun download(part: Component, target: File, source: ChunkSource, allowed: () -> Boolean) {
+        if (part.valid(target, allowed)) return
         if (target.length() >= part.bytes && !target.delete()) throw IOException("Cannot clear incomplete component")
         val offset = target.length()
         source.open(part.name, offset).use { input ->
@@ -183,7 +205,7 @@ class Regions(
                 var remaining = part.bytes - offset
                 val buffer = ByteArray(65536)
                 while (remaining > 0) {
-                    if (Thread.currentThread().isInterrupted) throw IOException("Region transfer interrupted")
+                    checkTransfer(allowed)
                     val n = input.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
                     if (n <= 0) throw IOException("Incomplete download")
                     output.write(buffer, 0, n)
@@ -193,15 +215,17 @@ class Regions(
                 output.fd.sync()
             }
         }
-        if (!part.valid(target)) {
+        if (!part.valid(target, allowed)) {
             target.delete()
             throw IOException("Region component failed verification")
         }
     }
 
-    fun acquire(id: String): Lease? {
+    fun acquire(id: String): Lease? = acquire(id) { true }
+
+    private fun acquire(id: String, allowed: () -> Boolean): Lease? {
         val entry = synchronized(this) {
-            val current = pointer(id) ?: return null
+            val current = active(id) ?: return null
             val dir = directory(current)
             readers[dir] = (readers[dir] ?: 0) + 1
             current
@@ -212,7 +236,7 @@ class Regions(
             val manifest = File(dir, "manifest.json")
             if (manifest.length() !in 1..MAX_MANIFEST.toLong()) return null
             val pack = entry.verify(manifest.readBytes(), appVersion, testData)
-            if (!pack.components.all { it.valid(File(dir, it.name)) }) return null
+            if (!pack.components.all { it.valid(File(dir, it.name), allowed) }) return null
             return Lease(pack, dir) { release(entry) }.also { granted = true }
         } catch (_: IOException) {
             return null
@@ -237,10 +261,16 @@ class Regions(
         if (dir !in readers && pointer(entry.region) != entry) dir.deleteRecursively()
     }
 
-    fun remove(id: String): Boolean = synchronized(transfers) {
-        synchronized(this) {
-            val parent = folder(id)
-            readers.keys.none { it.parentFile == parent } && parent.deleteRecursively()
-        }
+    suspend fun remove(id: String, allowed: suspend () -> Boolean): Boolean = exclusive(
+        id, Operation.Remove, busy = { false }
+    ) {
+        val parent = folder(id)
+        // New readers now see Remove. Wait only for an in-progress lease
+        // registration, without holding the reader monitor over main or disk IO.
+        if (synchronized(this) { readers.keys.any { it.parentFile == parent } }) return false
+        currentCoroutineContext().ensureActive()
+        if (!allowed()) return false
+        currentCoroutineContext().ensureActive()
+        parent.deleteRecursively()
     }
 }

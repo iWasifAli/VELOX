@@ -114,12 +114,18 @@ private fun RegionControls(offer: MapOffer, cockpit: Cockpit, maps: MapStore) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { confirm = false }) { Text("Cancel") }
             Button(onClick = { cockpit.parked {
+                if (!cockpit.regionsAllowed()) return@parked
                 removing = true
                 confirm = false
                 scope.launch {
                     try {
-                        val removed = withContext(Dispatchers.IO) { maps.storage.remove(offer.id) }
-                        message = if (removed) "Region removed." else "Region in use or unavailable. End guidance before removal."
+                        val removed = withContext(Dispatchers.IO) {
+                            maps.storage.remove(offer.id) {
+                                withContext(Dispatchers.Main.immediate) { cockpit.regionsAllowed() }
+                            }
+                        }
+                        message = if (removed) "Region removed."
+                            else "Region busy or unavailable. End guidance or wait for the download to stop."
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { message = "Could not remove map files." }
                     finally { removing = false }

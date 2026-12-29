@@ -4,13 +4,21 @@ import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import javax.net.ssl.HttpsURLConnection
 
 // A base URL is bundled together with the verified manifest in the APK. The
 // object store cannot choose the origin, path, expected checksum or final size.
 internal class RegionSource(
-    base: String, private val pack: Region, private val allowed: () -> Boolean
+    base: String, private val pack: Region,
+    private val connect: (URI) -> HttpsURLConnection = { it.toURL().openConnection() as HttpsURLConnection },
+    private val allowed: () -> Boolean
 ) : ChunkSource {
+    private val current = AtomicReference<HttpsURLConnection?>()
+
     private val uri = URI.create(base)
     init {
         require(uri.scheme == "https" && uri.host != null && uri.host.contains('.') &&
@@ -24,12 +32,30 @@ internal class RegionSource(
         return uri.resolve("${entry.region}/${entry.edition}/$name")
     }
 
+    // The WorkManager caller runs on IO. Cancellation must break a blocked
+    // response read without running a potentially blocking disconnect on main.
+    suspend fun install(store: Regions): Unit = suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation {
+            val connection = current.getAndSet(null) ?: return@invokeOnCancellation
+            Dispatchers.IO.dispatch(EmptyCoroutineContext) { runCatching { connection.disconnect() } }
+        }
+        if (continuation.isActive) continuation.resumeWith(runCatching {
+            store.install(pack, this) { continuation.isActive && allowed() }
+        })
+    }
+
+    private fun closeConnection(connection: HttpsURLConnection) {
+        if (current.compareAndSet(connection, null)) runCatching { connection.disconnect() }
+    }
+
     override fun open(name: String, offset: Long): InputStream {
         val part = pack.components.single { it.name == name }
         require(offset in 0 until part.bytes)
         if (!allowed()) throw IOException("Paused")
-        val connection = objectUri(name).toURL().openConnection() as HttpsURLConnection
+        val connection = connect(objectUri(name))
+        current.set(connection)
         try {
+            if (!allowed()) throw IOException("Paused")
             connection.instanceFollowRedirects = false
             connection.useCaches = false
             connection.connectTimeout = 10_000
@@ -52,11 +78,11 @@ internal class RegionSource(
                     return super.read(buffer, off, len)
                 }
                 override fun close() {
-                    try { super.close() } finally { connection.disconnect() }
+                    try { super.close() } finally { closeConnection(connection) }
                 }
             }
         } catch (e: Exception) {
-            connection.disconnect()
+            closeConnection(connection)
             throw e
         }
     }

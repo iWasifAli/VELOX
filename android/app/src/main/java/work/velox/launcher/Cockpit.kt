@@ -293,6 +293,9 @@ class Cockpit internal constructor(
 
     fun musicAllowed() = now.page == Page.Library && confirmed && canEdit() && !now.listening
 
+    internal fun regionsAllowed() = now.page == Page.Regions && confirmed && canEdit() && unlocked() &&
+        drivers.cockpit === this && !now.listening && !calls.sample(panel.audioMode, phoneAccess()).busy
+
     internal fun sceneEditorAllowed() = now.page == Page.Scenes && confirmed && canEdit() && !now.listening
 
     internal fun suggestionAllowed(origin: Page): Boolean {

@@ -50,7 +50,7 @@ class RegionDownload(context: Context, params: WorkerParameters) : CoroutineWork
                 ?: return@withContext Result.failure()
             val context = currentCoroutineContext()
             val source = RegionSource(offer.base, offer.region) { context.isActive && !isStopped }
-            maps.storage.install(offer.region, source) { context.isActive && !isStopped }
+            source.install(maps.storage)
             Result.success()
         } catch (cancelled: CancellationException) {
             throw cancelled

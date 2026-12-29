@@ -4,6 +4,13 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -146,22 +153,22 @@ class RegionsTest {
         assertEquals(1, store.active("demo")?.edition)
     }
 
-    @Test fun activeGuidanceKeepsItsFilesUntilReleased() {
+    @Test fun activeGuidanceKeepsItsFilesUntilReleased() = runBlocking {
         val store = Regions(temp.root, setOf(region().entry, region(2).entry), 1, testData = true)
         store.install(region(), source)
         val old = requireNotNull(store.acquire("demo"))
         val oldTiles = File(old.directory, "map.pmtiles")
         store.install(region(2), source)
         assertTrue(oldTiles.isFile)
-        assertFalse(store.remove("demo"))
+        assertFalse(store.remove("demo") { true })
         old.close()
         old.close()
-        assertTrue(store.remove("demo"))
+        assertTrue(store.remove("demo") { true })
         assertNull(store.active("demo"))
         assertFalse(oldTiles.exists())
     }
 
-    @Test fun partialDataRemainsRemovableWhenWorkHistoryIsPruned() {
+    @Test fun partialDataRemainsRemovableWhenWorkHistoryIsPruned() = runBlocking {
         val store = Regions(temp.newFolder(), setOf(region().entry), 1, testData = true)
         assertFalse(store.hasFiles("demo"))
         assertThrows(IOException::class.java) {
@@ -169,7 +176,7 @@ class RegionsTest {
         }
         assertNull(store.active("demo"))
         assertTrue(store.hasFiles("demo"))
-        assertTrue(store.remove("demo"))
+        assertTrue(store.remove("demo") { true })
         assertFalse(store.hasFiles("demo"))
     }
 
@@ -216,12 +223,94 @@ class RegionsTest {
         var allowed = true
         val last = next.components.last().name
         val provider = ChunkSource { name, offset ->
-            if (name == last) allowed = false
-            source.open(name, offset)
+            val stream = source.open(name, offset)
+            if (name != last) stream else object : java.io.FilterInputStream(stream) {
+                override fun close() {
+                    super.close()
+                    allowed = false
+                }
+            }
         }
         assertThrows(IOException::class.java) { store.install(next, provider) { allowed } }
         assertEquals(original.entry, store.active("demo"))
         store.install(next) { _, _ -> error("Verified files must be reused") }
         assertEquals(next.entry, store.active("demo"))
+    }
+
+    @Test fun unrelatedRegionsStayRemovableAndBusyRemovalNeverQueues() = runBlocking {
+        val store = Regions(temp.root, setOf(region().entry), 1, testData = true)
+        val other = temp.newFolder("other")
+        val started = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val worker = launch(Dispatchers.IO) {
+            store.install(region()) { name, offset ->
+                started.countDown()
+                check(resume.await(5, TimeUnit.SECONDS))
+                source.open(name, offset)
+            }
+        }
+        try {
+            assertTrue(started.await(3, TimeUnit.SECONDS))
+            assertFalse(store.remove("demo") { error("Busy removal must fail immediately") })
+            assertTrue(store.remove("other") { true })
+            assertFalse(other.exists())
+            assertThrows(IOException::class.java) { store.install(region(),source) }
+        } finally { resume.countDown() }
+        worker.join()
+        assertEquals(1, store.active("demo")?.edition)
+    }
+
+    @Test fun cancelledOrNoLongerParkedRemovalLeavesTheRegionAvailable() = runBlocking {
+        val store = Regions(temp.root, setOf(region().entry), 1, testData = true)
+        store.install(region(), source)
+        assertFalse(store.remove("demo") { false })
+        val checking = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val removing = launch(Dispatchers.IO) {
+            store.remove("demo") {
+                checking.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                true
+            }
+        }
+        try {
+            assertTrue(checking.await(3, TimeUnit.SECONDS))
+            assertNull(store.acquire("demo"))
+            assertFalse(store.remove("demo") { true })
+            removing.cancel()
+        } finally { release.countDown() }
+        removing.join()
+        assertEquals(1,store.acquire("demo")!!.use { it.region.edition })
+        assertTrue(store.remove("demo") { true })
+    }
+
+    @Test fun cancellingAWorkerDisconnectsAnInFlightResponseAndReleasesTheRegion() = runBlocking {
+        val store = Regions(temp.root, setOf(region().entry), 1, testData = true)
+        val started = CountDownLatch(1)
+        val disconnected = CountDownLatch(1)
+        val task = launch(Dispatchers.IO) {
+            val transfer = RegionSource("https://maps.example.test/", region(), connect = { uri ->
+                object : HttpsURLConnection(uri.toURL()) {
+                    override fun connect() = Unit
+                    override fun usingProxy() = false
+                    override fun getCipherSuite() = "test"
+                    override fun getLocalCertificates() = null
+                    override fun getServerCertificates() = null
+                    override fun disconnect() { disconnected.countDown() }
+                    override fun getResponseCode(): Int {
+                        started.countDown()
+                        check(disconnected.await(5, TimeUnit.SECONDS))
+                        throw IOException("Disconnected")
+                    }
+                }
+            }) { true }
+            transfer.install(store)
+        }
+        assertTrue(started.await(3, TimeUnit.SECONDS))
+        task.cancel()
+        assertTrue(disconnected.await(3, TimeUnit.SECONDS))
+        task.cancelAndJoin()
+        assertNull(store.active("demo"))
+        assertTrue(store.remove("demo") { true })
     }
 }
