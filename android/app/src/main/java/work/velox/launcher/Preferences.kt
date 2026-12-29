@@ -7,6 +7,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
+import work.velox.launcher.scenes.LayoutChange
+import work.velox.launcher.scenes.SceneBook
+import work.velox.launcher.scenes.brightnessChoices
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -27,6 +30,15 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
     }
 
     private val navigator = stringPreferencesKey("external-navigation")
+    private val scenesKey = stringPreferencesKey("scenes-v1")
+    val scenes = store.data.map { it[scenesKey] }.distinctUntilChanged().map { SceneBook.decode(it) }
+
+    suspend fun editScenes(change: (SceneBook) -> SceneBook): SceneBook {
+        val saved = store.edit { it[scenesKey] = change(SceneBook.decode(it[scenesKey])).encode() }
+        return SceneBook.decode(saved[scenesKey])
+    }
+
+    private val brightness = stringPreferencesKey("window-brightness")
     private val theme = stringPreferencesKey("theme")
     private val light = stringPreferencesKey("light")
     private val side = stringPreferencesKey("driver")
@@ -37,6 +49,7 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
         navigator = data[navigator]?.takeIf { it.isNotBlank() },
         theme = Theme.entries.firstOrNull { it.name == data[theme] } ?: Theme.Modern,
         light = LightMode.entries.firstOrNull { it.name == data[light] } ?: LightMode.System,
+        brightness = data[brightness]?.toIntOrNull()?.takeIf { it in brightnessChoices },
         rightDriver = data[side] == "right",
         miles = data[unit] == "mph",
         order = Layout.parseDock(data[order]),
@@ -49,9 +62,13 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
     }
 
     // A second tap can arrive before Compose receives the first edit.
-    suspend fun save(update: (Layout) -> Layout) {
+    suspend fun save(update: (Layout) -> Layout): LayoutChange {
+        lateinit var change: LayoutChange
         store.edit {
-            val layout = update(decode(it))
+            val previous = decode(it)
+            val layout = update(previous)
+            change = LayoutChange(previous, layout)
+            it[brightness] = layout.brightness?.toString().orEmpty()
             val maps = layout.navigator
             if (maps == null) it.remove(navigator) else it[navigator] = maps
             it[theme] = layout.theme.name
@@ -61,5 +78,6 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
             it[order] = layout.order.joinToString(",") { action -> action.name }
             it[pins] = layout.pins.joinToString(",")
         }
+        return change
     }
 }

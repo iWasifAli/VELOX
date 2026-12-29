@@ -42,6 +42,7 @@ private fun Choice(title: String, action: () -> Unit) {
     ) { Text(title) }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
     val layout = s.layout
@@ -66,6 +67,7 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                 item { Choice("Music library") { cockpit.open(Page.Library) } }
                 item { Choice("Trips and parking") { cockpit.open(Page.Trips) } }
                 item { Choice("Sound presets") { cockpit.open(Page.Sound) } }
+                item { Choice("Drive scenes and pins") { cockpit.open(Page.Scenes) } }
                 item { Choice("Panel check and paired devices") { cockpit.open(Page.PanelCheck) } }
                 item { Choice("My garage") { cockpit.open(Page.Garage) } }
                 item { Choice("Map app  ·  " + (s.preferredMaps?.title ?:
@@ -155,6 +157,18 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                                 selected = layout.light == mode,
                                 onClick = { cockpit.save { it.copy(light = mode) } },
                                 label = { Text(mode.name) }
+                            )
+                        }
+                    }
+                }
+                item { Text("VELOX window brightness") }
+                item {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        (listOf(null) + work.velox.launcher.scenes.brightnessChoices).forEach { level ->
+                            FilterChip(
+                                selected = level == layout.brightness,
+                                onClick = { cockpit.save { it.copy(brightness = level) } },
+                                label = { Text(level?.let { "$it%" } ?: "Auto") }
                             )
                         }
                     }

@@ -1,0 +1,213 @@
+package work.velox.launcher.scenes
+
+import java.io.IOException
+import java.time.LocalTime
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import work.velox.launcher.*
+import work.velox.launcher.audio.TuningState
+
+data class SceneState(
+    val book: SceneBook? = null,
+    val pending: Boolean = false,
+    val message: String = "",
+    val canUndo: Boolean = false,
+    val suggestion: DriveScene? = null,
+    val editVersion: Int = 0
+)
+
+private data class Undo(
+    val layout: LayoutChange,
+    val audio: TuningState? = null,
+    val soundRevision: Int? = null
+)
+
+class SceneControls internal constructor(
+    private val cockpit: Cockpit, private val preferences: Preferences, private val scope: CoroutineScope
+) {
+    private val live = MutableStateFlow(SceneState())
+    val state = live.asStateFlow()
+    private var current: SceneState
+        get() = live.value
+        set(value) { live.value = value }
+    private val hours = HourSuggestions()
+    private var undo: Undo? = null
+    private var activation = 0
+
+    init {
+        scope.launch {
+            try {
+                current = current.copy(book = preferences.scenes.first())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                current = current.copy(message = "Saved scenes unavailable. Previous settings kept.")
+            }
+        }
+    }
+
+    internal fun tick() {
+        val scenes = current.book ?: return
+        if (!cockpit.trips.running) hours.endTrip()
+        val eligible = cockpit.trips.running && cockpit.trips.screen.value.journal?.guest == false &&
+            cockpit.sceneEditorAllowed() && !current.pending
+        if (!eligible) {
+            if (current.suggestion != null) current = current.copy(suggestion = null)
+            return
+        }
+        val hour = LocalTime.now().hour
+        val existing = current.suggestion
+        if (existing != null && existing.suggestHour == hour && existing in scenes.custom) return
+        val next = hours.offer(hour, scenes.custom)
+        if (next != existing) current = current.copy(suggestion = next)
+    }
+
+    fun dismiss() {
+        current.suggestion?.let { hours.dismiss(it.id) }
+        current = current.copy(suggestion = null)
+    }
+
+    internal fun cancelRequests() { activation++ }
+
+    internal fun manual(change: LayoutChange) {
+        undo?.let { undo = it.copy(layout = it.layout.excluding(change)) }
+    }
+
+    fun edit(change: (SceneBook) -> SceneBook) {
+        if (!cockpit.sceneEditorAllowed() || current.pending || current.book == null) return
+        current = current.copy(pending = true)
+        scope.launch {
+            try {
+                val saved = preferences.editScenes(change)
+                current = current.copy(book = saved, message = "Scenes saved on this panel.",
+                    editVersion = current.editVersion + 1)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: IllegalArgumentException) {
+                current = current.copy(message = "Use a unique scene name and choose at least one action.")
+            } catch (_: Exception) {
+                current = current.copy(message = "Could not save scenes. Check panel storage.")
+            } finally { current = current.copy(pending = false) }
+        }
+    }
+
+    internal fun hear(phrase: String): Boolean {
+        if (!cockpit.canUseScene()) return false
+        val book = current.book
+        val presets = cockpit.tuning.state.value.presets
+        when (val action = spoken(phrase, book?.all.orEmpty(), presets)) {
+            is Spoken.Scene -> activate(action.id)
+            is Spoken.Preset -> cockpit.notify(cockpit.recallPreset(action.id))
+            Spoken.Undo -> undo()
+            Spoken.Clarify -> cockpit.notify("Which one? Use a unique scene or preset name.")
+            null -> return false
+        }
+        return true
+    }
+
+    fun activate(id: String) {
+        if (current.pending || !cockpit.canUseScene()) return
+        val scene = current.book?.all?.find { it.id == id } ?: return cockpit.notify("Scene unavailable")
+        val parked = cockpit.sceneEditorAllowed()
+        val shortcut = cockpit.screen.value.applications.any { it.component == scene.shortcut }
+        val key = ++activation
+        current = current.copy(pending = true, suggestion = null)
+        scope.launch {
+            val changed = mutableListOf<String>()
+            val skipped = mutableListOf<String>()
+            val requested = mutableListOf<String>()
+            val layout = try {
+                val saved = preferences.save { scene.layout(it, shortcut) }
+                if (scene.theme != null) changed += "theme"
+                if (scene.light != null) changed += "light"
+                if (scene.brightness != null) requested += "brightness"
+                if (scene.shortcut != null) {
+                    if (shortcut && scene.shortcut in saved.after.pins) changed += "shortcut"
+                    else skipped += "shortcut"
+                }
+                saved
+            } catch (_: IOException) {
+                skipped += "layout"
+                null
+            }
+            val sound = cockpit.tuning.state.value
+            var appliedRevision: Int? = null
+            scene.preset?.let { preset ->
+                if (activation == key && cockpit.canUseScene()) cockpit.recallPreset(preset)
+                val applied = cockpit.tuning.state.value
+                if (applied.activeId == preset && applied.revision != sound.revision) {
+                    changed += "sound"
+                    appliedRevision = applied.revision
+                    if (applied.skippedBands > 0) skipped += "${applied.skippedBands} bands"
+                } else skipped += "sound"
+            }
+            if (scene.startTrip) {
+                when {
+                    cockpit.trips.running -> skipped += "trip already active"
+                    activation == key && parked && cockpit.sceneTripAllowed() -> {
+                        cockpit.trips.start()
+                        if (cockpit.trips.running) changed += "trip" else skipped += "trip unavailable"
+                    }
+                    else -> skipped += "trip (park first)"
+                }
+            }
+            scene.playlist?.let { playlist ->
+                val music = cockpit.music.screen.value
+                val list = music.book.lists.find { it.id == playlist }
+                val first = list?.songs?.firstNotNullOfOrNull { music.book.tracks[it]?.takeIf { track -> track.available } }
+                when {
+                    list == null || first == null || music.connecting || music.scanning -> skipped += "playlist unavailable"
+                    activation != key || !parked || !cockpit.sceneEditorAllowed() -> skipped += "playlist (park first)"
+                    else -> {
+                        cockpit.music.play(first, list.songs) { key == activation && cockpit.sceneEditorAllowed() }
+                        requested += "playlist"
+                    }
+                }
+            }
+            val snapshot = cockpit.screen.value.layout
+            undo = if (layout != null && layout.before != layout.after || appliedRevision != null)
+                Undo(layout ?: LayoutChange(snapshot, snapshot), sound.takeIf { appliedRevision != null }, appliedRevision)
+            else null
+            val feedback = buildList {
+                if (changed.isNotEmpty()) add("Applied " + changed.joinToString())
+                if (requested.isNotEmpty()) add("Requested " + requested.joinToString())
+                if (skipped.isNotEmpty()) add("Skipped " + skipped.joinToString())
+            }.joinToString(" · ")
+            current = current.copy(pending = false, message = feedback, canUndo = undo != null)
+            if (cockpit.canUseScene()) cockpit.notify(feedback)
+        }
+    }
+
+    fun undo() {
+        if (!cockpit.canUseScene() || current.pending) return
+        val change = undo ?: return cockpit.notify("No scene to undo")
+        activation++
+        current = current.copy(pending = true)
+        scope.launch {
+            val layout = try {
+                preferences.save(change.layout::restore)
+            } catch (_: IOException) {
+                current = current.copy(pending = false, message = "Could not undo. Check panel storage.")
+                cockpit.notify("Could not undo. Check storage")
+                return@launch
+            }
+            val audio = change.audio
+            val restoredSound = audio != null && change.soundRevision != null &&
+                cockpit.canUseScene() && cockpit.music.screen.value.local &&
+                cockpit.tuning.restore(audio, change.soundRevision)
+            undo = null
+            val restored = layout.before != layout.after || restoredSound
+            val feedback = when {
+                !restored -> "No unchanged settings to restore."
+                audio != null && !restoredSound -> "Restored layout. Skipped sound."
+                else -> "Restored unchanged scene settings."
+            }
+            current = current.copy(pending = false, message = feedback, canUndo = false)
+            if (cockpit.canUseScene()) cockpit.notify(feedback)
+        }
+    }
+}

@@ -22,6 +22,7 @@ data class TuningState(
     val levels: Map<Int, Int> = emptyMap(),
     val range: IntRange = IntRange.EMPTY,
     val activeId: String? = null,
+    val skippedBands: Int = 0,
     val previewing: Boolean = false,
     val message: String = "",
     val revision: Int = 0
@@ -86,7 +87,7 @@ class SoundTuning private constructor(app: Application) {
         detach(if (next == null) "Local music session closed." else "")
     }
 
-    private fun detach(message: String) {
+    private fun detach(message: String): Boolean {
         val session = listening
         listening = null
         effect = null
@@ -94,10 +95,14 @@ class SoundTuning private constructor(app: Application) {
             try { audio?.unregisterAudioDeviceCallback(changes) } catch (_: RuntimeException) { }
         }
         outputs = null
-        var status = message
-        try { session?.release() } catch (_: RuntimeException) { status = "Equalizer control lost." }
+        val released = try {
+            session?.release()
+            true
+        } catch (_: RuntimeException) { false }
+        val status = if (released) message else "Equalizer control lost."
         current = current.copy(attached = sessionId != null, levels = emptyMap(), range = IntRange.EMPTY,
-            activeId = null, previewing = false, message = status, revision = current.revision + 1)
+            activeId = null, skippedBands = 0, previewing = false, message = status, revision = current.revision + 1)
+        return released
     }
 
     internal fun inspect() {
@@ -146,7 +151,8 @@ class SoundTuning private constructor(app: Application) {
                 val action = if (preset == null) "Preview" else "Applied ${preset.name}"
                 val skipped = if (result.skipped == 0) "" else " · ${result.skipped} bands skipped"
                 current = current.copy(
-                    levels = session.baseline,
+                    levels = session.baseline, skippedBands = result.skipped,
+                    revision = if (preset == null) current.revision else current.revision + 1,
                     activeId = preset?.id ?: current.activeId, previewing = session.previewing,
                     message = "$action · VELOX music only$skipped"
                 )
@@ -165,6 +171,14 @@ class SoundTuning private constructor(app: Application) {
         } catch (_: RuntimeException) {
             detach("Equalizer unavailable. Check the panel sound settings.")
         }
+    }
+
+    internal fun restore(before: TuningState, expectedRevision: Int): Boolean {
+        if (current.revision != expectedRevision || current.previewing || !current.attached) return false
+        if (before.activeId == null) return detach("Local equalizer off.")
+        val saved = current.presets.find { it.id == before.activeId } ?: return false
+        apply(before.levels, saved)
+        return current.revision != expectedRevision && current.activeId == saved.id && current.skippedBands == 0
     }
 
     internal fun reset() {

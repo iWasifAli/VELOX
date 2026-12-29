@@ -36,6 +36,8 @@ import kotlinx.coroutines.delay
 import work.velox.launcher.garage.GaragePage
 import work.velox.launcher.updates.UpdatePage
 import work.velox.launcher.audio.SoundPage
+import work.velox.launcher.scenes.ScenePage
+import work.velox.launcher.scenes.DriveActions
 import work.velox.launcher.media.MusicPage
 import work.velox.launcher.media.PlayingTrack
 import work.velox.launcher.garage.HomeVehicle
@@ -71,6 +73,19 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
         LightMode.System -> isSystemInDarkTheme()
     }
     val scheme = colors(s.layout.theme, dark)
+    val window = androidx.activity.compose.LocalActivity.current?.window
+    DisposableEffect(window, s.layout.brightness) {
+        val previous = window?.attributes?.screenBrightness
+        val brightness = s.layout.brightness
+        if (window != null && brightness != null) {
+            window.attributes = window.attributes.apply { screenBrightness = brightness / 100f }
+        }
+        onDispose {
+            if (window != null && brightness != null && previous != null) {
+                window.attributes = window.attributes.apply { screenBrightness = previous }
+            }
+        }
+    }
     MaterialTheme(colorScheme = scheme) {
         Surface(color = scheme.background) {
             Column(
@@ -78,6 +93,10 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
             ) {
                 Header(s, cockpit)
                 if (s.page == Page.Drive) TripProgress(cockpit, s.layout.miles)
+                if (s.page == Page.Drive) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    // Leave the dock and speed readout room on shallow displays.
+                    if (maxHeight >= (if (maxWidth < 440.dp) 280.dp else 216.dp)) DriveActions(cockpit)
+                }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (s.page) {
                         Page.Drive -> Instruments(s, cockpit)
@@ -89,6 +108,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                         Page.Trips -> work.velox.launcher.trip.TripPage(s.layout.miles, cockpit)
                         Page.Library -> MusicPage(cockpit, pickMusic)
                         Page.Sound -> SoundPage(cockpit)
+                        Page.Scenes -> ScenePage(cockpit)
                         Page.Location -> PermissionCard(
                             "GPS speed and parking",
                             "While stopped, allow precise GPS for speed and parking checks. Locations stay on this panel.",

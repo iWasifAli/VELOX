@@ -21,6 +21,7 @@ import org.json.JSONException
 import work.velox.launcher.garage.Catalog
 import work.velox.launcher.garage.Garage
 import work.velox.launcher.audio.SoundTuning
+import work.velox.launcher.scenes.SceneControls
 import work.velox.launcher.media.Music
 import work.velox.launcher.media.Transport
 import kotlinx.coroutines.delay
@@ -76,6 +77,8 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
     private var voiceTimeout: Job? = null
     private var request = 0
     private var launch: ((Intent) -> Unit)? = null
+
+    val scenes = SceneControls(this, preferences, viewModelScope)
 
     init {
         viewModelScope.launch {
@@ -143,13 +146,14 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
             trips.fix(nowMs(), null, nowMs())
         }
         trips.tick(nowMs())
-        if (now.page == Page.Trips && keyguard?.isKeyguardLocked != false) drive()
+        if ((now.page == Page.Trips || now.page == Page.Scenes) && keyguard?.isKeyguardLocked != false) drive()
         if (now.listening && !panel.microphoneGranted) stopListening()
         val motion = window.current(nowMs())
         if (!window.observing) origin = null
         val busy = panel.busy
         if (now.page.mustReturnToDrive(motion.stationary, busy)) drive()
         if (busy && now.listening) stopListening()
+        scenes.tick()
         now = now.copy(
             motion = motion, preciseLocation = panel.locationGranted,
             playing = if (music.screen.value.local) music.screen.value.playRequested else panel.playing,
@@ -167,6 +171,7 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
     }
 
     fun drive() {
+        scenes.cancelRequests()
         if (now.page == Page.Sound) tuning.cancelPreview()
         confirmed = false
         trips.clearPosition()
@@ -178,6 +183,11 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
         !panel.busy && window.current(nowMs()).stationary
 
     fun musicAllowed() = now.page == Page.Library && confirmed && canEdit() && !now.listening
+
+    internal fun sceneEditorAllowed() = now.page == Page.Scenes && confirmed && canEdit() && !now.listening
+
+    internal fun canUseScene() = foreground && !panel.busy && !now.listening &&
+        (now.page == Page.Drive || sceneEditorAllowed())
 
     fun recallPreset(id: String): String = when {
         !foreground || panel.busy || now.listening -> "Sound changes unavailable right now."
@@ -261,7 +271,7 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
     fun save(update: (Layout) -> Layout) = parked {
         viewModelScope.launch {
             try {
-                preferences.save(update)
+                scenes.manual(preferences.save(update))
             } catch (_: IOException) {
                 notify("Could not save. Check panel storage")
             }
@@ -287,8 +297,12 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
         if (foreground && target != null) panel.app(target)?.let { launch?.invoke(it) }
     }
 
-    fun journalAllowed() = now.page == Page.Trips && confirmed && canEdit() &&
-        !now.listening && keyguard?.isKeyguardLocked == false
+    fun journalAllowed() = journalAccess(Page.Trips)
+    internal fun sceneTripAllowed() = journalAccess(Page.Scenes)
+
+    private fun journalAccess(expected: Page) = now.page.journalAccess(
+        expected, confirmed && canEdit() && !now.listening, keyguard?.isKeyguardLocked
+    )
 
     fun finishTrip() {
         if (journalAllowed()) {
@@ -376,7 +390,9 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
                     LocalCommand.Next -> press(Dock.Next)
                     LocalCommand.Home -> drive()
                     LocalCommand.Maps -> press(Dock.Maps)
-                    null -> notify("Try “mute”, “next song” or “open maps”")
+                    null -> if (phrase == null || !scenes.hear(phrase)) {
+                        notify("Try “mute”, “next song” or “scene Night drive”")
+                    }
                 }
             }
             voiceTimeout = viewModelScope.launch {

@@ -90,6 +90,19 @@ class DrivingTest {
         assertFalse(Page.Settings.mustReturnToDrive(stationary = true, audioBusy = false))
     }
 
+    @Test fun onlyTheExpectedParkedAndUnlockedScreenCanOpenOrStartAJournal() {
+        for (page in listOf(Page.Scenes, Page.Trips)) {
+            assertTrue(page.journalAccess(page, true, false))
+            assertFalse(page.journalAccess(page, true, true))
+            assertFalse(page.journalAccess(page, true, null))
+            assertFalse(page.journalAccess(page, false, false))
+            assertFalse(Page.Drive.journalAccess(page, true, false))
+        }
+        assertFalse(Page.Scenes.journalAccess(Page.Trips, true, false))
+        assertFalse(Page.Trips.journalAccess(Page.Scenes, true, false))
+        assertFalse(Page.Settings.journalAccess(Page.Settings, true, false))
+    }
+
     @Test fun externalNavigationRequiresTheSelectedInstalledNavigationComponent() {
         val maps = AppLink("maps/Start", "Maps", false, false, navigator = true)
         val preferred = Screen(Layout(navigator = maps.component), applications = listOf(maps))
