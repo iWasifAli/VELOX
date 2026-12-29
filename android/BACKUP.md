@@ -7,12 +7,14 @@ Backup is optional and scoped to one unlocked driver, one verified cloud account
 ## Back up or restore a driver
 
 1. Park, unlock the panel and open **Settings → Link driver account**. A temporary guest cannot use personal backup. A build without the service origins continues to work locally.
-2. Open **Settings → Cloud backup**. Review the last storage check. Choose **Appearance**, **Driving controls**, **Drive scenes** or **Trip summaries** and read which values can leave the panel. Allow each category separately.
+2. Open **Settings → Cloud backup**. Review the last storage check. Choose **Appearance**, **Driving controls**, **Drive scenes**, **Trip summaries**, **Saved places** or **Exact tracks** and read which values can leave the panel. Allow each category separately.
 3. Choose **Preview local backup**, review the items, then upload them. Trip summaries omit exact locations. Names of custom scenes can still reveal private details. An interruption leaves a pending change that can be retried from the same category.
-4. On a replacement panel, link the same account and allow the desired category. Use **Review cloud copies** and resolve competing versions before choosing **Restore on this panel**. Review deletions too. A deleted setting resets that category to defaults. A deleted scene or summary removes the matching local record. Unrelated local items stay in place.
+4. On a replacement panel, link the same account and allow the desired category. Use **Review cloud copies** and resolve competing versions before choosing **Restore on this panel**. Review deletions too. A deleted setting resets that category to defaults. A deleted scene, summary, saved place or segment removes only the matching local record. Unrelated local items stay in place.
 5. Choose **Turn off and discard pending changes** to stop a category on this panel. The server can receive an already dispatched request. Return to finish any pending withdrawal. Use **Erase cloud copies** with separate confirmation to remove the entire category from the account and disable its synchronization on all panels. This leaves local source data on each panel.
 
-This build supports explicit parked transfers. It does not silently synchronize changes. The protocol supports saved places and exact tracks, but these options remain hidden until their local data sources are available.
+Transfers require a parked driver’s explicit choice. Finish active or interrupted trips before previewing local journal data or restoring it. Local recording and cloud backup have separate permissions. [Saved destinations](TRIPS.md) include names, coordinates and save times. Exact tracks expose timestamped positions, which can identify home or work even without labels. Review the exact samples before approving an upload. Restoring a track never enables recording. New segments from other panels remain independent of local drives. Restoring a deleted summary leaves its local GPS segments available separately.
+
+Local deletion leaves cloud copies and already queued backups in place. Turn the category off to discard pending changes. Review and remove the cloud copies separately.
 
 ## Parked controls and transport
 

@@ -36,6 +36,7 @@ fun TripPage(miles: Boolean, cockpit: Cockpit) {
     var deleting by remember { mutableStateOf<String?>(null) }
     var sharing by remember { mutableStateOf<Summary?>(null) }
     var favorites by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf<String?>(null) }
     fun act(action: () -> Unit) {
         if (cockpit.journalAllowed()) action() else cockpit.drive()
     }
@@ -59,13 +60,25 @@ fun TripPage(miles: Boolean, cockpit: Cockpit) {
             return@LazyColumn
         }
         item {
-            Text(if (journal.guest) "Temporary trips · No history"
-                else "Local driver · This panel only. No route tracking or cloud upload.")
+            Text(if (journal.guest) "Temporary trips and places · Cleared when you leave this session"
+                else "Saved on this panel. Cloud backup needs separate approval.")
             Text("Distance uses GPS speed while VELOX is visible. An asterisk marks missing segments.")
             val progress = screen.line(miles)
             when {
                 progress != null -> {
                     Text(progress, style = MaterialTheme.typography.headlineSmall)
+                    if (!journal.guest && journal.save) {
+                        if (screen.recording) {
+                            Text("Recording GPS · Stop to keep the samples already taken.")
+                            OutlinedButton(onClick = { act { trips.record(false) } }) { Text("Stop recording") }
+                        } else if (journal.tracks.size >= MAX_PARTS) {
+                            Text("Recording storage full. Finish this trip and remove segments to record more.")
+                        } else {
+                            Text("Optional · Save precise positions and times about every 10 seconds. " +
+                                "Recording stops when VELOX leaves the foreground, the panel locks or you finish.")
+                            OutlinedButton(onClick = { act { trips.record(true) } }) { Text("Record this trip’s GPS track") }
+                        }
+                    }
                     Button(onClick = { act { cockpit.finishTrip() } }) { Text("Finish trip") }
                 }
                 journal.interrupted != null -> {
@@ -84,6 +97,21 @@ fun TripPage(miles: Boolean, cockpit: Cockpit) {
                 }
             }
         }
+        if (journal.places.isNotEmpty()) {
+            item {
+                HorizontalDivider()
+                Text(if (journal.guest) "Temporary destinations" else "Saved destinations",
+                    style = MaterialTheme.typography.titleLarge)
+            }
+            items(journal.places, key = { "place/" + it.id }) { place ->
+                Text(place.name, style = MaterialTheme.typography.titleMedium)
+                Text(String.format(Locale.ROOT, "%.6f, %.6f", place.point.lat, place.point.lon))
+                if (deleting == "place/" + place.id) {
+                    Button(onClick = { act { trips.removePlace(place.id); deleting = null } }) { Text("Confirm removal") }
+                    TextButton(onClick = { deleting = null }) { Text("Cancel") }
+                } else TextButton(onClick = { act { deleting = "place/" + place.id } }) { Text("Remove destination") }
+            }
+        }
         if (journal.guest) return@LazyColumn
         item {
             HorizontalDivider()
@@ -96,7 +124,16 @@ fun TripPage(miles: Boolean, cockpit: Cockpit) {
             OutlinedButton(onClick = { act {
                 if (!trips.park()) cockpit.notify("Wait for a fresh GPS reading")
             } }) { Text(if (spot == null) "Save parking spot" else "Replace with current position") }
-            if (spot != null) TextButton(onClick = { act { trips.clearParking() } }) { Text("Clear parking spot") }
+            if (spot != null) {
+                TextButton(onClick = { act { trips.clearParking() } }) { Text("Clear parking spot") }
+                var name by remember(spot) { mutableStateOf("") }
+                OutlinedTextField(value = name, onValueChange = { name = it.take(80) }, singleLine = true,
+                    label = { Text("Destination name") })
+                OutlinedButton(enabled = name.isNotBlank(), onClick = { act {
+                    if (trips.savePlace(name, spot.latitude, spot.longitude)) name = ""
+                    else cockpit.notify("Use a short name with letters or remove an old destination.")
+                } }) { Text("Save parked location as a destination") }
+            }
         }
         item {
             HorizontalDivider()
@@ -106,7 +143,8 @@ fun TripPage(miles: Boolean, cockpit: Cockpit) {
                 FilterChip(selected = favorites, onClick = { act { favorites = !favorites } }, label = { Text("Favorites only") })
                 TextButton(onClick = { act { deleting = "all"; sharing = null } }) { Text("Delete history") }
                 if (deleting == "all") {
-                    Text("Remove all completed trips and favorites? Your parking spot stays saved.")
+                    Text("Remove completed trips, favorites and all recorded segments except an active or interrupted drive? " +
+                        "Parking, saved places and cloud copies stay saved.")
                     Button(onClick = { act { trips.remove(null); deleting = null } }) { Text("Delete all trips") }
                     TextButton(onClick = { deleting = null }) { Text("Cancel") }
                 }
@@ -131,6 +169,7 @@ fun TripPage(miles: Boolean, cockpit: Cockpit) {
                         } }) { Text("Choose where to share") }
                         TextButton(onClick = { sharing = null }) { Text("Cancel") }
                     } else if (deleting == entry.id) {
+                        Text("Remove this trip and its recorded segments from this panel? Cloud copies stay saved.")
                         Button(onClick = { act { trips.remove(entry.id); deleting = null } }) { Text("Confirm delete") }
                         TextButton(onClick = { deleting = null }) { Text("Cancel") }
                     } else {
@@ -140,6 +179,40 @@ fun TripPage(miles: Boolean, cockpit: Cockpit) {
                         TextButton(onClick = { act { sharing = entry; deleting = null } }) { Text("Preview sharing") }
                         TextButton(onClick = { act { deleting = entry.id; sharing = null } }) { Text("Delete trip") }
                     }
+                }
+            }
+        }
+        if (journal.tracks.isNotEmpty()) {
+            item {
+                HorizontalDivider()
+                Text("GPS segments", style = MaterialTheme.typography.titleLarge)
+                Text("Gaps can occur. Restored segments without a local trip are listed separately. " +
+                    "Deleting segments leaves summaries and cloud copies intact.")
+                if (screen.active == null) {
+                    if (deleting == "tracks") {
+                        Button(onClick = { act { trips.removeTrack(null); deleting = null } }) { Text("Confirm delete all segments") }
+                        TextButton(onClick = { deleting = null }) { Text("Cancel") }
+                    } else TextButton(onClick = { act { deleting = "tracks" } }) { Text("Delete all GPS segments") }
+                } else Text("Finish the trip to remove GPS segments.")
+            }
+            items(journal.tracks, key = { "track/" + it.chunk.id }) { part ->
+                val chunk = part.chunk
+                val key = "track/" + chunk.id
+                val points = chunk.points
+                Text(whenSaved(points.first().at) + " · ${points.size} samples" +
+                    if (part.tripId == null) " · Separate segment" else "")
+                TextButton(onClick = { act { visible = if (visible == key) null else key } }) {
+                    Text(if (visible == key) "Hide samples" else "Review coordinates and times")
+                }
+                if (visible == key) Text(remember(part) {
+                    val date = DateFormat.getDateTimeInstance()
+                    points.joinToString("\n") { "${date.format(Date(it.at))} · ${it.lat}, ${it.lon}" }
+                })
+                if (screen.active == null) {
+                    if (deleting == key) {
+                        Button(onClick = { act { trips.removeTrack(chunk.id); deleting = null } }) { Text("Confirm delete segment") }
+                        TextButton(onClick = { deleting = null }) { Text("Cancel") }
+                    } else TextButton(onClick = { act { deleting = key } }) { Text("Delete segment") }
                 }
             }
         }

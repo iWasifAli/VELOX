@@ -2,6 +2,7 @@ package work.velox.launcher.navigation
 
 import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -123,6 +124,11 @@ internal fun RoutePage(cockpit: Cockpit, miles: Boolean) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ItineraryEditor(cockpit: Cockpit, session: MapSession, miles: Boolean) {
+    val trips = cockpit.trips
+    val trip by trips.screen.collectAsStateWithLifecycle()
+    val journal = trip.journal
+    LaunchedEffect(trips) { if (cockpit.routeEditorAllowed()) trips.open() }
+    var startTrip by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<Place>()) }
     var stops by remember { mutableStateOf(emptyList<Place>()) }
@@ -158,6 +164,20 @@ private fun ItineraryEditor(cockpit: Cockpit, session: MapSession, miles: Boolea
             if (results.isEmpty()) message = "No matches in this region."
         }
     }) { Text("Search offline") }
+    if (journal != null && journal.places.isNotEmpty()) {
+        OutlinedButton(enabled = !busy, onClick = {
+            if (cockpit.routeEditorAllowed()) {
+                reset()
+                results = savedMatches(journal.places, query, session.planner.region.bounds)
+                if (results.isEmpty()) message = "No saved destinations match in this region."
+            }
+        }) { Text(if (query.isBlank()) "Show saved destinations" else "Search saved destinations") }
+    }
+    trip.error?.let { error ->
+        Text(error, color = MaterialTheme.colorScheme.error)
+        OutlinedButton(onClick = { if (cockpit.routeEditorAllowed()) trips.retry() }) { Text("Retry journal") }
+    }
+    if (trip.pending) Text("Saving changes on this panel…")
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.primary)
     for (place in results) {
@@ -183,7 +203,26 @@ private fun ItineraryEditor(cockpit: Cockpit, session: MapSession, miles: Boolea
             }) { Text("Remove") }
         }
     }
-    destination?.let { Text("Finish · ${it.name} · ${it.locality}") }
+    destination?.let { place ->
+        Text("Finish · ${place.name} · ${place.locality}")
+        if (journal != null && journal.places.none { it.point.lat == place.point.lat && it.point.lon == place.point.lon }) {
+            var naming by remember(place) { mutableStateOf(false) }
+            if (naming) {
+                var label by remember(place) { mutableStateOf(place.name.take(80)) }
+                OutlinedTextField(label = { Text("Destination name") }, singleLine = true,
+                    value = label, onValueChange = { label = it.take(80) })
+                Text(if (journal.guest) "Remember this location only until this session ends."
+                    else "Save this name and its precise coordinates to the local journal.")
+                Button(enabled = !busy && !trip.pending && trip.error == null && label.isNotBlank(), onClick = {
+                    if (cockpit.routeEditorAllowed()) {
+                        message = if (trips.savePlace(label, place.point.lat, place.point.lon)) ""
+                            else "Use a short name with letters or remove an old destination."
+                    }
+                }) { Text(if (journal.guest) "Keep for this session" else "Confirm save") }
+                TextButton(onClick = { naming = false }) { Text("Cancel") }
+            } else OutlinedButton(enabled = !busy, onClick = { naming = true }) { Text("Remember destination") }
+        }
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(avoid.tolls, { reset(); avoid = avoid.copy(tolls = !avoid.tolls) },
             { Text("Avoid tolls") }, enabled = !busy)
@@ -203,7 +242,7 @@ private fun ItineraryEditor(cockpit: Cockpit, session: MapSession, miles: Boolea
     if (plans.isNotEmpty()) {
         if (plans.size == 1) Text(if (stops.isEmpty()) "No alternate route available." else
             "One continuous route through all stops. Separate leg alternatives unavailable.")
-        Text("Offline estimates · No live traffic")
+        Text("Offline estimates · Live traffic and weather unavailable")
         plans.forEachIndexed { index, route ->
             OutlinedButton(onClick = { selection = index }) {
                 Text((if (selection == index) "Selected · " else "") + estimate(route.meters, route.seconds, miles))
@@ -211,9 +250,16 @@ private fun ItineraryEditor(cockpit: Cockpit, session: MapSession, miles: Boolea
         }
         val route = plans[selection]
         RegionMap(session, route, position, false, Modifier.fillMaxWidth().height(216.dp))
+        val canStartTrip = journal != null && journal.interrupted == null && trip.active == null
+        if (canStartTrip) {
+            FilterChip(selected = startTrip, onClick = { startTrip = !startTrip },
+                label = { Text(if (journal?.save == true) "Start trip and save summary" else "Start temporary trip") })
+            if (startTrip) Text("Exact GPS recording stays off. Finish the trip separately while parked.")
+        }
         if (nav.active != null) Text("This replaces the current destination and all remaining stops.")
         Button(onClick = {
             if (!nav.start(session, route)) message = "Position changed. Recalculate before starting."
+            else if (canStartTrip && startTrip) trips.start()
         }) { Text(if (nav.active == null) "Start guidance" else "Confirm replacement") }
     }
 }

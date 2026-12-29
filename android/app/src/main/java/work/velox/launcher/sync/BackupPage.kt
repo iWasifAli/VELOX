@@ -23,14 +23,15 @@ import work.velox.launcher.Page
 import work.velox.launcher.link.LinkFailure
 import work.velox.launcher.link.PanelLink
 
-private val available = listOf(Category.Appearance, Category.Controls, Category.Scenes, Category.Summaries)
+private val Category.usesJournal get() = this == Category.Summaries || this == Category.Places || this == Category.Tracks
 
 private fun Category.disclosure() = when (this) {
     Category.Appearance -> "Theme, day or night mode and brightness."
     Category.Controls -> "Button order, driver side and distance units. App shortcuts stay here."
     Category.Scenes -> "Custom scene names, colors, brightness, trip start and suggested hour. Check names for private details. App and sound links stay here."
     Category.Summaries -> "Trip date, duration, distance, completeness and favorites. No parking location or route coordinates."
-    else -> error("Not available")
+    Category.Places -> "Place names, exact coordinates and save times. These can identify your home and work."
+    Category.Tracks -> "Precise coordinates and times for every recorded segment, including endpoints. This does not turn on recording."
 }
 
 private fun Category.preview(value: JSONObject?): String {
@@ -53,23 +54,33 @@ private fun Category.preview(value: JSONObject?): String {
             "${value.getDouble("meters").toLong()} m", "${value.getLong("elapsed") / 1000} s",
             "Partial".takeIf { value.getBoolean("partial") }, "Favorite".takeIf { value.getBoolean("favorite") }
         ).joinToString(" · ")
-        else -> error("Not available")
+        Category.Places -> value.getString("name") + " · " + value.location()
+        Category.Tracks -> {
+            val points = value.getJSONArray("points")
+            (0 until points.length()).joinToString("\n", prefix = "${points.length()} GPS samples\n") {
+                points.getJSONObject(it).location()
+            }
+        }
     }
 }
 
-private fun Cockpit.project(category: Category): List<Portable> {
+private fun JSONObject.location() = "${getDouble("lat")}, ${getDouble("lon")} · " +
+    DateFormat.getDateTimeInstance().format(Date(getLong("at")))
+
+private suspend fun Cockpit.project(category: Category): List<Portable> {
     require(backupsAllowed())
     return when (category) {
         Category.Appearance -> listOf(PortableSettings.appearance(screen.value.layout))
         Category.Controls -> listOf(PortableSettings.controls(screen.value.layout))
         Category.Scenes -> PortableSettings.scenes(requireNotNull(scenes.state.value.book))
-        Category.Summaries -> {
+        Category.Summaries, Category.Places, Category.Tracks -> {
             val trip = trips.screen.value
             val journal = requireNotNull(trip.journal)
             require(!journal.guest && !trip.pending && trip.error == null)
-            PortableSettings.summaries(journal.history)
+            withContext(Dispatchers.Default) { journal.portable(category) }.also {
+                require(backupsAllowed() && trips.screen.value.journal === journal)
+            }
         }
-        else -> throw IllegalArgumentException()
     }
 }
 
@@ -160,7 +171,7 @@ internal fun BackupPage(cockpit: Cockpit) {
     }
     LaunchedEffect(client) { refresh() }
     LaunchedEffect(category) {
-        if (category == Category.Summaries && cockpit.backupsAllowed()) cockpit.trips.open()
+        if (category?.usesJournal == true && cockpit.backupsAllowed()) cockpit.trips.open()
     }
     val selected = category
     val question = decision
@@ -199,7 +210,7 @@ internal fun BackupPage(cockpit: Cockpit) {
                     }
                 }
             }
-            if (status.deviceId != null) items(available) { kind ->
+            if (status.deviceId != null) items(Category.entries) { kind ->
                 val data = status.categories.getValue(kind)
                 val label = when {
                     data.pendingConsent != null -> "Permission pending"
@@ -218,12 +229,13 @@ internal fun BackupPage(cockpit: Cockpit) {
         val review = status.loaded == selected && draft.isEmpty()
         val localReady = when (selected) {
             Category.Scenes -> scenes.book != null && !scenes.pending
-            Category.Summaries -> trip.journal?.guest == false && !trip.pending && trip.error == null
+            Category.Summaries, Category.Places, Category.Tracks -> trip.journal?.guest == false &&
+                !trip.pending && trip.error == null && trip.active == null && trip.journal?.interrupted == null
             else -> true
         }
         item {
             Text(selected.disclosure())
-            if (!localReady) Text("Local data unavailable or saving. Check this driver's settings first.")
+            if (!localReady) Text("Finish interrupted or active trips and check local storage before transferring.")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = !busy, onClick = {
                     category = null
@@ -264,11 +276,10 @@ internal fun BackupPage(cockpit: Cockpit) {
             if (data.blocked) Text("Blocked · check space and review cloud copies before retrying.")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = localReady && !status.paused && data.pending == 0 && !data.conflicting, onClick = {
-                    draft = runCatching { cockpit.project(selected) }.getOrElse {
-                        note = "No upload. Check scene names and local data."
-                        return@OutlinedButton
+                    runTask {
+                        draft = cockpit.project(selected)
+                        note = if (draft.isEmpty()) "No portable records to share." else "Review ${draft.size} items before uploading."
                     }
-                    note = if (draft.isEmpty()) "No portable records to share." else "Review ${draft.size} items before uploading."
                 }) { Text("Preview local backup") }
                 OutlinedButton(onClick = { transfer { client.pull(selected) } }) { Text("Review cloud copies") }
             }

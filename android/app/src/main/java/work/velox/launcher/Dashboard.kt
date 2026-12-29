@@ -93,7 +93,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
             ) {
                 val route = cockpit.navigation.active
                 Header(s, cockpit)
-                if (s.page == Page.Drive && route == null) TripProgress(cockpit, s.layout.miles)
+                if (s.page == Page.Drive) TripProgress(cockpit, s.layout.miles)
                 if (s.page == Page.Drive && route == null) BoxWithConstraints(Modifier.fillMaxWidth()) {
                     // Leave the dock and speed readout room on shallow displays.
                     if (maxHeight >= (if (maxWidth < 440.dp) 280.dp else 216.dp)) DriveActions(cockpit)
@@ -119,7 +119,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                         Page.Scenes -> ScenePage(cockpit)
                         Page.Location -> PermissionCard(
                             "GPS speed and parking",
-                            "While stopped, allow precise GPS for speed and parking checks. Locations stay on this panel.",
+                            "While stopped, allow precise GPS for speed and parking checks. Location backup is optional and off by default.",
                             "Allow GPS", true, requestLocation, cockpit::drive
                         )
                         Page.Parking -> PermissionCard(
@@ -140,7 +140,8 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
 private fun TripProgress(cockpit: Cockpit, miles: Boolean) {
     val trip by cockpit.trips.screen.collectAsState()
     val line = trip.line(miles) ?: return
-    Text("Trip · $line", color = MaterialTheme.colorScheme.primary, maxLines = 1,
+    val label = if (trip.recording) "Recording GPS" else "Trip"
+    Text("$label · $line", color = MaterialTheme.colorScheme.primary, maxLines = 1,
         fontSize = 14.sp, fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
 }
 

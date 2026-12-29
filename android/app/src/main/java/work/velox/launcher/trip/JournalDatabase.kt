@@ -1,6 +1,10 @@
 package work.velox.launcher.trip
 
 import android.content.Context
+import org.json.JSONObject
+import work.velox.launcher.sync.PortableSettings
+import work.velox.launcher.sync.RemoteRecord
+import work.velox.launcher.sync.uuid
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.room.*
@@ -80,6 +84,34 @@ internal interface JournalStore {
     suspend fun write(journal: Journal)
 }
 
+internal fun readJournal(stored: Map<String, String>): Journal {
+    fun records(prefix: String) = stored.filterKeys { it.startsWith(prefix) }.map { (slot, text) ->
+        RemoteRecord(slot.removePrefix(prefix), 0, JSONObject(text))
+    }
+    val tracks = records("track/").map { row ->
+        val trip = row.value!!.remove("tripId")?.let { uuid(it as String).toString() }
+        TrackPart(trip, PortableSettings.restoreTracks(emptyList(), listOf(row)).single())
+    }
+    val entries = stored.filterKeys { it.startsWith("entry/") }.values.map(Summary::decode)
+    val save = stored["save"] != "off"
+    return Journal(save, stored["open"]?.takeIf { save }?.let(Summary::decode),
+        entries.sortedByDescending { it.startedAt }, stored["spot"]?.let(Spot::decode),
+        places = PortableSettings.restorePlaces(emptyList(), records("place/")).sortedByDescending { it.point.at },
+        tracks = tracks.sortedByDescending { it.chunk.points.first().at })
+}
+
+internal fun Journal.slots(): Map<String, String> {
+    check(!guest)
+    return buildMap {
+        put("save", if (save) "on" else "off")
+        if (save) interrupted?.let { put("open", it.encode()) }
+        parking?.let { put("spot", it.encode()) }
+        for (entry in history) put("entry/" + entry.id, entry.encode())
+        for (place in PortableSettings.places(places)) put("place/" + place.id, place.value!!.toString())
+        for (part in tracks) put("track/" + part.chunk.id, part.encoded)
+    }
+}
+
 // Called on one serial IO path. Commit a completed drive and clear its recovery copy atomically.
 internal class RoomJournal(context: Context, private val owner: String) : JournalStore {
     private val database by lazy { JournalDatabase.open(context) }
@@ -90,20 +122,11 @@ internal class RoomJournal(context: Context, private val owner: String) : Journa
         val rows = database.records().list(owner)
         cipher = JournalCipher(journalKey(owner, rows.isEmpty()), owner)
         stored = rows.associate { it.slot to cipher.read(it) }
-        val entries = stored.filterKeys { it.startsWith("entry/") }.values.map(Summary::decode)
-        val save = stored["save"] != "off"
-        return Journal(save, stored["open"]?.takeIf { save }?.let(Summary::decode),
-            entries.sortedByDescending { it.startedAt }, stored["spot"]?.let(Spot::decode))
+        return readJournal(stored)
     }
 
     override suspend fun write(journal: Journal) {
-        check(!journal.guest)
-        val next = buildMap {
-            put("save", if (journal.save) "on" else "off")
-            if (journal.save) journal.interrupted?.let { put("open", it.encode()) }
-            journal.parking?.let { put("spot", it.encode()) }
-            for (entry in journal.history) put("entry/" + entry.id, entry.encode())
-        }
+        val next = journal.slots()
         val removed = stored.keys - next.keys
         val changed = next.filter { (slot, text) -> stored[slot] != text }.map { (slot, text) -> cipher.seal(slot, text) }
         database.withTransaction {

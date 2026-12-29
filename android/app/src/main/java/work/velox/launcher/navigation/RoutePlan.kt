@@ -24,6 +24,17 @@ data class GeoPoint(val lat: Double, val lon: Double) {
 
 private const val METERS = 111_195.08
 data class Place(val id: Long, val name: String, val address: String, val locality: String, val point: GeoPoint)
+internal fun savedMatches(places: List<work.velox.launcher.sync.SavedPlace>, query: String,
+                          bounds: List<Double>): List<Place> {
+    val term = query.trim()
+    return places.mapNotNull { saved ->
+        val point = GeoPoint(saved.point.lat, saved.point.lon)
+        if (point.inside(bounds) && saved.name.contains(term, ignoreCase = true))
+            Place(0L, saved.name, "", "Saved", point)
+        else null
+    }
+}
+
 data class Avoidances(val tolls: Boolean = false, val highways: Boolean = false, val ferries: Boolean = false)
 
 data class Itinerary(

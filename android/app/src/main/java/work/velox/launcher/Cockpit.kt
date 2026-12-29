@@ -128,14 +128,17 @@ class Cockpit internal constructor(
             val sample = fix?.sample(origin?.distanceTo(fix) ?: 0f)
             val at = nowMs()
             if (sample == null || !panel.locationGranted) window.reset() else window.accept(sample, at)
+            val speed = window.current(at).speedMps
             if (navigation.active != null || now.page == Page.Route) {
-                val point = if (sample != null && window.current(at).speedMps != null && unlocked())
+                val point = if (sample != null && speed != null && unlocked())
                     work.velox.launcher.navigation.GeoPoint(fix.latitude, fix.longitude) else null
                 navigation.fix(point, sample?.elapsedMs ?: at, sample?.accuracyMeters ?: 0f, at)
             }
-            val position = if (sample != null && journalAllowed())
+            val parking = journalAllowed()
+            val track = trips.recording && canTrack()
+            val position = if (sample != null && speed != null && (parking || track))
                 Position(fix.latitude, fix.longitude, sample.elapsedMs) else null
-            trips.fix(sample?.elapsedMs ?: at, window.current(at).speedMps, at, position)
+            trips.fix(sample?.elapsedMs ?: at, speed, at, position.takeIf { parking }, position.takeIf { track })
             if (!window.observing) origin = null else if (origin == null) origin = fix
             tick()
         }
@@ -174,6 +177,7 @@ class Cockpit internal constructor(
         }
         val phone = calls.sample(panel.audioMode, phoneAccess())
         panel.managedCall = phone.managed
+        if (trips.recording && !canTrack()) trips.record(false)
         trips.tick(nowMs())
         if (navigation.active != null || now.page == Page.Route) {
             if (!panel.locationGranted || !unlocked()) {
@@ -181,7 +185,7 @@ class Cockpit internal constructor(
                 if (now.page == Page.Route) drive()
             } else navigation.tick(nowMs())
         }
-        if ((now.page == Page.Trips || now.page == Page.Scenes) && keyguard?.isKeyguardLocked != false) drive()
+        if ((now.page == Page.Trips || now.page == Page.Scenes) && !unlocked()) drive()
         if (phone.startsAfter(now.phone)) {
             navigation.silence()
             stopListening()
@@ -379,19 +383,21 @@ class Cockpit internal constructor(
                 scenes.restore { PortableSettings.restoreScenes(it, records) }
                 "Scenes restored. No scene was started."
             }
-            Category.Summaries -> {
-                trips.restore { PortableSettings.restoreSummaries(it, records) }
-                "Restoring summaries. Check the journal for any storage errors."
+            Category.Summaries, Category.Places, Category.Tracks -> {
+                trips.restore(category, records, ::backupsAllowed)
+                "Restoring ${category.label.lowercase()}. Check the journal for any storage errors."
             }
-            else -> throw IllegalArgumentException()
         }
     }
+
+    private fun canTrack() = foreground && owner != null && drivers.cockpit === this &&
+        panel.locationGranted && unlocked()
 
     fun journalAllowed() = journalAccess(Page.Trips)
     internal fun sceneTripAllowed() = journalAccess(Page.Scenes)
 
     private fun journalAccess(expected: Page) = now.page.journalAccess(
-        expected, confirmed && canEdit() && !now.listening, keyguard?.isKeyguardLocked
+        expected, drivers.cockpit === this && confirmed && canEdit() && !now.listening, !unlocked()
     )
 
     fun finishTrip() {
