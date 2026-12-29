@@ -172,12 +172,17 @@ test('a panel link survives login and requires explicit approval for the named p
 })
 
 test('the server can revoke a pairing between inspection and confirmation', async ({ page, server }) => {
+  const accountVisits: string[] = []
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame() && frame.url() === baseURL + '/account') accountVisits.push(frame.url())
+  })
   server.rejectApproval = true
   await page.goto('/login')
   await requestCode(page)
   await verifyCode(page)
-  await expect(page).toHaveURL(baseURL + '/account')
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible()
   await page.goto('/scan#pair=' + token)
+  expect(accountVisits).toHaveLength(1)
   await page.getByRole('button', { name: 'Approve sign-in' }).click()
   await expect(page.getByRole('alert')).toContainText('expired or has already been used')
   await expect(page.getByText(/Panel sign-in approved/)).toHaveCount(0)

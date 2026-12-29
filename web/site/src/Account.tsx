@@ -1,5 +1,5 @@
 import { useState, useEffect, type FormEvent } from 'react'
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import { ArrowRight, UserRound, Mail, Info, ScanLine, LogOut } from 'lucide-react'
 import { z } from 'zod'
 import { Panel } from './main'
@@ -11,7 +11,6 @@ import { useSession } from './session'
 export default function Account() {
   const { pathname: path, state } = useLocation()
   const pathname = routePath(path)
-  const navigate = useNavigate()
   const signup = pathname === '/signup'
   const { session, client, loading } = useSession()
   const [email, setEmail] = useState('')
@@ -108,8 +107,8 @@ export default function Account() {
               ? 'The code was rejected or has expired. Check it or request a new one.'
               : 'Unable to request a code. Check the address and try again, or use the other account option.',
           )
-      } else if (verify) navigate(next, { replace: true })
-      else {
+      } else if (!verify) {
+        // Only the authenticated session redirects to the account or pending scan.
         setSent(true)
         setCode('')
         setWait(60)
