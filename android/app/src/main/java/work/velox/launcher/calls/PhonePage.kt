@@ -31,6 +31,8 @@ internal fun PhonePage(cockpit: Cockpit) {
         onDispose { if (!already) window.clearFlags(flag) }
     }
     if (!cockpit.phoneAllowed()) return
+    var favorites by remember(cockpit) { mutableStateOf(false) }
+    if (favorites) return PhoneFavorites(cockpit) { favorites = false }
     val context = LocalContext.current
     val screen by cockpit.screen.collectAsStateWithLifecycle()
     val access = cockpit.phoneAccess()
@@ -86,12 +88,18 @@ internal fun PhonePage(cockpit: Cockpit) {
             }
         }
         item {
+            Text("Private favorites", style = MaterialTheme.typography.titleLarge)
+            if (cockpit.driver?.protected == true) {
+                OutlinedButton(onClick = { cockpit.phoneSetup { favorites = true } }) { Text("Phone favorites") }
+            } else Text("Set a PIN under Drivers to save personal numbers on this panel.")
+        }
+        item {
             Text("Calls on the dashboard", style = MaterialTheme.typography.titleLarge)
             if (access.telecom) {
                 Text("While VELOX is visible and this driver is unlocked, show a shortcut to Android’s current call. " +
                     "Use the phone app to answer, reject, mute the microphone or end the call.")
                 Text("Phone status is an Android permission for this app. VELOX checks for a managed call only. " +
-                    "It reads no caller names, numbers, contacts or history.")
+                    "It reads no caller names, numbers, contacts or history from the phone.")
                 if (!access.granted) {
                     Text("After granting access, return here to enable the shortcut for this driver.")
                     OutlinedButton(onClick = {

@@ -509,7 +509,7 @@ class Cockpit internal constructor(
     )
 
     internal fun phoneAllowed() = phoneAccess().configure(
-        now.page == Page.Phone && confirmed && canEdit() && !now.listening, panel.busy
+        drivers.cockpit === this && now.page == Page.Phone && confirmed && canEdit() && !now.listening, panel.busy
     )
 
     internal fun phoneSetup(action: () -> Unit) {
@@ -531,6 +531,16 @@ class Cockpit internal constructor(
 
     internal fun phoneDestination(destination: PhoneDestination) = phoneSetup {
         launch?.invoke(destination.intent(getApplication()))
+    }
+
+    internal fun dialFavorite(review: DialReview, book: PhoneBook) = phoneSetup {
+        val driverId = phoneAccess().driver.takeIf { driver?.protected == true }
+        val intent = getApplication<Application>().confirmDialer(review, driverId, book)
+        if (intent == null) notify("Review expired or dialer changed. Choose the recipient again.")
+        else phoneSetup {
+            drive()
+            launch?.invoke(intent)
+        }
     }
 
     internal fun callControls() {

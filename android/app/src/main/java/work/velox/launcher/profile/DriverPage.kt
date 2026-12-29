@@ -101,7 +101,7 @@ internal fun DriverPage(cockpit: Cockpit) {
             }) { Text(when {
                 adding -> "Create and switch"
                 removing -> "Permanently remove this driver"
-                unprotect -> "Remove PIN protection"
+                unprotect -> "Remove PIN and erase phone favorites"
                 editing -> "Save PIN"
                 else -> "Unlock and switch"
             }) }

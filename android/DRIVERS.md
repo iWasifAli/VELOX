@@ -5,7 +5,7 @@ Open **Settings → Drivers** while parked and unlocked. A new installation star
 ## Set up a family panel
 
 1. Open **Set a PIN** to protect the current driver. Enter the same six to ten digits twice. Drivers without a PIN are selectable by anyone using the panel. Do not reuse a banking or phone PIN.
-2. Tap **Add a driver** and choose a distinct display name. The name is visible in the driver picker. Provide a PIN if desired, then select **Create and switch**. Changing or removing an existing PIN requires its current value.
+2. Tap **Add a driver** and choose a distinct display name. The name is visible in the driver picker. Provide a PIN if desired, then select **Create and switch**. Changing or removing an existing PIN requires its current value. Removing a PIN erases the driver’s [private phone favorites](CALLING.md#private-phone-favorites).
 3. Select **Switch to guest** before lending the car. Guest controls, theme changes, garage previews and trips are temporary. The guest cannot open a personal library, saved presets, account link or passenger host. Returning to a driver starts a fresh cockpit without automatically resuming local audio.
 4. Finish the current trip and resolve pending writes or passenger closure before changing drivers. A shared or PIN-protected panel opens in Guest after a cold start or screen-off event. A single unprotected driver may reopen without a prompt unless Guest was explicitly selected.
 
@@ -13,7 +13,7 @@ The PIN controls local access inside VELOX. Android app isolation, a non-exporta
 
 ## Remove a driver
 
-Revoke the panel link from the website or sign out in the account settings first. Open the driver, tap **Remove this driver**, enter the current PIN if protected and confirm local removal. This removes the local preferences, journal entries, linked credential, local backup queue, OpenAI key and settings, library, playback progress and sound presets for that driver. Source audio, other drivers, cloud copies and external apps remain independent. A deletion marker lets VELOX retry incomplete removal without reopening that driver. Guest controls remain available if private storage cannot be read.
+Revoke the panel link from the website or sign out in the account settings first. Open the driver, tap **Remove this driver**, enter the current PIN if protected and confirm local removal. This removes the local preferences, journal entries, linked credential, local backup queue, OpenAI key and settings, library, playback progress, sound presets and private phone favorites for that driver. Source audio, other drivers, cloud copies and external apps remain independent. A deletion marker lets VELOX retry incomplete removal without reopening that driver. Guest controls remain available if private storage cannot be read.
 
 ## Verify a shared panel
 

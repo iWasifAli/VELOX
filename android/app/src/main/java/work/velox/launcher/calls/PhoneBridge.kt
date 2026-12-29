@@ -75,3 +75,31 @@ internal class PhoneBridge(private val context: Context) {
         return available { service.showInCallScreen(false) } != null
     }
 }
+
+// A manually entered favorite has no Bluetooth identity. Only Android's chosen dialer
+// can receive its number. Never send personal data to a chooser or a guessed handler.
+private fun telephone(number: String) = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
+
+@Suppress("DEPRECATION")
+internal fun Context.currentDialer(): DialerTarget? = available {
+    val name = getSystemService(TelecomManager::class.java)?.defaultDialerPackage ?: return@available null
+    val handler = packageManager.resolveActivity(telephone("0").setPackage(name),
+        PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo ?: return@available null
+    if (!handler.enabled || !handler.exported || handler.packageName != name ||
+        !handler.permission.isNullOrEmpty() && !granted(handler.permission)) return@available null
+    val info = try { packageManager.getPackageInfo(name, PackageManager.GET_SIGNING_CERTIFICATES) }
+        catch (_: PackageManager.NameNotFoundException) { return@available null }
+    val signer = info.signingInfo?.apkContentsSigners?.singleOrNull() ?: return@available null
+    val hash = java.security.MessageDigest.getInstance("SHA-256")
+    hash.update(name.toByteArray())
+    val identity = hash.digest(signer.toByteArray()).joinToString("") { "%02x".format(it) }
+    DialerTarget(name, handler.name, identity, info.lastUpdateTime)
+}
+
+internal fun Context.confirmDialer(review: DialReview, driver: String?, book: PhoneBook): Intent? {
+    val target = currentDialer()
+    val contact = review.consume(driver, target, book, work.velox.launcher.nowMs()) ?: return null
+    target ?: return null
+    return telephone(contact.number).setClassName(target.packageName, target.activity)
+        .addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+}

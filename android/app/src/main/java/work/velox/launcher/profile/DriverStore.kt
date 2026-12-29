@@ -83,6 +83,7 @@ internal class DriverStore(private val app: Application) : PinSigner {
             load(null)
             deleteEntry("velox.journal.v1.$owner")
         }
+        work.velox.launcher.calls.PhoneBookStore(app, owner).erase()
         PanelLink.clearProfile(app, owner)
         check(work.velox.launcher.voice.OpenAiVoice.clearProfile(app, owner))
         check(work.velox.launcher.sync.BackupClient.clearProfile(app, owner))

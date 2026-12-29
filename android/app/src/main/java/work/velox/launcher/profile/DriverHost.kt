@@ -118,6 +118,7 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
             val checked = authenticate(state, owner, before)
             if (checked == null || !allowed()) null else {
                 val next = checked.protect(owner, after, store)
+                if (after.isEmpty()) work.velox.launcher.calls.PhoneBookStore(app, owner).erase(allowed)
                 next to next.items.single { it.id == owner }
             }
         }
