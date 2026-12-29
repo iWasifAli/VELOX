@@ -129,7 +129,7 @@ class MotionWindow {
 }
 
 enum class Page {
-    Drive, Apps, Settings, PanelCheck, Phone, Profiles, Account, Backups, Passengers, Appearance, Layout, Garage, Updates, Library, Trips, Sound, Scenes, Assistant, Route, Regions, Navigator, Parking, Location;
+    Drive, Apps, Settings, Welcome, PanelCheck, Phone, Profiles, Account, Backups, Passengers, Appearance, Layout, Garage, Updates, Library, Trips, Sound, Scenes, Assistant, Route, Regions, Navigator, Parking, Location;
 
     val showDock get() = this == Drive || this == Parking || this == Location
 
@@ -139,6 +139,25 @@ enum class Page {
     fun mustReturnToDrive(stationary: Boolean, audioBusy: Boolean) =
         this != Drive && (audioBusy || (this != Location && !stationary))
 }
+// No automatic launch. Only an intentional visit to parked Settings can offer setup.
+internal class Welcome {
+    private var offer: Boolean? = null
+
+    fun loaded(firstVisit: Boolean) {
+        if (offer == null) offer = firstVisit
+    }
+
+    fun destination(request: Page, authorized: Boolean): Page {
+        if (!authorized) return if (request == Page.Welcome) Page.Drive else request
+        if (request == Page.Welcome || request == Page.Settings && offer == true) {
+            // Until explicitly dismissed this is eligible next cold start, never on resume.
+            offer = false
+            return Page.Welcome
+        }
+        return request
+    }
+}
+
 enum class LocalCommand { Quieter, Louder, Mute, Unmute, Play, Pause, Next, Home, Maps }
 
 // Full-utterance matching prevents partial or negated commands from triggering an action.

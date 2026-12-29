@@ -72,7 +72,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                         Page.Route -> work.velox.launcher.navigation.RoutePage(cockpit, s.layout.miles)
                         Page.Regions -> work.velox.launcher.navigation.RegionPage(cockpit)
                         Page.Phone -> work.velox.launcher.calls.PhonePage(cockpit)
-                        Page.PanelCheck -> work.velox.launcher.compatibility.PanelCheck(s, cockpit)
+                        Page.Welcome, Page.PanelCheck -> work.velox.launcher.compatibility.PanelCheck(s, cockpit)
                         Page.Garage -> GaragePage(s, cockpit)
                         Page.Passengers -> work.velox.launcher.passenger.PassengerPage(cockpit)
                         Page.Profiles -> work.velox.launcher.profile.DriverPage(cockpit)
@@ -162,7 +162,11 @@ private fun Header(s: Screen, cockpit: Cockpit) {
                     }
                 } else {
                     TextButton(onClick = cockpit::drive) {
-                        Text(if (s.page == Page.Appearance) "Cancel" else "Done")
+                        Text(when (s.page) {
+                            Page.Appearance -> "Cancel"
+                            Page.Welcome -> "Later"
+                            else -> "Done"
+                        })
                     }
                 }
             }

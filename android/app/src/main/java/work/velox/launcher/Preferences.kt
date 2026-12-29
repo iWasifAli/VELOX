@@ -11,6 +11,7 @@ import work.velox.launcher.scenes.LayoutChange
 import work.velox.launcher.scenes.SceneBook
 import work.velox.launcher.scenes.brightnessChoices
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import work.velox.launcher.garage.Catalog
@@ -26,6 +27,16 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
     suspend fun editGarage(catalog: Catalog, change: (Garage) -> Garage) {
         store.edit { it[vehicles] = change(catalog.restore(it[vehicles])).encode() }
     }
+
+    private val setup = stringPreferencesKey("welcome-v1")
+    suspend fun needsWelcome() = try {
+        store.data.first()[setup] == null
+    } catch (_: IOException) { false }
+
+    suspend fun dismissWelcome() = try {
+        store.edit { it[setup] = "done" }
+        true
+    } catch (_: IOException) { false }
 
     private val phoneKey = stringPreferencesKey("call-indicator")
     val callIndicator = store.data.map { it[phoneKey] == "enabled" }.distinctUntilChanged().catch {

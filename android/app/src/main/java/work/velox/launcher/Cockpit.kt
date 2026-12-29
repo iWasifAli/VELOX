@@ -86,6 +86,7 @@ class Cockpit internal constructor(
     private var foreground = false
     private var confirmed = false
     private var pending = Page.Settings
+    private val welcome = Welcome()
     private var origin: Location? = null
     private var stopGps: (() -> Unit)? = null
     private var refresh: Job? = null
@@ -100,6 +101,7 @@ class Cockpit internal constructor(
     val scenes = SceneControls(this, preferences, viewModelScope)
 
     init {
+        if (owner != null) viewModelScope.launch { welcome.loaded(preferences.needsWelcome()) }
         if (owner != null) viewModelScope.launch {
             preferences.callIndicator.collect { now = now.copy(callIndicator = it) }
         }
@@ -197,6 +199,7 @@ class Cockpit internal constructor(
             if (music.screen.value.local) music.transport(Transport.Pause, true)
         }
         if (now.page == Page.Phone && !phoneAllowed()) drive()
+        if (now.page == Page.Welcome && !welcomeAllowed()) drive()
         if ((now.page == Page.Assistant || now.page == Page.Backups) && !unlocked()) drive()
         if (now.listening && (!panel.microphoneGranted || !unlocked())) stopListening()
         assistant.tick()
@@ -305,7 +308,34 @@ class Cockpit internal constructor(
         }
     }
 
+    internal fun welcomeAllowed() = now.page == Page.Welcome && confirmed && canEdit() &&
+        drivers.cockpit === this && voiceProfile() != null && !now.listening
+
+    private fun showPage(page: Page) {
+        if (page != Page.Settings && page != Page.Welcome) {
+            now = now.copy(page = page, parkedHome = false)
+            return
+        }
+        if (!confirmed || !canEdit()) return drive()
+        val target = welcome.destination(page, drivers.cockpit === this && voiceProfile() != null)
+        if (target == Page.Drive) {
+            drive()
+            notify("Select and unlock a driver to use setup")
+        } else now = now.copy(page = target, parkedHome = false)
+    }
+
+    internal fun finishWelcome(settings: Boolean) {
+        if (!welcomeAllowed()) return drive()
+        if (settings) showPage(Page.Settings) else drive()
+        viewModelScope.launch {
+            if (!preferences.dismissWelcome() && drivers.cockpit === this@Cockpit && foreground) {
+                notify("Could not save this choice. Setup may appear again.")
+            }
+        }
+    }
+
     fun open(page: Page) {
+        if (now.page == Page.Welcome && !welcomeAllowed()) return drive()
         if (owner == null && page in listOf(Page.Library, Page.Sound, Page.Passengers, Page.Account, Page.Assistant, Page.Backups, Page.Phone)) {
             notify("Select a driver to use personal controls")
             return
@@ -331,7 +361,7 @@ class Cockpit internal constructor(
         }
         if (next == Page.Parking) pending = page
         if (next == Page.Location) confirmed = false
-        now = now.copy(page = next, parkedHome = false)
+        showPage(next)
     }
 
     fun requestLocation(launchPermission: () -> Unit) {
@@ -344,7 +374,7 @@ class Cockpit internal constructor(
         if (now.page == Page.Parking && canEdit()) {
             stopListening()
             confirmed = true
-            now = now.copy(page = pending)
+            showPage(pending)
         } else drive()
     }
 

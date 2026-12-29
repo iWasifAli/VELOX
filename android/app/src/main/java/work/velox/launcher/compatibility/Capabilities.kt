@@ -24,9 +24,13 @@ data class PanelFacts(
     val localSpeech: Boolean?,
     val microphone: Boolean,
     val installer: Boolean?,
-    val phones: PhoneStatus
+    val phones: PhoneStatus,
+    val pairedAccess: Access = Access.Unknown
 ) {
-    fun report(precise: Boolean, fresh: Boolean, stationary: Boolean): List<Capability> {
+    fun report(
+        precise: Boolean, fresh: Boolean, stationary: Boolean,
+        tuningReady: Boolean = false, driver: Boolean = true
+    ): List<Capability> {
         val position = when {
             gps == null -> Access.Unsupported
             !precise -> Access.Permission
@@ -44,20 +48,28 @@ data class PanelFacts(
                 !stationary -> Access.Offline
                 else -> Access.ReadOnly
             }, "No verified gear input. Needs 15 seconds of steady GPS, readings within 2 seconds and confirmation."),
-            Capability("Navigation", handoff(mapApp), "Uses a map app installed on this panel."),
+            Capability("Navigation", handoff(mapApp),
+                "External maps use an installed app. Check Offline maps for supported local regions."),
             Capability("Music volume", when (volumeFixed) {
                 true -> Access.Handoff
                 false -> Access.Direct
                 null -> Access.Offline
             }, if (volumeFixed == false) "Android music stream only." else "Use factory audio controls."),
-            Capability("Local music", Access.Direct, "Choose a readable on-panel or removable music folder."),
+            Capability("Local music", if (driver) Access.Direct else Access.Offline,
+                "Select a driver and choose a readable music folder while parked."),
             Capability("External players", Access.Handoff, "Android sends media keys to the active player."),
-            Capability("Radio and sound tuning", Access.Unknown, "Check the factory app in Apps."),
+            Capability("Local sound tuning", if (driver && tuningReady) Access.Direct else Access.Offline,
+                "Needs active VELOX playback and a detected equalizer. Factory audio stays separate."),
+            Capability("Factory radio", Access.Unknown, "Check the panel's radio application in Apps."),
             Capability("Bluetooth settings", handoff(bluetoothSettings),
                 "Pair, switch or forget devices in the panel's own settings."),
+            Capability("Paired accessories", if (driver) pairedAccess else Access.Offline,
+                "Review Android headset and media links in Phone and Bluetooth with a driver selected."),
+            Capability("Factory call and music roles", Access.Unknown,
+                "Confirm which phone handles each role in the factory interface."),
             Capability("Phone application", handoff(dialer),
                 "Use the dialer or factory phone controls. No private contacts are read."),
-            Capability("Android call screen", phones.access,
+            Capability("Android call screen", if (driver) phones.access else Access.Offline,
                 "Optional per-driver shortcut for Android-managed calls. Factory Bluetooth calls may be invisible."),
             Capability("Local voice", when (localSpeech) {
                 null -> Access.Offline
@@ -69,7 +81,9 @@ data class PanelFacts(
                 false -> Access.Permission
                 true -> Access.Handoff
             }, "Android controls installation. A signed release and parked confirmation are still required."),
-            Capability("Steering controls and projection", Access.Unknown, "Use factory functions where available."),
+            Capability("Steering controls", Access.Unknown, "Use the panel's factory button mappings."),
+            Capability("Phone projection", Access.Unknown,
+                "Look in Apps for an existing Android Auto or CarPlay connection app."),
             Capability("Doors, lights and camera", Access.Unknown,
                 "No verified vehicle signals. Test factory warnings and reversing camera before changing Home.")
         )

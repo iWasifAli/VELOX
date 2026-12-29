@@ -65,6 +65,9 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                 item {
                     Choice("Drivers  ·  " + (cockpit.driver?.name ?: "Guest")) { cockpit.open(Page.Profiles) }
                 }
+                if (cockpit.owner != null) item {
+                    Choice("Welcome and setup") { cockpit.open(Page.Welcome) }
+                }
                 if (cockpit.owner != null) item { Choice("Link driver account") { cockpit.open(Page.Account) } }
                 if (cockpit.owner != null) item { Choice("Cloud backup") { cockpit.open(Page.Backups) } }
                 if (cockpit.owner != null) item { Choice("Passenger requests") { cockpit.open(Page.Passengers) } }

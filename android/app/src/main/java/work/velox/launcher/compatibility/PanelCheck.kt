@@ -1,7 +1,9 @@
 package work.velox.launcher.compatibility
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,6 +15,8 @@ import android.speech.SpeechRecognizer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -24,11 +28,23 @@ import work.velox.launcher.Cockpit
 import work.velox.launcher.Screen
 import work.velox.launcher.Page
 import work.velox.launcher.calls.PhoneBridge
+import work.velox.launcher.calls.canReadPairs
 
 private inline fun <T> probe(action: () -> T): T? =
     try { action() } catch (_: RuntimeException) { null }
 
 private data class Inspection(val facts: PanelFacts, val system: String)
+
+@SuppressLint("MissingPermission")
+private fun pairedAccess(context: Context): Access {
+    if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH)) return Access.Unknown
+    if (!context.canReadPairs()) return Access.Permission
+    return when (probe { context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled }) {
+        true -> Access.ReadOnly
+        false -> Access.Offline
+        null -> Access.Unknown
+    }
+}
 
 private fun inspect(context: Context): Inspection {
     val pm = context.packageManager
@@ -57,6 +73,7 @@ private fun inspect(context: Context): Inspection {
             SpeechRecognizer.isOnDeviceRecognitionAvailable(context) },
         microphone = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
         installer = probe { pm.canRequestPackageInstalls() },
+        pairedAccess = pairedAccess(context),
         phones = PhoneStatus(when {
             !PhoneBridge(context).supported -> Access.Unknown
             context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED ->
@@ -66,38 +83,97 @@ private fun inspect(context: Context): Inspection {
     ), system)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Introduction(screen: Screen, cockpit: Cockpit) {
+    Text("Welcome to VELOX", style = MaterialTheme.typography.headlineSmall)
+    Text("Start offline. Sign-in and AI are optional. Always follow the vehicle instruments.")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(onClick = { cockpit.finishWelcome(settings = false) }) { Text("Use dashboard") }
+        OutlinedButton(onClick = { cockpit.finishWelcome(settings = true) }) { Text("Skip to Settings") }
+    }
+    Text("Both choices finish setup. Reopen it in Settings → Welcome and setup.",
+        style = MaterialTheme.typography.bodySmall)
+    Text("Make it yours", style = MaterialTheme.typography.titleMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (right in listOf(false, true)) {
+            FilterChip(selected = screen.layout.rightDriver == right,
+                onClick = { if (cockpit.welcomeAllowed()) cockpit.save { it.copy(rightDriver = right) } },
+                label = { Text(if (right) "Driver on right" else "Driver on left") },
+                modifier = Modifier.heightIn(min = 48.dp))
+        }
+        for (miles in listOf(false, true)) {
+            FilterChip(selected = screen.layout.miles == miles,
+                onClick = { if (cockpit.welcomeAllowed()) cockpit.save { it.copy(miles = miles) } },
+                label = { Text(if (miles) "mph" else "km/h") }, modifier = Modifier.heightIn(min = 48.dp))
+        }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { cockpit.open(Page.Appearance) }) { Text("Appearance") }
+        OutlinedButton(onClick = { cockpit.open(Page.Garage) }) { Text("My garage") }
+        OutlinedButton(onClick = { cockpit.open(Page.Account) }) { Text("Link driver account") }
+        OutlinedButton(onClick = { cockpit.open(Page.Assistant) }) { Text("OpenAI voice settings") }
+    }
+}
+
 @Composable
 fun PanelCheck(screen: Screen, cockpit: Cockpit) {
+    val setup = screen.page == Page.Welcome
+    if (setup && !cockpit.welcomeAllowed()) return
     val context = LocalContext.current
     var check by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Inspection?>(null) }
+    var busy by remember { mutableStateOf(true) }
+    val audio by cockpit.tuning.state.collectAsState()
     LaunchedEffect(check, context) {
+        busy = true
         result = null
-        result = withContext(Dispatchers.IO) { inspect(context) }
+        result = withContext(Dispatchers.IO) { probe { inspect(context) } }
+        busy = false
     }
     val snapshot = result
-    if (snapshot == null) {
-        Text("Checking this panel…")
-        return
-    }
-    val facts = snapshot.facts
-    LazyColumn(
-        Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            Text("Panel check", style = MaterialTheme.typography.headlineSmall)
-            Text(snapshot.system)
-            Text("Unverified panel · Local checks only. A detected setting cannot verify factory safety systems.")
-            Button(onClick = { cockpit.parked { check++ } }) { Text("Recheck this panel") }
-        }
-        if (cockpit.owner != null) item {
-            OutlinedButton(onClick = { cockpit.open(Page.Phone) }) { Text("Phone and Bluetooth") }
-        }
-        items(facts.report(screen.preciseLocation, screen.motion.speedMps != null, screen.motion.stationary)) {
-            Column {
-                Text("${it.name} · ${it.access.label}", color = MaterialTheme.colorScheme.primary)
-                Text(it.detail)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val split = setup && maxWidth >= 690.dp
+        Row(Modifier.fillMaxSize()) {
+            if (split) {
+                Column(Modifier.weight(1.2f).verticalScroll(rememberScrollState()).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Introduction(screen, cockpit)
+                }
+                VerticalDivider()
+            }
+            LazyColumn(
+                Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (setup && !split) item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Introduction(screen, cockpit) }
+                }
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Panel check", style = MaterialTheme.typography.headlineSmall)
+                        Text("Unverified panel. Before changing Home, check the factory camera and warnings while parked.")
+                        Text(when {
+                            busy -> "Checking this panel…"
+                            snapshot != null -> snapshot.system
+                            else -> "Panel details unavailable. Use factory controls or try again."
+                        })
+                        Button(enabled = !busy, onClick = { cockpit.parked { check++ } }) { Text("Recheck this panel") }
+                    }
+                }
+                if (cockpit.owner != null) item {
+                    OutlinedButton(onClick = { cockpit.open(Page.Phone) }) { Text("Phone and Bluetooth") }
+                }
+                if (snapshot != null) items(snapshot.facts.report(
+                    screen.preciseLocation, screen.motion.speedMps != null, screen.motion.stationary,
+                    tuningReady = cockpit.music.screen.value.local && audio.attached && audio.levels.isNotEmpty(),
+                    driver = cockpit.owner != null
+                )) {
+                    Column {
+                        Text("${it.name} · ${it.access.label}", color = MaterialTheme.colorScheme.primary)
+                        Text(it.detail)
+                    }
+                }
             }
         }
     }

@@ -51,6 +51,19 @@ class CapabilitiesTest {
         }
     }
 
+    @Test fun absentDriversAndUnknownHardwareNeverAdvertiseFactoryControl() {
+        val here = panel.copy(pairedAccess = Access.Permission)
+        assertEquals(Access.Permission, here.access("Paired accessories"))
+        val guest = here.report(true, true, true, tuningReady = true, driver = false)
+        for (name in listOf("Paired accessories", "Local music", "Local sound tuning", "Android call screen"))
+            assertEquals(Access.Offline, guest.single { it.name == name }.access)
+        val ready = here.report(true, true, true, tuningReady = true)
+        assertEquals(Access.Direct, ready.single { it.name == "Local sound tuning" }.access)
+        assertEquals(Access.Offline, here.access("Local sound tuning"))
+        for (name in listOf("Factory call and music roles", "Factory radio", "Steering controls", "Phone projection"))
+            assertEquals(Access.Unknown, here.access(name))
+    }
+
     @Test fun bluetoothDoesNotTurnUnknownOrPendingIntoConnected() {
         assertEquals("Unknown", connectionName(-1))
         assertEquals("Disconnected", connectionName(0))
