@@ -113,3 +113,64 @@ test('supports small phones through panel and desktop layouts', async ({ page })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   }
 })
+
+test('a due reset waits for the commit outcome even with another reset in the past', async ({ page }) => {
+  const now = Date.now()
+  await page.clock.install({ time: now })
+  let snapshots = 0
+  await page.route('**/v1/admin/snapshot', async route => {
+    snapshots++
+    const data = await (await route.fetch()).json()
+    data.services.dailyReset = new Date(now - 60000).toISOString()
+    data.services.monthlyReset = new Date(now + 30000).toISOString()
+    await route.fulfill({ json: data })
+  })
+  await page.route('**/v1/admin/commit', async route => {
+    await page.clock.fastForward(31000)
+    await route.abort()
+  })
+  await page.goto('./')
+  await button(page, 'Pause Weather').click()
+  await preview(page)
+  await button(page, 'Confirm demo change').click()
+  await expect(page.getByRole('alert')).toContainText('Outcome unknown')
+  expect(snapshots).toBe(1)
+  await button(page, 'Close review').click()
+  await expect.poll(() => snapshots).toBe(2)
+})
+
+test('background start and subsequent pagehide preserve the existing access gate', async ({ page }) => {
+  let snapshots = 0
+  await page.addInitScript(() => Object.defineProperty(document, 'hidden', { value: true, configurable: true }))
+  await page.route('**/v1/admin/snapshot', route => {
+    snapshots++
+    return route.fulfill({ status: 401 })
+  })
+  await page.goto('./')
+  await expect(page.getByRole('heading', { name: 'Console locked' })).toBeVisible()
+  expect(snapshots).toBe(0)
+  await page.evaluate(() => Object.defineProperty(document, 'hidden', { value: false }))
+  await page.getByRole('button').click()
+  await expect(page.getByRole('heading', { name: 'Staff sign-in required' })).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await expect(page.getByRole('heading', { name: 'Staff sign-in required' })).toBeVisible()
+  expect(snapshots).toBe(1)
+})
+
+test('sign-out disables navigation and a failed logout warning survives pagehide', async ({ page }) => {
+  let finish!: () => void
+  const gate = new Promise<void>(resolve => { finish = resolve })
+  await page.route('**/v1/admin/logout', async route => {
+    await gate
+    await route.abort()
+  })
+  await page.goto('./')
+  await button(page, 'Sign out').click()
+  await expect(button(page, 'Sign out')).toBeDisabled()
+  await expect(page.locator('nav button').first()).toBeDisabled()
+  await expect(page.locator('button[aria-label="Refresh console"]')).toBeDisabled()
+  finish()
+  await expect(page.getByRole('status')).toContainText('Sign-out could not be confirmed')
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await expect(page.getByRole('status')).toContainText('Sign-out could not be confirmed')
+})

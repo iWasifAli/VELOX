@@ -190,12 +190,17 @@ export function demoApi(): Connect.NextHandleFunction {
       const host = req.headers.host
       check(host && /^127\.0\.0\.1:\d+$/.test(host), 403)
       check(req.method === (path === 'snapshot' ? 'GET' : 'POST'), 405)
-      if (req.method === 'POST') check(req.headers.origin === 'http://' + host, 403)
-      let text = ''
+      if (req.method === 'POST' || req.headers.origin !== undefined)
+        check(req.headers.origin === 'http://' + host, 403)
+      const chunks: Buffer[] = []
+      let bytes = 0
       for await (const chunk of req) {
-        text += chunk
-        check(text.length < 8192, 413)
+        const data = Buffer.from(chunk)
+        bytes += data.length
+        check(bytes < 8192, 413)
+        chunks.push(data)
       }
+      const text = Buffer.concat(chunks).toString('utf8')
       res.end(
         JSON.stringify(
           handle(path, String(req.headers['x-csrf-token']), text ? JSON.parse(text) : undefined),

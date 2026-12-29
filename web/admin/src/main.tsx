@@ -314,6 +314,8 @@ function Console({
   const [query, setQuery] = useState('')
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
+  const [refreshDue, setRefreshDue] = useState(false)
   const controller = useRef(new AbortController())
   const permissions = (Object.keys(tabs) as Tab[]).filter((t) => t === 'audit' || session[t])
   const scope = session.services
@@ -333,15 +335,19 @@ function Console({
     const times = scope ? [scope.dailyReset, scope.monthlyReset] : []
     if (account)
       for (const item of Object.values(account.usage)) {
-        if (item.override && Date.parse(item.override.expiresAt) > Date.now())
+        if (item.override)
           times.push(item.override.expiresAt)
       }
-    if (!times.length) return
-    const delay = Math.min(...times.map(Date.parse)) - Date.now()
-    if (delay < 0) return
-    const timer = setTimeout(refresh, Math.min(delay + 100, 2_147_483_647))
+    const now = Date.now()
+    const next = Math.min(...times.map(Date.parse).filter(time => time > now))
+    if (!Number.isFinite(next)) return
+    const timer = setTimeout(() => setRefreshDue(true), Math.min(next - now + 100, 2_147_483_647))
     return () => clearTimeout(timer)
-  }, [account, scope, refresh])
+  }, [account, scope])
+  // Unmounting a pending review can lose a commit receipt or its uncertainty warning.
+  useEffect(() => {
+    if (refreshDue && !editing && !busy && !signingOut) refresh()
+  }, [refreshDue, editing, busy, signingOut, refresh])
 
   function resetAccount() {
     pending.current++
@@ -352,6 +358,7 @@ function Console({
   }
   async function lookup(e: FormEvent) {
     e.preventDefault()
+    if (busy || signingOut) return
     const seq = ++pending.current
     const id = accountId.safeParse(query.trim())
     setAccount(undefined)
@@ -376,7 +383,8 @@ function Console({
     }
   }
   async function logout() {
-    setBusy(true)
+    if (busy || signingOut) return
+    setSigningOut(true)
     try {
       await read(
         'logout',
@@ -403,16 +411,17 @@ function Console({
               <small>{demo ? 'Demo operator' : 'MFA verified'}</small>
             </span>
           </div>
-          <button className="icon" disabled={busy} onClick={logout} aria-label="Sign out" title="Sign out">
+          <button className="icon" disabled={busy || signingOut} onClick={logout} aria-label="Sign out" title="Sign out">
             <LogOut />
           </button>
         </div>
       </header>
-      <main className="wrap">
+      <main className="wrap" inert={signingOut}>
         <nav aria-label="Administration">
           {permissions.map((t) => (
             <button
               key={t}
+              disabled={signingOut}
               aria-current={tab === t ? 'page' : undefined}
               onClick={() => {
                 setTab(t)
@@ -446,7 +455,7 @@ function Console({
               <span>
                 Snapshot<time>{dateTime(session.asOf)}</time>
               </span>
-              <button className="icon" aria-label="Refresh console" onClick={refresh}>
+              <button className="icon" aria-label="Refresh console" disabled={signingOut || busy} onClick={refresh}>
                 <RefreshCw />
               </button>
             </div>
@@ -596,6 +605,7 @@ function Console({
           lock={lock}
           committed={(next) => {
             edit(undefined)
+            setRefreshDue(false)
             commit(next)
           }}
         />
@@ -612,11 +622,12 @@ function App() {
   const lock = useCallback((e: Denied) => {
     current.current?.abort()
     setSession(undefined)
-    setCode(e.status)
+    setCode(current => e.status === 423 && current !== 0 ? current : e.status)
     setMessage('')
   }, [])
   const refresh = useCallback(async () => {
     if (!enabled) return
+    if (document.hidden) return lock(new Denied(423))
     lock(new Denied(0))
     const c = new AbortController()
     current.current = c

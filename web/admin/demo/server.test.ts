@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import {
+  accountId,
   accountSchema,
   auditTarget,
   actionSchema,
@@ -8,7 +9,7 @@ import {
   snapshotSchema,
   type Action,
 } from '../src/model'
-import { sandbox } from './server'
+import { demoApi, sandbox } from './server'
 
 function fixture() {
   const handle = sandbox()
@@ -148,4 +149,40 @@ it('normalizes server UTC timestamps and handles deleted accounts in history onl
   const deleted = { ...state.audit[0], account: null, before: next, after: null, service: 'traffic' }
   const { audit } = snapshotSchema.parse({ ...state, audit: [deleted] })
   expect(auditTarget(audit[0])).toBe('Removed account')
+})
+
+it('canonicalizes UUIDs without changing case-sensitive demo identifiers', () => {
+  const uuid = 'b9584e92-3fb2-4ad2-b59b-b9f26d73b987'
+  expect(accountId.parse(uuid.toUpperCase())).toBe(uuid)
+  expect(accountId.parse(uuid.replaceAll('-', '').toUpperCase())).toBe(uuid)
+  expect(accountId.parse('B' + uuid.slice(1))).toBe(uuid)
+  expect(accountId.parse('Demo-01')).toBe('Demo-01')
+})
+
+it('allows same-origin GET without Origin but rejects cross-origin requests and oversized bodies', async () => {
+  const handler = demoApi()
+  const host = '127.0.0.1:5193'
+  async function request(origin?: string, text = '') {
+    const req = {
+      method: 'GET', url: '/v1/admin/snapshot', headers: { host, origin },
+      async *[Symbol.asyncIterator]() {
+        const data = Buffer.from(text)
+        yield data.subarray(0, 2)
+        yield data.subarray(2)
+      },
+    }
+    const res = { statusCode: 200, setHeader() {}, end() {} }
+    await handler(req as unknown as Parameters<typeof handler>[0], res as unknown as Parameters<typeof handler>[1], () => {})
+    return res.statusCode
+  }
+  expect(await request()).toBe(200)
+  const parse = vi.spyOn(JSON, 'parse')
+  try {
+    expect(await request('http://' + host, '"لو"')).toBe(200)
+    expect(parse).toHaveBeenCalledWith('"لو"')
+  } finally {
+    parse.mockRestore()
+  }
+  expect(await request('https://unrelated.test')).toBe(403)
+  expect(await request(undefined, JSON.stringify('🚙'.repeat(2100)))).toBe(413)
 })

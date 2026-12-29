@@ -65,7 +65,11 @@ function compatible(key: Service, value: z.infer<typeof limit>) {
   return (key === 'storage') === (value.period === 'storage')
 }
 
-export const accountId = id
+export const accountId = id.transform(value => {
+  // The API accepts canonical or compact UUIDs and returns hyphenated lowercase IDs.
+  const uuid = value.replace(/^([a-f0-9]{8})([a-f0-9]{4})([a-f0-9]{4})([a-f0-9]{4})([a-f0-9]{12})$/i, '$1-$2-$3-$4-$5')
+  return z.guid().safeParse(uuid).success ? uuid.toLowerCase() : value
+})
 export const accountSchema = z
   .strictObject({
     id,
