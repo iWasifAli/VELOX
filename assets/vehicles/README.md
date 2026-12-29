@@ -42,8 +42,9 @@ For release review, compare uncertain ranges and recent model changes with dated
 
 The catalogue supplies factual labels and a `body` value for each entry. Provide a clearly labeled generic 3D preview and matching poster for every body style. Cover sedan, hatchback, SUV, pickup, van, wagon and coupe. These original designs illustrate silhouette and paint. Never present one as the selected real model. Keep personal imports private. Record redistribution rights separately for every model, image and mark.
 
-The [artwork register](artwork.json) maps dedicated assets by make, model, generation, market, inclusive model years and `variants`. An empty string applies only to an unspecified trim. It is never a wildcard. Two original studies remain **unapproved**.
+The [artwork register](artwork.json) maps dedicated assets by make, model, generation, market, inclusive model years and `variants`. An empty string applies only to an unspecified trim. It is never a wildcard. Three original studies remain **unapproved**.
 
+- Local Toyota Corolla X (E140) facelift, 2011, `XLi 1.3 VVT-i` only. The pre-facelift, unspecified and GLi selections use a generic sedan.
 - Local Honda Civic X (FC), 2016–2018, `1.8 Oriel i-VTEC CVT` or unspecified trim.
 - Local Suzuki Cultus, 2007, unspecified trim only. The overlapping carburetor and EFI entries share this preview.
 

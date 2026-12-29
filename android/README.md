@@ -53,6 +53,7 @@ For paired accessories, select **Settings → Phone and Bluetooth** in an unlock
 While parked, open **Settings → My garage**. Search by make, model, generation, year, body, trim or nickname. Urdu aliases such as `کلٹس` work offline. Filter by make or year to narrow results. Choose one of the matching generations, review its year and leave the trim unspecified if needed. Search does not silently choose a trim.
 
 - **White Honda Civic X 2016** preselects the 1.8 Oriel i-VTEC CVT.
+- **White Toyota Corolla XLi 2011** selects the Pakistan E140 facelift and 1.3 VVT-i trim.
 - **Silver Suzuki Cultus 2007** leaves the engine and trim open. Carburetor and EFI versions overlap that year.
 
 Quick picks create drafts. **Add to garage** persists a car on this panel. The first saved car becomes primary. Select another saved car to edit its appearance, make it primary or remove it. Removing the primary leaves Home neutral until another car is selected. Each driver has a separate garage. Guest changes are temporary. Vehicle import and cloud synchronization remain separate work.
@@ -61,11 +62,13 @@ Choose **View in 3D** to preview one of six paint colors. Pick **Gloss**, **Sati
 
 **Text badge** adds a make or model label to the preview. **No badge** removes it. The vehicle identity and artwork description stay visible. No manufacturer emblems are included. WebP images show the original reference colors. The text badge and selected paint swatch remain visible separately. Existing garages keep their selected paint and default to the original finishes with no badge.
 
-A matching Civic X or Cultus study requires the generation, market, year and trim specified in [artwork.json](../assets/vehicles/artwork.json). Other choices use a plainly labeled generic body preview. These are decorative models without live vehicle telemetry or manufacturer endorsement. Wide Home layouts with sufficient height show the primary car’s name, selected paint swatch and a labeled reference image.
+**Plate design** offers Islamabad, Punjab, Sindh, Khyber Pakhtunkhwa, Balochistan, Gilgit-Baltistan, Azad Jammu and Kashmir and Plain. Enter up to 12 letters A–Z and digits, with single spaces or hyphens between groups. The decorative plate appears on both bumpers in 3D and as an inset on stills. Save changes to keep it with this car on this panel. **Clear plate** and save again to remove it. Everyone in the cabin may see your primary car’s number on Home. Use fictional numbers in screenshots.
+
+A matching Civic X, Corolla or Cultus study requires the generation, market, year and trim specified in [artwork.json](../assets/vehicles/artwork.json). Other choices use a plainly labeled generic body preview. These are decorative models without live vehicle telemetry or manufacturer endorsement. Wide Home layouts with sufficient height show the primary car’s name, selected paint swatch and a labeled reference image.
 
 Return Home from a confirmed parked session to see the selected paint and wheel finishes on the same bundled 3D model. The camera settles once, then the image rests. This preview has no gestures. Opening settings again still requires parking confirmation. Guidance takes priority. Movement, uncertain GPS, a call, listening, a locked panel or loss of focus ends the preview. **Reduce motion**, disabled Android animations, Battery Saver, low memory and reported moderate or higher thermal pressure keep the reference image available. Android 9 has no public thermal status reading. The reference image always uses its original paint.
 
-The nine bundled GLBs share wheel-face materials with lights or trim. [The studio](app/src/main/java/work/velox/launcher/garage/Materials.kt) separates the reviewed index ranges in memory once on its renderer thread. Every geometry byte stays unchanged. Only a matching asset name and SHA-256 digest enable those ranges. Recheck wheel boundaries, authored material parameters and asset pins on every model revision. The [garage tests](app/src/test/java/work/velox/launcher/garage/GarageFinishTest.kt) verify all four wheels, unchanged geometry, label removal, old saves, temporary sessions and interrupted edits. Verify changes in both lighting modes and reset behavior on an actual panel.
+The ten bundled GLBs share wheel-face materials with lights or trim. [The studio](app/src/main/java/work/velox/launcher/garage/Materials.kt) separates the reviewed index ranges in memory once on its renderer thread. Every geometry byte stays unchanged. Only a matching asset name and SHA-256 digest enable those ranges. Recheck wheel boundaries, authored material parameters and asset pins on every model revision. The [garage tests](app/src/test/java/work/velox/launcher/garage/GarageFinishTest.kt) verify all four wheels, unchanged geometry, label removal, old saves, temporary sessions and interrupted edits. Verify changes in both lighting modes and reset behavior on an actual panel.
 
 Gradle's `bundleGarage` task syncs the catalog and artwork manifest from [assets/vehicles](../assets/vehicles/) and models from [web/site/public/models](../web/site/public/models/). Keep these checkout paths available during builds. Android requires no site build or network access to use the garage.
 
@@ -79,7 +82,7 @@ Run the [acceptance journeys](../docs/product/user-journeys.md) on a stationary 
 
 ## Remaining work
 
-Dedicated vehicle artwork beyond the Civic X and Cultus is deferred. Both studies still need visual and rights approval. Licensed badges, additional wheel geometry, approved map coverage, live provider checks, factory audio and phone handoffs, and hosted services need separate validation. Track the [release gates](../docs/quality/release-criteria.md) against a single signed candidate.
+Dedicated vehicle artwork beyond the Civic X, 2011 Corolla XLi and Cultus is deferred. All three studies still need visual and rights approval. Licensed badges, additional wheel geometry, approved map coverage, live provider checks, factory audio and phone handoffs, and hosted services need separate validation. Track the [release gates](../docs/quality/release-criteria.md) against a single signed candidate.
 
 ## Local verification
 

@@ -66,6 +66,20 @@ internal fun BoxScope.TextBadge(car: Choice) {
 }
 
 @Composable
+private fun BoxScope.PlateInset(car: Choice) {
+    val plate = car.plate ?: return
+    val context = LocalContext.current
+    val bitmap by produceState<android.graphics.Bitmap?>(null, plate) {
+        value = null
+        value = withContext(Dispatchers.Default) { runCatching { context.plateImage(plate) }.getOrNull() }
+    }
+    bitmap?.let {
+        Image(it.asImageBitmap(), "${plate.region.title} number plate · ${plate.value}",
+            Modifier.align(Alignment.BottomEnd).padding(6.dp).width(116.dp).aspectRatio(512f / 170))
+    }
+}
+
+@Composable
 fun HomeVehicle(car: Choice, catalog: Catalog, modifier: Modifier, live: Boolean = false) {
     val model = remember(car, catalog) { catalog.preview(car) }
     Column(modifier.fillMaxWidth()) {
@@ -78,7 +92,10 @@ fun HomeVehicle(car: Choice, catalog: Catalog, modifier: Modifier, live: Boolean
             var ready by remember(live) { mutableStateOf(false) }
             Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(18.dp))) {
                 if (live) HomeStudio(model, car) { ready = it }
-                if (!ready) Poster(model, Modifier.fillMaxSize(), small = true)
+                if (!ready) {
+                    Poster(model, Modifier.fillMaxSize(), small = true)
+                    PlateInset(car)
+                }
                 TextBadge(car)
             }
             val view = if (ready) "3D" else "Reference image"
@@ -160,6 +177,9 @@ fun GaragePage(screen: Screen, cockpit: Cockpit) {
                 FilledTonalButton(onClick = { draft = catalog.civic() }, Modifier.fillMaxWidth()) {
                     Text("White Honda Civic X · 2016 · 1.8 Oriel")
                 }
+                FilledTonalButton(onClick = { draft = catalog.corolla() }, Modifier.fillMaxWidth()) {
+                    Text("White Toyota Corolla XLi · 2011 · 1.3 facelift")
+                }
                 FilledTonalButton(onClick = { draft = catalog.cultus() }, Modifier.fillMaxWidth()) {
                     Text("Silver Suzuki Cultus · 2007 · Trim unspecified")
                 }
@@ -210,6 +230,15 @@ private fun Editor(
     val model = remember(car, catalog) { catalog.preview(car) }
     val initial = remember(car.id) { car }
     val reverted = car.appearanceOf(saved ?: initial)
+    var region by remember(car.id) { mutableStateOf(car.plate?.region ?: PlateRegion.Islamabad) }
+    var number by remember(car.id) { mutableStateOf(car.plate?.value.orEmpty()) }
+    val invalid = number.isNotEmpty() && !validPlate(number)
+    fun changePlate(text: String, style: PlateRegion) {
+        number = upperPlate(text)
+        region = style
+        val next = if (validPlate(number)) NumberPlate(number, style) else null
+        update(car.copy(plate = next))
+    }
     var interactive by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf(false) }
     var pendingRemoval by remember { mutableStateOf(false) }
@@ -226,6 +255,7 @@ private fun Editor(
                 else {
                     Box(stage) {
                         Poster(model, Modifier.fillMaxSize())
+                        PlateInset(car)
                         TextBadge(car)
                     }
                     Text("Reference image · Open 3D for selected paint and wheel finishes", fontSize = 13.sp)
@@ -245,6 +275,20 @@ private fun Editor(
                 Picker("Trim", car.variant.ifEmpty { "Unspecified" }, listOf("Unspecified") + series.variants) {
                     update(car.copy(variant = if (it == "Unspecified") "" else it))
                 }
+                Picker("Plate design", region.title, PlateRegion.entries.map { it.title }) { title ->
+                    changePlate(number, PlateRegion.entries.single { it.title == title })
+                }
+                OutlinedTextField(number, { if (it.length <= 12) changePlate(it, region) },
+                    Modifier.fillMaxWidth(), label = { Text("Number plate") }, singleLine = true,
+                    isError = invalid,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters,
+                        autoCorrectEnabled = false),
+                    supportingText = {
+                        Text(if (invalid) "Use A–Z, numbers and single spaces or hyphens between groups."
+                            else "Optional · Up to 12 characters · Local to this car. Visible on Home.")
+                    })
+                if (number.isNotEmpty()) TextButton(onClick = { changePlate("", region) }) { Text("Clear plate") }
                 Options("Paint color", Paint.entries, car.paint, swatch = { it.rgb }) {
                     update(car.copy(paint = it))
                 }
@@ -262,13 +306,17 @@ private fun Editor(
                     }
                 }) { update(car.copy(badge = it)) }
                 Text("A panel label only. No manufacturer logo.", style = MaterialTheme.typography.bodySmall)
-                if (car != reverted) TextButton(onClick = { update(reverted) }) { Text("Revert appearance") }
+                if (car != reverted || invalid) TextButton(onClick = {
+                    region = reverted.plate?.region ?: PlateRegion.Islamabad
+                    number = reverted.plate?.value.orEmpty()
+                    update(reverted)
+                }) { Text("Revert appearance") }
                 if (garage.cars.isEmpty()) Text("Your first saved car becomes primary.")
                 Button(
                     onClick = { cockpit.editGarage { it.save(car) } },
-                    enabled = car != saved, modifier = Modifier.fillMaxWidth()
-                ) { Text(if (car == saved) "Saved" else if (saved == null) "Add to garage" else "Save changes") }
-                if (saved != null && saved == car && garage.primary != car.id) {
+                    enabled = car != saved && !invalid, modifier = Modifier.fillMaxWidth()
+                ) { Text(if (car == saved && !invalid) "Saved" else if (saved == null) "Add to garage" else "Save changes") }
+                if (!invalid && saved != null && saved == car && garage.primary != car.id) {
                     FilledTonalButton(onClick = { cockpit.editGarage { it.select(car.id) } }) { Text("Make primary") }
                 }
                 OutlinedButton(onClick = close) { Text(if (saved == car) "Back to garage" else "Discard changes") }

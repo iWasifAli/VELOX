@@ -5,6 +5,7 @@ import { colors, type Selection } from './catalog'
 // wheel faces. Negative runs are trim or lights that keep their original material.
 const reviewed = new Map<string, [string, number[]]>([
   ['civic-x', ['190c89c178b72b9653bc355e10948b7913000d5c78b2921658a2d7a70271375b', [23760, -5952]]],
+  ['corolla-2011', ['8774d7f674e1cb4350d7baada30ee5c98d9bcaeb529bea7b7ced9c9a14cabf26', [15408, -600, 15408, -600]]],
   ['coupe', ['31a6c6a5951b0c9521c1347efc1e20ee4df043996f3955f8110d059d902cfd85', [8208, -3564]]],
   ['cultus-2007', ['603470c53ef4908682073937ae0f6cdb4f1386737c3bc52edb3951ebd91f6f74', [-5292, 16992]]],
   ['hatchback', ['3b76af3cb22bce391f713c1b447c318c074427419fb77a4fb1b6ed9a6ce195cc', [8208, -3564]]],

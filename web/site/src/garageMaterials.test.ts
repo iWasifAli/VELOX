@@ -31,7 +31,7 @@ it('only tints the four wheel faces, preserves trim and indices and rejects unre
     const { scene } = await new GLTFLoader().parseAsync(bytes, '')
     const meshes: Mesh[] = []
     scene.traverse(o => { if (o instanceof Mesh) meshes.push(o) })
-    const tyres = meshes.find(m => m.material instanceof MeshStandardMaterial && ['Tyres', 'Rubber'].includes(m.material.name))!
+    const tyres = meshes.find(m => m.material instanceof MeshStandardMaterial && ['Tyres', 'Rubber', 'Tyre rubber'].includes(m.material.name))!
     const shared = meshes.find(m => m.material instanceof MeshStandardMaterial && ['Wheel covers', 'Machined aluminium'].includes(m.material.name))!
     const index = shared.geometry.index!
     const original = (shared.material as MeshStandardMaterial).clone()

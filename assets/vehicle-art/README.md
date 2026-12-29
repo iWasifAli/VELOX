@@ -1,6 +1,6 @@
 # Vehicle selector art
 
-The Android garage and website share nine original GLB models and matching WebP posters. The local Civic X and 2007 Cultus are exterior studies awaiting [visual and rights review](../../docs/design/3d-guidelines.md). Keep both within the [registered scopes](../vehicles/artwork.json). Use the catalog's generic body style for other vehicles, including unsupported trims. Keep the selected identity and paint, and label the preview visibly and accessibly. No additional dedicated models are scheduled.
+The Android garage and website share ten original GLB models and matching WebP posters. The local Civic X, 2007 Cultus and [2011 Corolla XLi facelift](corolla-2011.md) are exterior studies awaiting [visual and rights review](../../docs/design/3d-guidelines.md). Keep all three within the [registered scopes](../vehicles/artwork.json). Use the catalog's generic body style for other vehicles, including unsupported trims. Keep the selected identity and paint, and label the preview visibly and accessibly. No additional dedicated models are scheduled.
 
 ## Rebuild
 
@@ -8,10 +8,10 @@ From the repository root, run Blender 4.3 with Cycles, the bundled Studio world 
 
 ```sh
 VELOX_OUTPUT=build/vehicle-previews blender -b -noaudio -t 2 --python-exit-code 1 \
-  -P assets/vehicle-art/generate.py -- civic-x cultus-2007
+  -P assets/vehicle-art/generate.py -- civic-x cultus-2007 corolla-2011
 ```
 
-The two studies are the default. To rebuild a generic preview, pass one or more of `sedan hatchback suv van wagon pickup coupe` after `--`. Omitting `VELOX_OUTPUT` overwrites the selected assets in `web/site/public/models/`. Set `VELOX_MESH_ONLY=1` to skip poster rendering. The posters use a transparent 920 × 543 frame, 14 samples and two render threads. Adjust `VELOX_WIDTH`, `VELOX_SAMPLES`, `VELOX_THREADS`, `VELOX_ANGLE` and `VELOX_ELEVATION` for review views. Denoising and encoding vary by Blender distribution.
+The three studies are the default. To rebuild a generic preview, pass one or more of `sedan hatchback suv van wagon pickup coupe` after `--`. Omitting `VELOX_OUTPUT` overwrites the selected assets in `web/site/public/models/`. Set `VELOX_MESH_ONLY=1` to skip poster rendering. The posters use a transparent 920 × 543 frame, 14 samples and two render threads. Adjust `VELOX_WIDTH`, `VELOX_SAMPLES`, `VELOX_THREADS`, `VELOX_ANGLE` and `VELOX_ELEVATION` for review views. Denoising and encoding vary by Blender distribution.
 
 Each self-contained glTF 2.0 model faces **−X** with **+Y** up. Recolor only the `Paint` material in linear space. Check glass, tyres, trim and lights under viewer lighting and compare the matching poster with the default paint. A poster with fixed paint cannot demonstrate a paint change.
 

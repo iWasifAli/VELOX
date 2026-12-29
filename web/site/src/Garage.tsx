@@ -14,6 +14,7 @@ import {
 import {
   previewModel,
   civic,
+  corolla,
   colors,
   cultus,
   families,
@@ -29,6 +30,7 @@ import {
   years,
   type Selection,
 } from './catalog'
+import { emptyPlate, motifPath, plateLayout, plateLimit, plateStyles, upperPlate, validPlate, type Plate } from './numberPlate'
 import './garage.css'
 
 declare const __BADGES__: Record<string, string>
@@ -49,10 +51,28 @@ function exitStudio(stage: HTMLElement | null | undefined) {
     void document.exitFullscreen().catch(() => stage.querySelector('canvas')?.focus())
 }
 
-function Viewer({ asset, label, choice, onFail, onWheels }: {
+function PlateInset({ value, style }: Plate) {
+  const layout = plateLayout(style)
+  return (
+    <svg className="plate-preview" viewBox="0 0 512 170" role="img"
+      aria-label={'Plate preview · ' + value + ' · ' + style.name}>
+      <rect width="512" height="170" fill={style.ink} />
+      <rect x="6" y="6" width="500" height="158" fill={style.paper} />
+      <path d={motifPath(style.motif)} fill={style.accent} fillRule="evenodd" />
+      <g fill={style.ink} fontFamily="sans-serif" fontWeight="bold" textAnchor="middle">
+        <text x={layout.center} y={layout.baseline}
+          fontSize={Math.min(layout.size, layout.width / (value.length * 0.94))}>{value}</text>
+        <text x={layout.center} y="154" fontSize="36">{style.label}</text>
+      </g>
+    </svg>
+  )
+}
+
+function Viewer({ asset, label, choice, plate, onFail, onWheels }: {
   asset: string
   label: string
   choice: Selection
+  plate: Plate
   onFail: () => void
   onWheels: (available: boolean) => void
 }) {
@@ -92,6 +112,9 @@ function Viewer({ asset, label, choice, onFail, onWheels }: {
   useEffect(() => {
     viewer?.recolor(paint, finish, wheels)
   }, [viewer, paint, finish, wheels])
+  useEffect(() => {
+    viewer?.numberPlate(plate)
+  }, [viewer, plate])
   return (
     <>
       <canvas
@@ -154,6 +177,14 @@ export default function Garage() {
   const [choice, setChoice] = useState(saved ?? civic)
   const [initial, setInitial] = useState(choice)
   const [wheelsAvailable, setWheelsAvailable] = useState(true)
+  const [plate, setPlate] = useState(emptyPlate)
+  const showPlate = validPlate(plate.value)
+  const plateError = plate.value !== '' && !showPlate
+  useEffect(() => {
+    const clear = () => setPlate(emptyPlate)
+    window.addEventListener('pagehide', clear)
+    return () => window.removeEventListener('pagehide', clear)
+  }, [])
   const [query, setQuery] = useState('')
   const [make, setMake] = useState('')
   const [yearFilter, setYearFilter] = useState(0)
@@ -174,10 +205,12 @@ export default function Garage() {
   const wheelWarning = interactive && !wheelsAvailable
   const matches = search(query, make, yearFilter)
   function edit(change: Partial<Omit<Selection, 'car'>>) {
+    if ('year' in change || 'variant' in change) setPlate(emptyPlate)
     setChoice({ ...choice, ...change })
     setMessage('')
   }
   function select(next: Selection) {
+    setPlate(emptyPlate)
     setInitial(next)
     setChoice(next)
     setMessage('')
@@ -227,6 +260,14 @@ export default function Garage() {
             }}
           >
             Silver Cultus · 2007
+          </button>
+          <button
+            onClick={() => {
+              clearFilters()
+              select(corolla)
+            }}
+          >
+            Corolla XLi · 2011 facelift
           </button>
         </div>
       </div>
@@ -319,7 +360,7 @@ export default function Garage() {
                   <span>You can save this selection while the artwork is being made.</span>
                 </div>
               ) : three && !badModel ? (
-                <Viewer label={model.label} asset={asset} key={asset} choice={choice}
+                <Viewer label={model.label} asset={asset} key={asset} choice={choice} plate={plate}
                   onFail={modelUnavailable} onWheels={setWheelsAvailable} />
               ) : (
                 <img
@@ -328,6 +369,7 @@ export default function Garage() {
                   alt={model.generic ? model.label + ' preview' : car.make + ' ' + car.model + ' ' + car.generation + ' studio render'}
                 />
               )}
+              {showPlate && !interactive && <PlateInset {...plate} />}
               {text && (
                 <span role="img" aria-label={'Text badge · ' + text} className="car-tag">{text}</span>
               )}
@@ -394,6 +436,45 @@ export default function Garage() {
                   ))}
                 </select>
               </label>
+            </div>
+            <div className="plate-setting">
+              <div className="plate-controls">
+                <div>
+                  <label htmlFor="plate-entry">Number plate</label>
+                  <div className="plate-entry">
+                    <input
+                      id="plate-entry"
+                      autoComplete="off"
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      placeholder="ABC-123"
+                      maxLength={plateLimit}
+                      value={plate.value}
+                      aria-invalid={plateError}
+                      aria-describedby="plate-help"
+                      onChange={event => setPlate({ ...plate, value: upperPlate(event.target.value) })}
+                    />
+                    <button type="button" className="text-link" aria-label="Clear number plate"
+                      disabled={!plate.value && plate.style === emptyPlate.style}
+                      onClick={() => setPlate(emptyPlate)}>Clear</button>
+                  </div>
+                </div>
+                <label>
+                  Plate design
+                  <select value={plate.style.id} autoComplete="off" onChange={event => {
+                    const style = plateStyles.find(item => item.id === event.target.value)
+                    if (style) setPlate({ ...plate, style })
+                  }}>
+                    {plateStyles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                </label>
+              </div>
+              <p id="plate-help" role="status">
+                {plateError
+                  ? 'Use A–Z or 0–9. Add single spaces or hyphens only between groups.'
+                  : 'Optional · Up to 12 characters. Your plate stays private to this preview and is never saved.'}
+              </p>
             </div>
             <div className="paints" role="group" aria-label="Paint">
               <span>Paint · {paint}</span>

@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import type { Plate } from './numberPlate'
+import { studioPlates } from './studioPlates'
 import type { Selection } from './catalog'
 import { paintBody, paintWheels, reviewedRuns, splitWheels } from './garageMaterials'
 import { bodyPaint, finish, floorShadow, studioEnvironment } from './studioLighting'
@@ -13,6 +15,7 @@ export async function createStudio(canvas: HTMLCanvasElement, asset: string, sig
   const runs = await reviewedRuns(asset, buffer)
   signal.throwIfAborted()
   const { scene: car } = await new GLTFLoader().parseAsync(buffer, '')
+  const plate = studioPlates(car, asset)
   const wheels = splitWheels(car, runs)
   signal.throwIfAborted()
   const compact = ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4) <= 2
@@ -36,6 +39,7 @@ export async function createStudio(canvas: HTMLCanvasElement, asset: string, sig
     document.removeEventListener('visibilitychange', draw)
     orbit.dispose()
     environment?.dispose()
+    plate()
     scene.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         geometry.add(o.geometry)
@@ -126,6 +130,11 @@ export async function createStudio(canvas: HTMLCanvasElement, asset: string, sig
     recolor(color: Selection['paint'], finish: Selection['finish'], metal: Selection['wheels']) {
       paintBody(paint, color, finish)
       if (wheels) paintWheels(wheels, metal)
+      draw()
+    },
+    numberPlate(value: Plate) {
+      if (signal.aborted) return
+      plate(value)
       draw()
     },
     adjust(key: string) {

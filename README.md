@@ -97,6 +97,7 @@ The [bundled catalog](assets/vehicles/README.md) has **35 makes, 213 make/model 
 | Try this search | What to look for |
 |---|---|
 | `Civic X 2016 1.8 Oriel` | Select the tenth-generation Honda Civic 1.8 Oriel i-VTEC CVT in white |
+| `Corolla 2011 XLi` | Choose the Pakistan E140 facelift and XLi 1.3 VVT-i to see the [dedicated study](assets/vehicle-art/corolla-2011.md) |
 | `Cultus 2007` or `کلٹس 2007` | Compare the carburetor and EFI series. The silver quick pick leaves the engine and trim unspecified |
 | `Indus Corolla` | Find the Toyota Corolla E100 by its familiar local name |
 | `Alto 2020` | Compare local and imported Suzuki models before choosing a variant |
@@ -105,9 +106,11 @@ The [bundled catalog](assets/vehicles/README.md) has **35 makes, 213 make/model 
 
 Choose **3D view** in the browser garage. Drag to orbit, pinch or scroll to zoom, or use the arrow keys, plus, minus and Home. **Reset view** returns to the front quarter. Try Gloss, Satin or Matte paint, change the wheel finish on compatible models and add a removable text badge. Without WebGL the lightweight poster retains its original colors.
 
+**Number plates** work on every dedicated and generic vehicle. Choose Islamabad, Punjab, Sindh, Khyber Pakhtunkhwa, Balochistan, Gilgit-Baltistan, Azad Jammu and Kashmir or Plain. Use up to 12 letters and digits including spaces or hyphens. Android saves the plate locally with each car. The website uses it only for the current preview.
+
 The [browser preview](web/site/README.md#customize-a-parked-preview) stays in that browser. Choose your primary vehicle separately in the Android garage, where Filament renders the model.
 
-The [artwork register](assets/vehicles/artwork.json) contains two original studies, the local pre-facelift Civic X and the 2007 Cultus. Both still need visual review. For other cars and unsupported trims, VELOX shows a labeled generic **sedan, hatchback, SUV, pickup, van, wagon or coupe**. The selection retains its make, model, year, variant and paint. Every dedicated model needs a separate review of its shape, generation, trim and distribution rights. Inspect the [Blender source](assets/vehicle-art/README.md), [model standards](docs/design/3d-guidelines.md) and [release criteria](docs/quality/release-criteria.md).
+The [artwork register](assets/vehicles/artwork.json) contains three original studies covering the pre-facelift Civic X, the 2007 Cultus and the 2011 Corolla XLi facelift. All three need visual and rights review. For other cars and unsupported trims, VELOX shows a labeled generic **sedan, hatchback, SUV, pickup, van, wagon or coupe**. The selection retains its make, model, year, variant and paint. Every dedicated model needs a separate review of its shape, generation, trim and distribution rights. Inspect the [Blender source](assets/vehicle-art/README.md), [model standards](docs/design/3d-guidelines.md) and [release criteria](docs/quality/release-criteria.md).
 
 ## From a phone to a parked panel
 

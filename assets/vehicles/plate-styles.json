@@ -1,0 +1,10 @@
+[
+  {"id":"islamabad","name":"Islamabad","label":"ISLAMABAD","paper":"#F4F8F7","ink":"#12243C","accent":"#3D89B1","motif":"hills"},
+  {"id":"punjab","name":"Punjab","label":"PUNJAB","paper":"#F6F8EE","ink":"#18261F","accent":"#197A49","motif":"stripe"},
+  {"id":"sindh","name":"Sindh","label":"SINDH","paper":"#F5F7F6","ink":"#1B2232","accent":"#90283B","motif":"ajrak"},
+  {"id":"kp","name":"Khyber Pakhtunkhwa","label":"KPK","paper":"#F2F7F1","ink":"#142C27","accent":"#197063","motif":"hills"},
+  {"id":"balochistan","name":"Balochistan","label":"BALOCHISTAN","paper":"#FFF8DE","ink":"#101C25","accent":"#B7872C","motif":"stripe"},
+  {"id":"gb","name":"Gilgit-Baltistan","label":"GILGIT-BALTISTAN","paper":"#F3F8FC","ink":"#183656","accent":"#416E9D","motif":"hills"},
+  {"id":"ajk","name":"Azad Jammu and Kashmir","label":"AJK","paper":"#F9F9EB","ink":"#122923","accent":"#458551","motif":"hills"},
+  {"id":"plain","name":"Plain","label":"","paper":"#F7F8F2","ink":"#172030","accent":"#B8C7CF","motif":"plain"}
+]

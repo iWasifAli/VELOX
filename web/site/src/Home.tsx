@@ -44,7 +44,7 @@ const features = [
     line: 'Make it yours',
     text: 'Choose your car, try a paint color and wheel finish, then drag to see it from every angle.',
     detail:
-      'Selected Civic X and 2007 Cultus entries have model studies. Other cars use a labeled body style. Add a text badge for the make or model.',
+      'Explore the Civic X, 2007 Cultus and 2011 Corolla XLi facelift studies. Other cars use a labeled body style. Try a regional plate on any car.',
   },
   {
     icon: Map,

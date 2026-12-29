@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { previewModel, artwork, search, civic, cultus, identity, modelYears, restore } from './catalog'
+import { previewModel, artwork, search, civic, corolla, cultus, identity, modelYears, restore } from './catalog'
 
 it('retains stable unique vehicle identities and valid model-year ranges', () => {
   const all = search('')
@@ -10,6 +10,17 @@ it('retains stable unique vehicle identities and valid model-year ranges', () =>
     expect(car.variants.length).toBeGreaterThan(0)
     expect(modelYears(car).at(-1)).toBe(car.from)
   }
+})
+it('scopes the Pakistani Corolla study to the 2011 facelift XLi', () => {
+  const { car, year, variant } = corolla
+  const matches = search('Toyota Corolla 2011 XLi')
+  expect(matches.length).toBeGreaterThanOrEqual(2)
+  expect(artwork(car, year, variant)?.asset).toBe('corolla-2011')
+  expect(artwork(car, year)).toBeUndefined()
+  expect(artwork(car, 2012, variant)).toBeUndefined()
+  expect(artwork(car, year, 'GLi 1.3 VVT-i')).toBeUndefined()
+  for (const m of matches.filter(m => m.car !== car))
+    expect(artwork(m.car, year, variant)).toBeUndefined()
 })
 it('matches the tenth generation precisely despite shared 2016 years', () => {
   const matches = search('civic x 2016 1.8 ORIEL')

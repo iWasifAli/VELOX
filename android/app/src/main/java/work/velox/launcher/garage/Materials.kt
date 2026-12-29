@@ -18,6 +18,8 @@ private class Split(val sha256: String, val runs: IntArray)
 private val reviewed = mapOf(
     "civic-x" to Split("190c89c178b72b9653bc355e10948b7913000d5c78b2921658a2d7a70271375b",
         intArrayOf(23760, -5952)),
+    "corolla-2011" to Split("8774d7f674e1cb4350d7baada30ee5c98d9bcaeb529bea7b7ced9c9a14cabf26",
+        intArrayOf(15408, -600, 15408, -600)),
     "coupe" to Split("31a6c6a5951b0c9521c1347efc1e20ee4df043996f3955f8110d059d902cfd85",
         intArrayOf(8208, -3564)),
     "cultus-2007" to Split("603470c53ef4908682073937ae0f6cdb4f1386737c3bc52edb3951ebd91f6f74",

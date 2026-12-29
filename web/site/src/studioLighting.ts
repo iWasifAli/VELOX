@@ -117,6 +117,7 @@ export function finish(material: THREE.MeshStandardMaterial) {
       material.metalness = 0.12
       break
     case 'Rubber':
+    case 'Tyre rubber':
     case 'Tyres':
       material.color.set(0x191b1d)
       material.roughness = 0.74
@@ -170,7 +171,7 @@ export function floorShadow(car: THREE.Object3D, size: THREE.Vector3, compact: b
   const point = new THREE.Vector3()
   car.updateMatrixWorld(true)
   car.traverse((mesh) => {
-    if (!(mesh instanceof THREE.Mesh) || !['Tyres', 'Rubber'].includes(mesh.material.name)) return
+    if (!(mesh instanceof THREE.Mesh) || !['Tyres', 'Rubber', 'Tyre rubber'].includes(mesh.material.name)) return
     const vertices = mesh.geometry.getAttribute('position')
     for (let i = 0; i < vertices.count; i++) {
       point.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrixWorld)

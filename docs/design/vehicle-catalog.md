@@ -32,9 +32,10 @@ Resolve the selected make, model, generation, market, year, facelift and optiona
 |---|---|
 | Local Honda Civic X (FC), 2016–2018, 1.8 Oriel i-VTEC CVT or unspecified trim | Civic X study, labeled work in progress. The quick pick is the white 2016 Oriel. |
 | Local Suzuki Cultus, 2007, unspecified trim only | First-generation study, labeled work in progress. The silver quick pick leaves the fuel system open. Both overlapping series must support this shared preview. |
-| All other selections, including another trim of either car | A clearly labeled generic 3D preview and corresponding poster for the selected body style. Preserve the real identity, year, optional variant and paint. |
+| Local Toyota Corolla X (E140) facelift, 2011, XLi 1.3 VVT-i only | [Pakistan facelift study](../../assets/vehicle-art/corolla-2011.md) in white. Exclude the overlapping pre-facelift. |
+| All other selections, including unsupported trims | A clearly labeled generic 3D preview and corresponding poster for the selected body style. Preserve the real identity, year, optional variant and paint. |
 
-Both studies await review. They cannot establish approved accuracy. Clear the previous viewer and poster as soon as the selection changes. Discard late results, including after restoring a saved selection.
+All three studies await review. They cannot establish approved accuracy. Clear the previous viewer and poster as soon as the selection changes. Discard late results, including after restoring a saved selection.
 
 ### Seven body styles
 
@@ -47,6 +48,10 @@ Prepare a self-contained **GLB** and matching compact **WebP** for each preview.
 Record independent permission for manufacturer logos. Allow removal and use plain text or omit the emblem when permission is unavailable. Keep personal badges private. A badge cannot establish that the underlying shape matches a model or grant access to vehicle data.
 
 Launch requires **100% generic fallback coverage** across all seven body styles, including selections that also have dedicated art. Verify assets, distribution rights, labels, paint and rendering. For every published claim of a real match, require a separate model and image review against actual references for that year, market and visible trim. Omit unapproved detailed artwork from the verified catalog and use its generic preview. Track further dedicated models and approval gaps as a separate backlog that can continue after launch.
+
+## Decorative plates
+
+[Regional styles](../../assets/vehicles/plate-styles.json) and [front and rear mounts](../../assets/vehicles/plates.json) are shared by both clients. Mounts use the original glTF metre coordinates with +Y up and −X forward. Use the same readable number on both sides. Keep personal text out of the asset, URLs, logs, telemetry, backup and public catalog. A plate is decorative and cannot establish registration or ownership. Android stores it with the individual local car. A website preview forgets it when changing vehicles or leaving the garage.
 
 ## Save and restore
 

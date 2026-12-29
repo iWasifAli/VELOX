@@ -53,9 +53,51 @@ class GarageFinishTest {
         assertEquals(Garage(), Preferences(GuestPreferences()).garage(catalog).first())
     }
 
+    @Test fun regionalPlateAndFaceliftScopeBelongToOneCarOnly() {
+        val study = catalog.corolla()
+        assertEquals("corolla-2011", catalog.preview(study).asset)
+        assertEquals("sedan", catalog.preview(study.copy(year = 2012)).asset)
+        assertEquals("sedan", catalog.preview(study.copy(variant = "")).asset)
+        assertEquals("sedan", catalog.preview(study.copy(variant = "GLi 1.3 VVT-i")).asset)
+        val plate = NumberPlate(upperPlate("test-01"), PlateRegion.Punjab)
+        assertEquals("TEST-01", plate.value)
+        assertFalse(plate.toString().contains(plate.value))
+        for (bad in listOf("", " ABC", "ABC-", "A  2", "ABC--5", "A/B", "A\nB", "ß", "Z".repeat(13)))
+            assertFalse(validPlate(upperPlate(bad)))
+        val original = Garage().save(study.copy(plate = plate)).save(catalog.cultus())
+        val garage = catalog.restore(original.encode())
+        assertEquals(plate, garage.main!!.plate)
+        assertNull(garage.cars.last().plate)
+        val cleared = garage.save(garage.main!!.copy(plate = null))
+        assertFalse(cleared.encode().contains(plate.value))
+        assertNull(catalog.restore(original.encode().replace("punjab", "invalid")).main!!.plate)
+        assertNull(catalog.restore(original.encode().replace("TEST-01", "A/B")).main!!.plate)
+    }
+
+    @Test fun plateGeometryKeepsTextUprightAndFacesOutwardOnEveryModel() {
+        val styles = org.json.JSONArray(assets.resolve("plate-styles.json").readText())
+        assertEquals(PlateRegion.entries.map { it.id }, (0 until styles.length()).map { styles.getJSONObject(it).getString("id") })
+        val mounts = JSONObject(assets.resolve("plates.json").readText())
+        val files = assets.resolve("models").listFiles()!!.filter { it.extension == "glb" }
+        assertEquals(files.map { it.nameWithoutExtension }.toSet(), mounts.keys().asSequence().toSet())
+        for (file in files) {
+            val output = plateMesh(mounts.getJSONObject(file.nameWithoutExtension), byteArrayOf(1,2,3))
+            assertEquals(output.capacity(), output.getInt(8))
+            assertEquals(0, output.capacity() % 4)
+            val start = 28 + output.getInt(12)
+            for (face in 0..1) {
+                val pos = start + face * 48
+                val sign = if (face == 0) -1f else 1f
+                assertTrue(sign * output.getFloat(pos) > 1f)
+                assertTrue(sign * (output.getFloat(pos + 8) - output.getFloat(pos + 20)) > .3f)
+                assertTrue(output.getFloat(pos + 28) > output.getFloat(pos + 4))
+            }
+        }
+    }
+
     @Test fun eachShippedBodyKeepsEveryIndexAndOnlySplitsItsWheelFaces() {
         val models = assets.resolve("models").listFiles()!!.filter { it.extension == "glb" }
-        assertEquals(9, models.size)
+        assertEquals(10, models.size)
         for (model in models) {
             val raw = model.readBytes()
             val studio = prepareMesh(model.nameWithoutExtension, raw)
@@ -95,7 +137,7 @@ class GarageFinishTest {
             .getJSONObject(accessor.getInt("bufferView")).getInt("byteOffset") + accessor.optInt("byteOffset")
         val parts = (0 until primitives.length()).map { primitives.getJSONObject(it) }
         fun name(part: JSONObject) = materials.getJSONObject(part.getInt("material")).getString("name")
-        val tyre = parts.single { name(it) in setOf("Rubber", "Tyres") }
+        val tyre = parts.single { name(it) in setOf("Rubber", "Tyres", "Tyre rubber") }
         fun coordinates(part: JSONObject) = accessors.getJSONObject(part.getJSONObject("attributes").getInt("POSITION"))
         val bounds = coordinates(tyre)
         val low = bounds.getJSONArray("min")

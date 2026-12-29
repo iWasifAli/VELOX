@@ -80,7 +80,11 @@ def circle(n=32):
 
 
 def build(name):
-    if name in ("civic-x", "cultus-2007"):
+    if name == "corolla-2011":
+        from corolla import build_corolla
+
+        H, length = build_corolla(surface, grid, tube, ring, mats)
+    elif name in ("civic-x", "cultus-2007"):
         from civic import build_civic
         from cultus import build_cultus
 
@@ -157,7 +161,7 @@ def poster(name, h, length):
     env.image = bpy.data.images.load(
         next(l.path for l in bpy.context.preferences.studio_lights if l.name == "studio.exr")
     )
-    if name in ("civic-x", "cultus-2007"):
+    if name in ("civic-x", "cultus-2007", "corolla-2011"):
         mapping = nt.nodes.new("ShaderNodeMapping")
         mapping.inputs["Rotation"].default_value[2] = 0.71
         nt.links.new(nt.nodes.new("ShaderNodeTexCoord").outputs["Generated"], mapping.inputs["Vector"])
@@ -204,7 +208,8 @@ def poster(name, h, length):
     bpy.ops.object.camera_add()
     cam = bpy.context.object
     sc.camera = cam
-    theta = radians(float(os.getenv("VELOX_ANGLE", "41" if name == "civic-x" else "38")))
+    angle = {"civic-x": "41", "corolla-2011": "43"}.get(name, "38")
+    theta = radians(float(os.getenv("VELOX_ANGLE", angle)))
     el = radians(float(os.getenv("VELOX_ELEVATION", "8")))
     target = Vector((-0.10, 0, h * 0.463))
     cam.location = target + Vector((-sin(theta) * cos(el), -cos(theta) * cos(el), sin(el))) * length * 2.55
@@ -214,7 +219,7 @@ def poster(name, h, length):
     bpy.ops.render.render(write_still=True)
 
 
-for name in sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else ("civic-x", "cultus-2007"):
+for name in sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else ("civic-x", "cultus-2007", "corolla-2011"):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     verts, faces, styles, mats = [], [], [], []
     dimensions = build(name)

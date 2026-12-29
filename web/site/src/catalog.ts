@@ -71,6 +71,14 @@ export const civic: Selection = {
   variant: '1.8 Oriel i-VTEC CVT',
   paint: 'White',
 }
+export const corolla: Selection = {
+  ...standard,
+  car: vehicles.find(car => car.make === 'Toyota' && car.model === 'Corolla' &&
+    car.generation === 'X (E140) facelift' && car.market === 'local' && car.from === 2011)!,
+  year: 2011,
+  variant: 'XLi 1.3 VVT-i',
+  paint: 'White',
+}
 // Both series were on sale in 2007. The quick pick intentionally leaves the engine unspecified.
 const series = vehicles.filter(
   (car) => car.make === 'Suzuki' && car.model === 'Cultus' && car.from <= 2007 && car.to >= 2007,

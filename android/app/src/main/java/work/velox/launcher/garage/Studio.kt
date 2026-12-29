@@ -35,12 +35,18 @@ import kotlin.math.*
 private data class Frame(
     val paint: Paint, val finish: PaintFinish = PaintFinish.Original,
     val wheels: WheelFinish = WheelFinish.Original, val yaw: Double = -.735, val tilt: Double = .22,
-    val zoom: Double = 1.0, val bright: Boolean = true
+    val zoom: Double = 1.0, val bright: Boolean = true, val plate: NumberPlate? = null
 )
 
 @Composable
 fun Studio(model: Preview, car: Choice, modifier: Modifier, still: () -> Unit) {
     var angle by remember { mutableStateOf(Frame(car.paint, car.finish, car.wheels)) }
+    // Coalesce rapid typing. Orbit and paint changes keep the same plate texture.
+    var plate by remember { mutableStateOf(car.plate) }
+    LaunchedEffect(car.plate) {
+        if (car.plate != null) delay(180)
+        plate = car.plate
+    }
     var failed by remember { mutableStateOf(false) }
     if (failed) {
         Text("3D unavailable on this panel. The reference image is still available.")
@@ -51,7 +57,7 @@ fun Studio(model: Preview, car: Choice, modifier: Modifier, still: () -> Unit) {
         AndroidView(
             factory = { ctx -> StudioTexture(ctx, model.asset) { failed = true } },
             modifier = Modifier.fillMaxSize(),
-            update = { it.update(angle.copy(paint = car.paint, finish = car.finish, wheels = car.wheels)) }
+            update = { it.update(angle.copy(paint = car.paint, finish = car.finish, wheels = car.wheels, plate = plate)) }
         )
         TextBadge(car)
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
@@ -108,7 +114,7 @@ internal fun HomeStudio(model: Preview, car: Choice, ready: (Boolean) -> Unit) {
             }
         },
         modifier = Modifier.fillMaxSize(),
-        update = { it.update(Frame(car.paint, car.finish, car.wheels)) }
+        update = { it.update(Frame(car.paint, car.finish, car.wheels, plate = car.plate)) }
     )
 }
 
@@ -186,7 +192,7 @@ private class StudioTexture(
                         if (closed) return
                         studio = preparePreview { resources ->
                             val engine = resources.own(Engine.create(Engine.Backend.OPENGL)) { it.destroy() }
-                            RendererSession(engine, resources).also { it.load(texture, mesh) }
+                            RendererSession(engine, resources) { context.plateModel(asset, it) }.also { it.load(texture, mesh) }
                         }
                     }
                     if (closed) return
@@ -242,7 +248,10 @@ private class StudioTexture(
     }
 }
 
-private class RendererSession(private val engine: Engine, private val cleanup: PreviewResources) {
+private class RendererSession(
+    private val engine: Engine, private val cleanup: PreviewResources,
+    private val plateModel: (NumberPlate) -> java.nio.ByteBuffer
+) {
     // Register every resource as it is created. Reverse order keeps dependent
     // objects alive until all consumers have been destroyed.
     private val entities = EntityManager.get()
@@ -269,7 +278,26 @@ private class RendererSession(private val engine: Engine, private val cleanup: P
     private var originalWheel: SurfaceValues? = null
     private var applied: Frame? = null
 
+    private var plateParts: PreviewResources? = null
+
+    private fun updatePlate(plate: NumberPlate?) {
+        if (plate == applied?.plate) return
+        plateParts?.close()
+        plateParts = null
+        if (plate == null) return
+        plateParts = preparePreview { parts ->
+            val faces = parts.own(checkNotNull(loader.createAsset(plateModel(plate)))) { loader.destroyAsset(it) }
+            check(faces.resourceUris.isEmpty())
+            resources.loadResources(faces)
+            faces.releaseSourceData()
+            parts.defer { scene.removeEntities(faces.entities) }
+            scene.addEntities(faces.entities)
+            parts
+        }
+    }
+
     fun load(texture: SurfaceTexture, model: StudioMesh) {
+        cleanup.defer { plateParts?.close() }
         val car = cleanup.own(checkNotNull(loader.createAsset(model.buffer))) { loader.destroyAsset(it) }
         originalBody = model.paint
         originalWheel = model.wheel
@@ -351,6 +379,7 @@ private class RendererSession(private val engine: Engine, private val cleanup: P
         camera.lookAt(x + horizontal * sin(frame.yaw), y + distance * sin(frame.tilt),
             z + horizontal * cos(frame.yaw), x, y, z, 0.0, 1.0, 0.0)
         camera.setExposure(if (frame.bright) 14f else 19f, 1f / 125f, 100f)
+        updatePlate(frame.plate)
         applyFinish(frame)
         if (!renderer.beginFrame(swap, System.nanoTime())) return false
         try { renderer.render(view) } finally { renderer.endFrame() }

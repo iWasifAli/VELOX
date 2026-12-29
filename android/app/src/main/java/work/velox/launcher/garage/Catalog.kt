@@ -39,7 +39,8 @@ data class Choice(
     val id: String = UUID.randomUUID().toString(),
     val finish: PaintFinish = PaintFinish.Original,
     val wheels: WheelFinish = WheelFinish.Original,
-    val badge: Badge = Badge.None
+    val badge: Badge = Badge.None,
+    val plate: NumberPlate? = null
 ) {
     val badgeText get() = when (badge) {
         Badge.None -> null
@@ -48,7 +49,7 @@ data class Choice(
     }
 
     fun appearanceOf(other: Choice) = copy(paint = other.paint, finish = other.finish,
-        wheels = other.wheels, badge = other.badge)
+        wheels = other.wheels, badge = other.badge, plate = other.plate)
 
     val appearance get() = "$paint · $finish paint · $wheels wheels"
     val title get() = "$year ${series.make} ${series.model}"
@@ -92,6 +93,10 @@ class Catalog(vehicles: String, artwork: String) {
         it.make == "Honda" && it.model == "Civic" && it.generation == "X (FC)" &&
             it.market == "local" && it.from == 2016
     }, 2016, "1.8 Oriel i-VTEC CVT")
+    fun corolla() = Choice(rows.single {
+        it.make == "Toyota" && it.model == "Corolla" && it.generation == "X (E140) facelift" &&
+            it.market == "local" && it.from == 2011
+    }, 2011, "XLi 1.3 VVT-i")
     fun cultus() = Choice(unspecified, 2007, paint = Paint.Silver)
 
     fun search(text: String, make: String = "", year: Int? = null): List<Match> {
@@ -147,10 +152,14 @@ class Catalog(vehicles: String, artwork: String) {
                 val id = row.optString("id")
                 if (year !in series.from..series.to || (trim.isNotEmpty() && trim !in series.variants) ||
                     id.isBlank()) return@mapNotNull null
+                val number = row.opt("plate") as? String
+                val region = PlateRegion.entries.find { it.id == row.opt("region") }
+                val plate = if (number != null && validPlate(number) && region != null)
+                    NumberPlate(number, region) else null
                 Choice(series, year, trim, color, id,
                     PaintFinish.entries.find { it.name == row.opt("finish") } ?: PaintFinish.Original,
                     WheelFinish.entries.find { it.name == row.opt("wheels") } ?: WheelFinish.Original,
-                    Badge.entries.find { it.name == row.opt("badge") } ?: Badge.None)
+                    Badge.entries.find { it.name == row.opt("badge") } ?: Badge.None, plate)
             }.distinctBy { it.id }
             Garage(cars, book.optString("primary").takeIf { id -> cars.any { it.id == id } })
         } catch (_: JSONException) { Garage() }
@@ -171,7 +180,8 @@ data class Garage(val cars: List<Choice> = emptyList(), val primary: String? = n
         cars.forEach { car ->
             rows.put(JSONObject().put("id", car.id).put("key", car.series.key)
                 .put("year", car.year).put("trim", car.variant).put("paint", car.paint.name)
-                .put("finish", car.finish.name).put("wheels", car.wheels.name).put("badge", car.badge.name))
+                .put("finish", car.finish.name).put("wheels", car.wheels.name).put("badge", car.badge.name)
+                .put("plate", car.plate?.value).put("region", car.plate?.region?.id))
         }
         return JSONObject().put("cars", rows).put("primary", primary.orEmpty()).toString()
     }
