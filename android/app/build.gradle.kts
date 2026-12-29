@@ -1,0 +1,90 @@
+import java.security.KeyFactory
+import java.security.interfaces.RSAPublicKey
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Public pin material only. Production signing secrets stay in the separate signing job.
+val feedRepo = providers.environmentVariable("UPDATE_REPOSITORY").orElse("iWasifAli/VELOX").get()
+val updatePem = providers.environmentVariable("UPDATE_PUBLIC_KEY_B64").orElse("").get()
+val signerPin = providers.environmentVariable("ANDROID_SIGNER_SHA256").orElse("").get().lowercase()
+require(feedRepo.matches(Regex("[A-Za-z0-9-]+/[A-Za-z0-9_.-]+")) && feedRepo.substringAfter('/') !in setOf(".", ".."))
+if (providers.environmentVariable("VELOX_REQUIRE_UPDATE_PINS").orNull == "true" ||
+    updatePem.isNotEmpty() || signerPin.isNotEmpty()) {
+    require(signerPin.matches(Regex("[0-9a-f]{64}"))) { "Missing or invalid ANDROID_SIGNER_SHA256" }
+    require(updatePem.isNotEmpty()) { "Missing UPDATE_PUBLIC_KEY_B64" }
+    val base64 = Base64.getDecoder()
+    val pem = base64.decode(updatePem).toString(Charsets.US_ASCII).trim().lines()
+    require(pem.first() == "-----BEGIN PUBLIC KEY-----" && pem.last() == "-----END PUBLIC KEY-----")
+    val der = base64.decode(pem.drop(1).dropLast(1).joinToString(""))
+    val key = KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(der)) as RSAPublicKey
+    require(key.modulus.bitLength() in 2048..8192)
+}
+
+val garageAssets = layout.buildDirectory.dir("generated/garageAssets")
+val bundleGarage by tasks.registering(Sync::class) {
+    into(garageAssets)
+    from(rootProject.file("../assets/vehicles")) {
+        include("pakistan.json", "artwork.json")
+        into("garage")
+    }
+    from(rootProject.file("../web/site/public/models")) {
+        include("*.webp", "*.glb")
+        into("garage/models")
+    }
+}
+
+android {
+    sourceSets.getByName("main").assets.srcDir(garageAssets)
+    namespace = "work.velox.launcher"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "work.velox.launcher"
+        buildConfigField("String", "UPDATE_REPOSITORY", "\"$feedRepo\"")
+        buildConfigField("String", "UPDATE_PUBLIC_KEY_B64", "\"$updatePem\"")
+        buildConfigField("String", "ANDROID_SIGNER_SHA256", "\"$signerPin\"")
+        minSdk = 28
+        targetSdk = 35
+        versionCode = providers.gradleProperty("versionCode").orElse("1").get().toInt()
+        versionName = providers.gradleProperty("versionName").orElse("0.0.1").get()
+        ndk { abiFilters += "arm64-v8a" }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+}
+
+tasks.named("preBuild") { dependsOn(bundleGarage) }
+
+kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.datastore:datastore-preferences:1.1.4")
+    implementation("androidx.work:work-runtime:2.10.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
+    implementation("androidx.activity:activity-ktx:1.10.1")
+    // The newer 1.77 renderer requires compile SDK 37. Keep the Java bindings paired on SDK 35.
+    implementation("com.google.android.filament:filament-android:1.70.0")
+    implementation("com.google.android.filament:gltfio-android:1.70.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
+}

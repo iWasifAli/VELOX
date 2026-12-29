@@ -1,0 +1,78 @@
+# VELOX Android launcher
+
+This is a private development build of the cockpit. It runs as a regular Android application and advertises an optional Home activity. No firmware changes, privileged access or overlay permissions are required. The app ID is `work.velox.launcher`.
+
+## Build locally
+
+Use JDK 17, Android SDK Platform 35, Build Tools 35.0.0 and Platform Tools. Set `JAVA_HOME` and `ANDROID_HOME` or configure the SDK with Android Studio. The first build needs access to Gradle, Google Maven and Maven Central.
+
+Run these commands in `android/` from a checkout with the Gradle wrapper. The build targets API 35, supports API 28 and later, and packages ARM64 native dependencies. Use an ARM64 test panel with a 64-bit Android installation.
+
+```sh
+./gradlew --max-workers=2 :app:testReleaseUnitTest
+./gradlew --max-workers=2 :app:lintRelease :app:assembleDebug
+./gradlew --max-workers=2 -PversionName=1.2.3 -PversionCode=1002003 :app:assembleRelease
+```
+
+The sample release version exercises the [versioned distribution contract](../tools/release/README.md). A normal development build defaults to version 0.0.1, code 1. The release output is one unsigned file at `app/build/outputs/apk/release/app-release-unsigned.apk`. Signing and publication belong to the protected pipeline. Never install an unsigned or unreviewed release in a vehicle.
+
+For a stationary test fixture, use a debug build and a device authorized for Android debugging. Verify regular launch first. Confirm access to the factory launcher, Android settings, camera and controls before choosing VELOX as Home. Keep an independent way to restore the previous Home app. Some head units lock this preference.
+
+```sh
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n work.velox.launcher/.MainActivity
+```
+
+## First drive through the interface
+
+- **Home** starts without an account, internet or GPS. Eight controls provide voice, dashboard, external map launch, music volume down and up, mute, play or pause and next. Android sends media keys to the active player. A dispatch message does not confirm playback. A fixed-volume device may require its own controls.
+- **GPS** is opt-in. While parked, tap Enable GPS and grant precise permission to use supplemental speed and parking checks. Approximate, missing, mock, stale and unreliable fixes cannot authorize parked controls. An em dash means unknown speed. No route or location history is saved. The dock remains available on GPS and parking prompts. When Android reports busy audio, the cockpit dismisses these prompts and blocks new permission requests.
+- **Apps and Settings** require sustained stationary evidence followed by explicit confirmation. The launcher lists installed activities and alternate Home apps. Up to three pins appear first in Apps. Android Home selection and Bluetooth open system settings. The dashboard exposes System Home at every width when one unambiguous system launcher is available, even without a GPS fix. A panel without such a launcher needs another way back to its factory interface.
+- **Appearance** offers six local instrument styles and system, day or night light modes. Settings also controls units, driver side and dock order. Preference changes apply to the latest layout in one local DataStore, including consecutive taps while a previous change is saving. The app disables Android cloud backup.
+- **Voice** uses the Android on-device recognizer when available on Android 12 or later. Grant microphone permission in parked Settings. Tap Voice to start or stop. Try “next song”, “turn it down”, “mute”, “unmute”, “pause”, “play” or “open maps”. Recognition ends on interruption or timeout. There is no continuous listening or cloud fallback.
+
+- **App updates** opens a parked page under Settings. The [updater](UPDATES.md) requires configured public verification pins and a signed release. The ordinary development build leaves online updates disabled.
+
+## Offline garage
+
+While parked, open **Settings → My garage**. Search by make, model, generation, year, body, trim or nickname. Urdu aliases such as `کلٹس` work offline. Filter by make or year to narrow results. Choose one of the matching generations, review its year and leave the trim unspecified if needed. Search does not silently choose a trim.
+
+- **White Honda Civic X 2016** preselects the 1.8 Oriel i-VTEC CVT.
+- **Silver Suzuki Cultus 2007** leaves the engine and trim open. Carburetor and EFI versions overlap that year.
+
+Quick picks create drafts. **Add to garage** persists a car on this panel. The first saved car becomes primary. Select another saved car to edit its appearance, make it primary or remove it. Removing the primary leaves Home neutral until another car is selected. This development build shares one local garage across people using the panel. It has no profile isolation, import or cloud synchronization.
+
+WebP images show the reference paint. **View in 3D** uses the bundled GLB to preview the six paints. Drag to orbit, pinch to zoom, switch lighting or reset the view. A matching Civic X or Cultus study requires the generation, market, year and trim specified in [artwork.json](../assets/vehicles/artwork.json). Other choices use a plainly labeled generic body preview. These are decorative models without live vehicle telemetry or manufacturer endorsement. Wide Home layouts show a small reference image with the primary car's name and selected paint.
+
+Gradle's `bundleGarage` task syncs the catalog and artwork manifest from [assets/vehicles](../assets/vehicles/) and models from [web/site/public/models](../web/site/public/models/). Keep these checkout paths available during builds. Android requires no site build or network access to use the garage.
+
+The Android renderer uses the paired Filament and gltfio 1.70.0 bindings. The proposed 1.77.3 AARs require compile SDK 37, so the current SDK 35 build uses the compatible Java bindings directly. A render worker handles one requested model, coalesces changes and stops drawing when idle. On low-RAM devices and panels reporting up to 2300 MiB, the target is capped at 640 pixels on the long edge and at most 20 redraws per second. Other devices cap the long edge at 1280 pixels. Active low-memory pressure, unsupported OpenGL ES or rendering failures retain access to the reference image. These limits need verification on a physical panel.
+
+## Safety and qualification
+
+The current adapter assumes no trusted gear signal. Its provisional GPS gate needs at least 12 independent readings spanning 15 seconds. Speed must stay at or below 0.2 m/s, speed uncertainty at or below 0.5 m/s, horizontal accuracy within 12 m and drift within 8 m. A gap longer than 2 seconds invalidates the window. Parking also requires a separate confirmation. A device without sufficiently reliable GPS retains its driving dock and may lack access to editing. Factory Park integration, measured thresholds and physical safety testing are required before supporting any panel.
+
+Run the [acceptance journeys](../docs/product/user-journeys.md) on a stationary rig. Test permission denial, stale fixes, movement, calls, focus loss, reverse takeover, external app return and process restart. Compare portrait and landscape layouts and both driver sides, including a 2 GB panel. Record hardware, firmware and results following the [qualification protocol](../docs/quality/performance.md).
+
+## Remaining work
+
+More dedicated models are deferred. Licensed badges, custom wheels, integrated offline navigation, owned media player, multi-profile protection, advanced assistant, paired devices and hosted services remain outstanding. Maps and media use Android handoff. The [release gates](../docs/quality/release-criteria.md) remain open.
+
+## Verification of this slice
+
+For the sample version, run the three CI tasks together followed by the same APK identity and alignment checks used in the release job. Put the SDK's `build-tools/35.0.0` directory on `PATH` first. The inspector uses Python 3.11 or later.
+
+```sh
+./gradlew --max-workers=2 -PversionName=1.2.3 -PversionCode=1002003 \
+  :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+PYTHONPATH=../tools/release python3 -B - <<'PY'
+from pathlib import Path
+from release import inspect
+apk = Path("app/build/outputs/apk/release/app-release-unsigned.apk")
+assert inspect(apk, "work.velox.launcher", "v1.2.3") == 28
+PY
+```
+
+Release tests cover GPS freshness, timing, movement, invalid input, unit conversions, dock order, pin capacity, exact local commands, interruptions, factory Home selection and concurrent edits to a temporary DataStore. Garage tests read the packaged catalog, verify both quick picks, round-trip saved cars and inspect all bundled GLB and WebP pairs. The release inspector accepted the unsigned APK. Inspection with `aapt` also confirmed API 35 targeting, both activity entry points, ARM64 native libraries and the absence of background location and overlay permissions. The initial release lint run reported 12 warnings and zero errors. Warnings cover the SDK-compatible WorkManager version, intentional exclusion of x86_64, the application-context updater singleton, conservative storage checks and Kotlin extension suggestions. No emulator, road or physical panel test has been performed.
+
+Use `app/build/reports/tests/testReleaseUnitTest/index.html` and `app/build/reports/lint-results-release.html` for the generated reports. Build outputs are ignored by version control.

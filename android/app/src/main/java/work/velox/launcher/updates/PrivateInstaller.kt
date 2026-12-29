@@ -1,0 +1,137 @@
+package work.velox.launcher.updates
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageInstaller
+import android.os.Build
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
+
+internal fun canSubmit(approved: Boolean, focused: Boolean, parked: Boolean, permitted: Boolean) =
+    approved && focused && parked && permitted
+
+internal class PrivateInstaller(
+    private val app: Context,
+    private val client: PanelUpdates,
+    private val prefs: SharedPreferences,
+    private val report: (String) -> Unit
+) {
+    private val installer get() = app.packageManager.packageInstaller
+    private val action = "${app.packageName}.INSTALL_RESULT"
+    val submitting = MutableStateFlow(false)
+    val busy get() = submitting.value
+    var confirm: ((Intent) -> Boolean)? = null
+
+    suspend fun submit(offer: UpdateOffer, allowed: () -> Boolean) {
+        if (busy || !allowed()) return
+        submitting.value = true
+        var submitted = false
+        var id = -1
+        try {
+            report("Verifying staged package…")
+            val checked = client.check()
+            if (checked != UpdateStatus.Downloaded(offer)) {
+                report("Update no longer ready. Check again before installing.")
+                return
+            }
+            withContext(Dispatchers.IO) {
+                val file = app.cacheDir.resolve("updates/velox.apk")
+                if (file.parentFile!!.usableSpace < offer.apkSizeBytes + 16L * 1024 * 1024) {
+                    report(UpdateStatus.StorageLow.description())
+                    return@withContext
+                }
+                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+                params.setAppPackageName(app.packageName)
+                params.setSize(offer.apkSizeBytes)
+                if (Build.VERSION.SDK_INT >= 31) {
+                    params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                }
+                id = installer.createSession(params)
+                installer.openSession(id).use { session ->
+                    session.openWrite("base.apk", 0, offer.apkSizeBytes).use { target ->
+                        require(file.verifiedCopy(offer) { bytes, count ->
+                            ensureActive()
+                            target.write(bytes, 0, count)
+                        })
+                        session.fsync(target)
+                    }
+                    // Never commit on stale eligibility, even if every byte was valid.
+                    if (client.latest() != UpdateStatus.Available(offer)) {
+                        report("Could not reconfirm the release. Check again.")
+                        return@withContext
+                    }
+                    val target = Intent(app, InstallReceiver::class.java).setAction(action)
+                    val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+                    val callback = PendingIntent.getBroadcast(
+                        app, id, target, PendingIntent.FLAG_UPDATE_CURRENT or mutable
+                    )
+                    withContext(Dispatchers.Main.immediate) commit@{
+                        if (!allowed()) {
+                            report("Park safely and retry installation.")
+                            return@commit
+                        }
+                        prefs.edit().putInt("session", id).putLong("submittedVersion", offer.versionCode).apply()
+                        session.commit(callback.intentSender)
+                        submitted = true
+                        report("Waiting for Android to complete installation.")
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            if (!submitted) report("Installation deferred. Park safely and retry.")
+            throw cancelled
+        } catch (_: IOException) {
+            report("Could not prepare the package. Check storage and retry.")
+        } catch (_: RuntimeException) {
+            report("Android could not accept the package. Check again.")
+        } finally {
+            if (!submitted) {
+                if (id >= 0) abandon(id)
+                submitting.value = false
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun receive(intent: Intent) {
+        val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        if (id < 0 || id != prefs.getInt("session", -1) || intent.action != action) return
+        val message = when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                val request = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                if (request != null && confirm?.invoke(request) == true) return
+                abandon(id)
+                "Approval deferred. Return to parked Settings to retry."
+            }
+            PackageInstaller.STATUS_SUCCESS -> "Android finished. Check the installed version on restart."
+            PackageInstaller.STATUS_FAILURE_ABORTED -> "Installation cancelled. Retry while parked."
+            PackageInstaller.STATUS_FAILURE_STORAGE -> UpdateStatus.StorageLow.description()
+            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> UpdateStatus.Incompatible.description()
+            else -> "Android declined the update. Check permissions and retry."
+        }
+        prefs.edit().remove("session").apply()
+        submitting.value = false
+        report(message)
+    }
+
+    private fun abandon(id: Int) {
+        try {
+            installer.abandonSession(id)
+        } catch (_: RuntimeException) {
+            // A committed or expired system session may already be outside the app's control.
+        }
+    }
+}
+
+class InstallReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        PanelUpdater.get(context).installer.receive(intent)
+    }
+}

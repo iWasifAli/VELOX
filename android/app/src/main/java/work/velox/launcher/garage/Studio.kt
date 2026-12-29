@@ -1,0 +1,258 @@
+package work.velox.launcher.garage
+
+import android.app.ActivityManager
+import android.content.Context
+import android.graphics.SurfaceTexture
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.Surface
+import android.view.TextureView
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.google.android.filament.*
+import com.google.android.filament.gltfio.*
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.*
+
+private data class Frame(
+    val paint: Paint, val yaw: Double = -.735, val tilt: Double = .22,
+    val zoom: Double = 1.0, val bright: Boolean = true
+)
+
+@Composable
+fun Studio(model: Preview, paint: Paint, modifier: Modifier, still: () -> Unit) {
+    var angle by remember { mutableStateOf(Frame(paint)) }
+    var failed by remember { mutableStateOf(false) }
+    if (failed) {
+        Text("3D unavailable on this panel. The reference image is still available.")
+        TextButton(onClick = still) { Text("Show image") }
+        return
+    }
+    Box(modifier) {
+        AndroidView(
+            factory = { ctx -> StudioTexture(ctx, model.asset) { failed = true } },
+            modifier = Modifier.fillMaxSize(),
+            update = { it.update(angle.copy(paint = paint)) }
+        )
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            detectTransformGestures { _, pan, scale, _ ->
+                angle = angle.copy(
+                    yaw = angle.yaw - pan.x * 5.0 / size.width.coerceAtLeast(1),
+                    tilt = (angle.tilt + pan.y * 2.0 / size.height.coerceAtLeast(1)).coerceIn(.04, 1.43),
+                    zoom = (angle.zoom * scale).coerceIn(.65, 2.4)
+                )
+            }
+        })
+    }
+    Text("Drag to orbit · Pinch to zoom")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { angle = Frame(paint) }) { Text("Reset view") }
+        TextButton(onClick = { angle = angle.copy(bright = !angle.bright) }) {
+            Text(if (angle.bright) "Soft light" else "Bright light")
+        }
+    }
+}
+
+// One worker owns the engine and surface. Coalesce touch input and never redraw an unchanged car.
+// Constructed only by AndroidView. The XML layout editor never inflates this texture.
+@android.annotation.SuppressLint("ViewConstructor")
+private class StudioTexture(
+    context: Context, private val asset: String, private val unavailable: () -> Unit
+) : TextureView(context), TextureView.SurfaceTextureListener {
+    private val manager = context.getSystemService(ActivityManager::class.java)
+    private val compact = manager.isLowRamDevice ||
+        ActivityManager.MemoryInfo().also(manager::getMemoryInfo).totalMem <= 2300L * 1024 * 1024
+    private var session: Session? = null
+    private var frame = Frame(Paint.White)
+
+    init { surfaceTextureListener = this }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!isHardwareAccelerated) post { unavailable() }
+    }
+
+    fun update(next: Frame) {
+        if (frame != next) {
+            frame = next
+            session?.request()
+        }
+    }
+
+    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+        session = Session(texture).also { it.resize(width, height) }
+    }
+    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
+        session?.resize(width, height)
+    }
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+        val active = session ?: return true
+        session = null
+        active.release()
+        return false // The worker releases the texture after it has drained the engine.
+    }
+
+    private inner class Session(private val texture: SurfaceTexture) {
+        private val worker = HandlerThread("Garage preview").apply { start() }
+        private val handler = Handler(worker.looper)
+        private var studio: RendererSession? = null
+        private val scheduled = AtomicBoolean(false)
+        private var skipped = 0
+        @Volatile private var closed = false
+        @Volatile private var latest = frame
+        @Volatile private var dimensions = 1 to 1
+
+        private val draw = object : Runnable {
+            override fun run() {
+                scheduled.set(false)
+                if (closed) return
+                try {
+                    val (w, h) = dimensions
+                    if (studio == null) {
+                        check(manager.deviceConfigurationInfo.reqGlEsVersion >= 0x30000)
+                        check(!ActivityManager.MemoryInfo().also(manager::getMemoryInfo).lowMemory)
+                        val bytes = context.assets.open("garage/models/$asset.glb").use { it.readBytes() }
+                        if (closed) return
+                        Gltfio.init()
+                        studio = RendererSession()
+                        studio!!.load(texture, bytes)
+                    }
+                    if (!closed && !studio!!.render(w, h, latest)) {
+                        if (++skipped < 5) requestFrame() else fail()
+                    } else skipped = 0
+                } catch (_: Exception) {
+                    fail()
+                } catch (_: LinkageError) {
+                    fail()
+                } catch (_: OutOfMemoryError) {
+                    fail()
+                }
+            }
+        }
+
+        fun resize(w: Int, h: Int) {
+            val scale = min(1f, (if (compact) 640f else 1280f) / max(w, h).coerceAtLeast(1))
+            dimensions = max(1, (w * scale).toInt()) to max(1, (h * scale).toInt())
+            texture.setDefaultBufferSize(dimensions.first, dimensions.second)
+            request()
+        }
+        fun request() {
+            latest = frame
+            requestFrame()
+        }
+        private fun requestFrame() {
+            if (!closed && scheduled.compareAndSet(false, true)) handler.postDelayed(draw, if (compact) 50L else 24L)
+        }
+        private fun fail() {
+            post { if (session === this) unavailable() }
+        }
+        fun release() {
+            closed = true
+            handler.removeCallbacks(draw)
+            handler.post {
+                try { studio?.close() } finally {
+                    texture.release()
+                    worker.quitSafely()
+                }
+            }
+        }
+    }
+}
+
+private class RendererSession {
+    private val engine = Engine.create(Engine.Backend.OPENGL)
+    private val scene = engine.createScene()
+    private val renderer = engine.createRenderer()
+    private val view = engine.createView()
+    private val entities = EntityManager.get()
+    private val eye = entities.create()
+    private val sun = entities.create()
+    private val camera = engine.createCamera(eye)
+    private val shaders = UbershaderProvider(engine)
+    private val loader = AssetLoader(engine, shaders, entities)
+    private val resources = ResourceLoader(engine)
+    private val sky = IndirectLight.Builder().irradiance(1, floatArrayOf(.83f, .88f, 1f))
+        .intensity(32_000f).build(engine)
+    private var asset: FilamentAsset? = null
+    private var swap: SwapChain? = null
+    private var output: Surface? = null
+    private var paint: MaterialInstance? = null
+
+    fun load(texture: SurfaceTexture, bytes: ByteArray) {
+        val surface = Surface(texture)
+        output = surface
+        swap = engine.createSwapChain(surface)
+        val buffer = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); rewind() }
+        val car = checkNotNull(loader.createAsset(buffer))
+        asset = car
+        check(car.resourceUris.isEmpty())
+        resources.loadResources(car)
+        paint = car.instance.materialInstances.firstOrNull { it.name == "Paint" }
+        check(paint?.material?.hasParameter("baseColorFactor") == true)
+        car.releaseSourceData()
+        scene.addEntities(car.entities)
+        LightManager.Builder(LightManager.Type.DIRECTIONAL)
+            .color(1f, .95f, .89f).direction(.48f, -1f, -.32f).intensity(95_000f).build(engine, sun)
+        scene.addEntity(sun)
+        scene.indirectLight = sky
+        renderer.clearOptions = Renderer.ClearOptions().apply {
+            clear = true
+            clearColor = floatArrayOf(.012f, .019f, .032f, 1f)
+        }
+        view.scene = scene
+        view.camera = camera
+    }
+
+    fun render(w: Int, h: Int, frame: Frame): Boolean {
+        val bounds = asset!!.boundingBox
+        val (x, y, z) = bounds.center.map { it.toDouble() }
+        val extent = bounds.halfExtent.max().toDouble()
+        val aspect = w.toDouble() / h
+        val fov = 24.0
+        val distance = 1.22 * extent / (tan(Math.toRadians(fov * .5)) * min(aspect, 1.8) * frame.zoom)
+        val horizontal = distance * cos(frame.tilt)
+        view.viewport = Viewport(0, 0, w, h)
+        camera.setProjection(fov, aspect, .04, 100.0, Camera.Fov.VERTICAL)
+        camera.lookAt(x + horizontal * sin(frame.yaw), y + distance * sin(frame.tilt),
+            z + horizontal * cos(frame.yaw), x, y, z, 0.0, 1.0, 0.0)
+        camera.setExposure(if (frame.bright) 14f else 19f, 1f / 125f, 100f)
+        val rgb = frame.paint.rgb
+        paint!!.setParameter("baseColorFactor", Colors.RgbaType.SRGB,
+            ((rgb shr 16) and 255) / 255f, ((rgb shr 8) and 255) / 255f, (rgb and 255) / 255f, 1f)
+        if (!renderer.beginFrame(swap!!, System.nanoTime())) return false
+        renderer.render(view)
+        renderer.endFrame()
+        return true
+    }
+
+    fun close() {
+        swap?.let(engine::destroySwapChain)
+        engine.flushAndWait()
+        output?.release()
+        asset?.let {
+            scene.removeEntities(it.entities)
+            loader.destroyAsset(it)
+        }
+        resources.destroy()
+        loader.destroy()
+        shaders.destroyMaterials()
+        shaders.destroy()
+        engine.destroyRenderer(renderer)
+        engine.destroyView(view)
+        engine.destroyScene(scene)
+        engine.destroyIndirectLight(sky)
+        engine.destroyCameraComponent(eye)
+        engine.destroyEntity(sun)
+        entities.destroy(eye)
+        entities.destroy(sun)
+        engine.destroy()
+    }
+}

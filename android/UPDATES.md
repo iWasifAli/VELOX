@@ -1,0 +1,37 @@
+# VELOX panel updates
+
+Use **Settings → App updates** while parked. A configured release shows the installed version, the last check, any newer signed version, its size, a link to release notes and download progress. Debug builds and builds without configured public pins show an unavailable channel. The working installation stays usable when a check fails.
+
+## What runs automatically
+
+The first foreground launch each process queues a check. Android WorkManager also schedules a connected check every 12 hours. A validated default network becoming available or switching between metered and unmetered service queues another check. Android can delay work. A sleeping or disconnected panel receives the offer on a later successful check. No account, panel ID or bearer token is required.
+
+Checks and downloads default to any connection, including mobile hotspots. Drivers can restrict downloads to unmetered networks or turn off automatic checks and downloads. Manual checks remain available. Pausing cancels a transfer and persists across process restarts. Resuming or retrying restarts a partial file from the beginning. A completed package is reused only after verification against the current offer. Low space, network interruption and rejection have separate recovery messages.
+
+## Configure a release
+
+See the [protected release procedure](../tools/release/README.md). Gradle reads these public environment values in the unsigned build job.
+
+| Variable | Purpose |
+|---|---|
+| `UPDATE_REPOSITORY` | GitHub owner and repository, default `iWasifAli/VELOX`. |
+| `UPDATE_PUBLIC_KEY_B64` | Single-line base64 of an RSA SubjectPublicKeyInfo public PEM, 2048–8192 bits. |
+| `ANDROID_SIGNER_SHA256` | SHA-256 of the single trusted Android signing certificate in DER form, 64 hexadecimal digits. |
+| `VELOX_REQUIRE_UPDATE_PINS` | Set to `true` in release CI to reject missing pins. |
+
+Keep both public values identical to those used by the protected signing job. Either pin supplied on its own fails configuration. Never provide a keystore, private key or password to Gradle. The signed notice cannot introduce a new trust anchor. Rotating either identity requires an explicit migration plan.
+
+## Verification and installation
+
+1. The client fetches `update.json` and its detached signature over HTTPS from the repository’s latest stable release. It verifies the original bytes with RSA SHA-256 before parsing any field. A mismatched pair gets one complete retry. Redirects are restricted to GitHub and its release asset hosts. The limits are 16 KiB for the notice and 1 KiB for the signature.
+2. Schema 1 requires the [published fields](../docs/architecture/contracts.md#stable-android-update-feed), an exact stable tag, full rollout, matching app and signer, an increasing Android version code, ARM64 support and a compatible minimum SDK. The client expects the release tool’s flat ASCII strings and decimal integers. This channel assumes every shipped stable version can migrate directly from all earlier supported versions. A breaking data migration needs a new eligibility rule before release.
+3. The app streams up to 256 MiB into private cache storage, reserving at least 16 MiB beyond the declared file size. It checks byte count, digest, package, version name and code, SDK, signing certificate and native ABI. Split and debuggable APKs are rejected. The verified file atomically replaces the previous staged file. Cache eviction can require another download.
+4. Installation starts only from the parked screen. Confirm there is no active guidance, call or factory warning. If Android requires permission to install from VELOX, grant it in Android and return to parked Settings. The driver must confirm again. Independent external navigation and factory overlays cannot always be detected by Android. The driver’s confirmation supplements ongoing location, focus and audio checks.
+5. The installer rechecks eligibility and the staged package, streams a second verified copy into a private PackageInstaller session and fetches the signed offer again before submission. Losing eligibility, parking, focus or permission blocks the handoff. On Android 12+ the app requests completion without an additional prompt where authorized. Android can still require confirmation. Only a matching session may open a system approval in the foreground while parked. Android controls an accepted session and cancellation is no longer guaranteed.
+6. On restart the running build code is compared with the submitted version. Recheck if the process was interrupted. A denial, offline service or missing package never authorizes a downgrade or browser fallback.
+
+## Verification scope
+
+Run `./gradlew --max-workers=1 :app:testReleaseUnitTest :app:lintRelease` in this directory. Offline tests use ephemeral RSA keys, in-memory release responses and temporary files. They exercise authorization gates, tampering, changed offers, interrupted transfers, metering, cache reuse and hardware compatibility.
+
+Before distribution, use the [update acceptance journey](../docs/product/user-journeys.md) on a stationary test panel with a private test identity. Confirm an actual signed upgrade preserves local data. Test loss of focus, moving GPS, active calls, guided routes, camera takeover, approval denial, interrupted sessions, metering changes and low storage. Verify package parsing, Android prompts, device-specific unattended eligibility and WorkManager timing on every supported firmware. Local tests do not establish those outcomes.

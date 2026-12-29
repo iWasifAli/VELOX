@@ -1,0 +1,282 @@
+package work.velox.launcher.updates
+
+import java.io.File
+import java.io.IOException
+import java.net.URI
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.Signature
+import java.util.Base64
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class PanelUpdatesTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private val pin = "ab".repeat(32)
+    private val current = AppIdentity("work.velox.launcher", "1.0.0", 1_000_000, pin, 28)
+    private val next = current.copy(versionName = "1.2.3", versionCode = 1_002_003)
+    private val expected = ByteArray(160_001) { it.toByte() }
+    private val hash = MessageDigest.getInstance("SHA-256").digest(expected).hex()
+    private val releases = "https://github.com/iWasifAli/VELOX/releases"
+    private val notice = "$releases/latest/download/update.json"
+    private val apkUrl = "$releases/download/v1.2.3/velox.apk"
+
+    // The same sorted fields and trailing newline as tools/release/release.py.
+    private val manifest = """
+        {
+          "apkSha256": "$hash",
+          "apkSizeBytes": 160001,
+          "apkUrl": "$apkUrl",
+          "channel": "stable",
+          "minSdk": 28,
+          "packageName": "work.velox.launcher",
+          "releaseNotesUrl": "$releases/tag/v1.2.3",
+          "rolloutPercent": 100,
+          "schemaVersion": 1,
+          "signerSha256": "$pin",
+          "versionCode": 1002003,
+          "versionName": "1.2.3"
+        }
+    """.trimIndent() + "\n"
+    private var raw = manifest.toByteArray()
+    private var signature = sign(raw)
+    private var payload = expected
+    private var inspected: AppIdentity? = next
+    private val calls = mutableListOf<String>()
+    private val server = Assets { url, consume ->
+        calls.add(url)
+        when (url) {
+            notice -> raw
+            "$notice.sig" -> signature
+            apkUrl -> payload
+            else -> error("Unexpected request")
+        }.inputStream().use(consume)
+    }
+
+    private fun client(
+        installed: AppIdentity = current,
+        arm64: Boolean = true,
+        assets: Assets = server,
+        folder: File = temp.root
+    ) = PanelUpdates(
+        feed = { StableFeed("iWasifAli/VELOX", publicKey(encodedKey), pin, installed, 28, arm64) },
+        directory = { folder },
+        inspect = { inspected },
+        assets = assets
+    )
+
+    private fun publish(json: String) {
+        raw = json.toByteArray()
+        signature = sign(raw)
+    }
+
+    @Test fun verifiesExactPublishedBytesAndStreamsIntoPrivateStorage() = runBlocking {
+        val updates = client()
+        val offer = (updates.check() as UpdateStatus.Available).offer
+        assertEquals(next.versionCode, offer.versionCode)
+        assertEquals("$releases/tag/v1.2.3", offer.releaseNotesUrl)
+        val progress = mutableListOf<Long>()
+        val result = updates.download(offer) { bytes, total ->
+            assertEquals(expected.size.toLong(), total)
+            progress.add(bytes)
+        }
+        assertEquals(UpdateStatus.Downloaded(offer), result)
+        assertEquals(listOf(notice, "$notice.sig", notice, "$notice.sig", apkUrl), calls)
+        assertEquals(listOf(65536L, 131072L, 160001L), progress)
+        assertArrayEquals(expected, temp.root.resolve("velox.apk").readBytes())
+    }
+
+    @Test fun stagingIsReverifiedOnEveryCheckAndBeforeSubmission() = runBlocking {
+        val updates = client()
+        val offer = (updates.check() as UpdateStatus.Available).offer
+        val staged = temp.newFile("velox.apk").apply { writeBytes(expected) }
+        assertEquals(UpdateStatus.Downloaded(offer), updates.check())
+        assertTrue(staged.verifiedCopy(offer) { _, _ -> })
+        assertEquals(UpdateStatus.Available(offer), updates.latest())
+        staged.writeBytes(ByteArray(expected.size))
+        assertFalse(staged.verifiedCopy(offer) { _, _ -> })
+        assertEquals(UpdateStatus.Available(offer), updates.check())
+        assertFalse(staged.exists())
+        staged.writeBytes(expected)
+        inspected = null
+        assertEquals(UpdateStatus.Available(offer), updates.check())
+        assertFalse(staged.exists())
+        assertFalse(apkUrl in calls)
+    }
+
+    @Test fun meteringIsRecheckedBeforeRequestingAnyApkBytes() = runBlocking {
+        val updates = client()
+        val offer = (updates.check() as UpdateStatus.Available).offer
+        try {
+            updates.download(offer, beforeTransfer = { throw CancellationException() })
+            fail("download started after cancellation")
+        } catch (_: CancellationException) {
+            assertFalse(apkUrl in calls)
+            assertTrue(temp.root.listFiles()!!.isEmpty())
+        }
+    }
+
+    @Test fun defaultAllowsMeteredAndManualControlsSurviveOptOut() {
+        val policy = UpdatePolicy()
+        assertTrue(policy.mayDownload(manual = false, metered = true))
+        val off = policy.copy(automatic = false)
+        assertFalse(off.mayDownload(manual = false, metered = false))
+        assertTrue(off.mayDownload(manual = true, metered = true))
+        for (manual in listOf(true, false)) {
+            assertFalse(policy.copy(unmetered = true).mayDownload(manual, metered = true))
+            assertTrue(policy.copy(unmetered = true).mayDownload(manual, metered = false))
+            assertFalse(policy.copy(paused = true).mayDownload(manual, metered = false))
+        }
+    }
+
+    @Test fun losingAnyHandoffConditionBlocksInstallation() {
+        assertTrue(canSubmit(true, true, true, true))
+        assertFalse(canSubmit(false, true, true, true))
+        assertFalse(canSubmit(true, false, true, true))
+        assertFalse(canSubmit(true, true, false, true))
+        assertFalse(canSubmit(true, true, true, false))
+    }
+
+    @Test fun retriesMixedLatestPairOnceAndRejectsPersistentMismatch() = runBlocking {
+        raw += ' '.code.toByte()
+        assertEquals(UpdateStatus.Rejected, client().check())
+        assertEquals(listOf(notice, "$notice.sig", notice, "$notice.sig"), calls)
+        val changed = Assets { url, consume ->
+            if (calls.size == 6) raw = manifest.toByteArray()
+            server.read(url, consume)
+        }
+        assertTrue(client(assets = changed).check() is UpdateStatus.Available)
+        assertEquals(8, calls.size)
+    }
+
+    @Test fun refusesSignedPolicyIdentityUrlAndFieldViolations() = runBlocking {
+        for ((from, to) in listOf(
+            "stable" to "preview", "100," to "99,", "work.velox" to "another.package",
+            pin to "c".repeat(64), "1002003" to "1002004", "1.2.3" to "01.2.3",
+            "velox.apk" to "other.apk", "/tag/" to "/download/", "VELOX" to "VELOX-other",
+            "160001" to "268435457", hash to "xyz", "1002003" to "\"1002003\"",
+            "{" to "{\"schemaVersion\":1,", "}" to ",\"extra\":1}"
+        )) {
+            publish(manifest.replace(from, to))
+            assertEquals("accepted $to", UpdateStatus.Rejected, client().check())
+        }
+        assertFalse(apkUrl in calls)
+    }
+
+    @Test fun enforcesInstalledVersionCertificateAndHardware() = runBlocking {
+        assertEquals(UpdateStatus.UpToDate, client(installed = next).check())
+        assertEquals(UpdateStatus.Rejected, client(installed = next.copy(versionCode = 2_000_000)).check())
+        assertEquals(UpdateStatus.Incompatible, client(arm64 = false).check())
+        publish(manifest.replace(": 28,", ": 35,"))
+        assertEquals(UpdateStatus.Incompatible, client().check())
+        calls.clear()
+        assertEquals(UpdateStatus.Rejected, client(current.copy(signerSha256 = "f".repeat(64))).check())
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun neverFollowsChangedOrFabricatedOffers() = runBlocking {
+        val updates = client()
+        val offer = (updates.check() as UpdateStatus.Available).offer
+        assertEquals(UpdateStatus.OfferChanged, updates.download(offer.copy(apkUrl = "https://example.org")))
+        publish(manifest.replace("1.2.3", "1.2.4").replace("1002003", "1002004"))
+        assertEquals(UpdateStatus.OfferChanged, updates.download(offer))
+        assertFalse(apkUrl in calls)
+    }
+
+    @Test fun rejectsWrongPackageOrSignerEvenWhenHashMatches() = runBlocking {
+        val updates = client()
+        val offer = (updates.check() as UpdateStatus.Available).offer
+        for (invalid in listOf(null, current, next.copy(signerSha256 = "c".repeat(64)),
+            next.copy(packageName = "different.app"), next.copy(minSdk = 27), next.copy(versionName = "2"))) {
+            inspected = invalid
+            assertEquals(UpdateStatus.Rejected, updates.download(offer))
+            assertTrue(temp.root.listFiles()!!.isEmpty())
+        }
+    }
+
+    @Test fun failedOrCancelledTransferNeverReplacesEarlierBuild() = runBlocking {
+        val updates = client()
+        val offer = (updates.check() as UpdateStatus.Available).offer
+        val staged = temp.newFile("velox.apk").apply { writeText("prior build") }
+        for (invalid in listOf(expected + 0, expected.copyOf(10), ByteArray(expected.size))) {
+            payload = invalid
+            assertEquals(UpdateStatus.Rejected, updates.download(offer))
+        }
+        payload = expected
+        try {
+            updates.download(offer) { _, _ -> throw CancellationException() }
+            fail("cancellation swallowed")
+        } catch (_: CancellationException) {
+            assertEquals("prior build", staged.readText())
+            assertEquals(listOf(staged), temp.root.listFiles()!!.toList())
+        }
+    }
+
+    @Test fun storageAndNetworkFailureAllowSafeRetry() = runBlocking {
+        val offer = (client().check() as UpdateStatus.Available).offer
+        val blocked = client(folder = temp.newFile())
+        assertEquals(UpdateStatus.StorageLow, blocked.download(offer))
+        assertFalse(apkUrl in calls)
+        val interrupted = client(assets = Assets { url, consume ->
+            if (url == apkUrl) {
+                consume(expected.copyOf(100).inputStream())
+                throw IOException()
+            }
+            server.read(url, consume)
+        })
+        assertEquals(UpdateStatus.Unavailable, interrupted.download(offer))
+        assertFalse(temp.root.resolve("velox.partial.apk").exists())
+        assertEquals(UpdateStatus.Downloaded(offer), client().download(offer))
+    }
+
+    @Test fun disabledOfflineAndOversizedResponsesAreDistinct() = runBlocking {
+        val disabled = PanelUpdates({ null }, { temp.root }, { null }, server)
+        assertEquals(UpdateStatus.Disabled, disabled.check())
+        assertTrue(calls.isEmpty())
+        assertEquals(UpdateStatus.Unavailable, client(assets = Assets { _, _ -> throw IOException() }).check())
+        signature = ByteArray(1025)
+        assertEquals(UpdateStatus.Rejected, client().check())
+        raw = ByteArray(16385)
+        assertEquals(UpdateStatus.Rejected, client().check())
+    }
+
+    @Test fun redirectsRemainOnGitHubHttpsAssetHosts() {
+        assertTrue(GitHubAssets.trusted(URI.create(apkUrl)))
+        assertTrue(GitHubAssets.trusted(URI.create("https://release-assets.githubusercontent.com/asset?sig=x")))
+        for (uri in listOf("http://github.com/a", "https://github.com.example.com",
+            "https://github.com:444", "https://github.com@malicious.org", "https://user@github.com")) {
+            assertFalse(GitHubAssets.trusted(URI.create(uri)))
+        }
+    }
+
+    @Test fun rejectsArchivesWithOnlyUnsupportedNativeLibraries() {
+        fun archive(vararg paths: String): File = temp.newFile().also { file ->
+            ZipOutputStream(file.outputStream()).use { zip ->
+                paths.forEach { zip.putNextEntry(ZipEntry(it)) }
+            }
+        }
+        assertTrue(supportsArm64(archive("classes.dex")))
+        assertFalse(supportsArm64(archive("lib/x86/a.so")))
+        assertTrue(supportsArm64(archive("lib/x86/a.so", "lib/arm64-v8a/a.so")))
+    }
+
+    companion object {
+        private val testKeys = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        private val encodedKey = Base64.getEncoder().run {
+            val pem = "-----BEGIN PUBLIC KEY-----\n${encodeToString(testKeys.public.encoded)}\n-----END PUBLIC KEY-----\n"
+            encodeToString(pem.toByteArray())
+        }
+        private fun sign(bytes: ByteArray) = Signature.getInstance("SHA256withRSA").run {
+            initSign(testKeys.private)
+            update(bytes)
+            sign()
+        }
+    }
+}

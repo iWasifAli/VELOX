@@ -1,0 +1,304 @@
+package work.velox.launcher
+
+import android.app.Application
+import android.content.Intent
+import android.location.Location
+import android.media.AudioManager
+import android.os.Build
+import android.speech.SpeechRecognizer
+import android.view.KeyEvent
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import java.io.IOException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+import work.velox.launcher.garage.Catalog
+import work.velox.launcher.garage.Garage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+data class Screen(
+    val layout: Layout = Layout(),
+    val catalog: Catalog? = null,
+    val catalogFailed: Boolean = false,
+    val garage: Garage = Garage(),
+    val page: Page = Page.Drive,
+    val motion: Motion = Motion(),
+    val volume: Int = 0,
+    val maximum: Int = 0,
+    val muted: Boolean = false,
+    val playing: Boolean = false,
+    val audioBusy: Boolean = false,
+    val listening: Boolean = false,
+    val preciseLocation: Boolean = false,
+    val applications: List<AppLink> = emptyList(),
+    val status: String? = null
+) {
+    val systemHome get() = applications.singleOrNull { it.home && it.system }
+}
+
+class Cockpit(app: Application) : AndroidViewModel(app) {
+    private val panel = Panel(app)
+    private val preferences = Preferences(app)
+    private val window = MotionWindow()
+    private val state = MutableStateFlow(Screen())
+    val screen = state.asStateFlow()
+    private var now: Screen
+        get() = state.value
+        set(value) { state.value = value }
+
+    private var foreground = false
+    private var confirmed = false
+    private var pending = Page.Settings
+    private var origin: Location? = null
+    private var stopGps: (() -> Unit)? = null
+    private var refresh: Job? = null
+    private var message: Job? = null
+    private var voice: SpeechRecognizer? = null
+    private var voiceTimeout: Job? = null
+    private var request = 0
+    private var launch: ((Intent) -> Unit)? = null
+
+    init {
+        viewModelScope.launch {
+            preferences.layouts.collect { now = now.copy(layout = it) }
+        }
+        viewModelScope.launch {
+            try {
+                val catalog = withContext(Dispatchers.IO) {
+                    fun read(name: String) = app.assets.open("garage/$name.json").bufferedReader().use { it.readText() }
+                    Catalog(read("pakistan"), read("artwork"))
+                }
+                preferences.garage(catalog).collect { now = now.copy(catalog = catalog, garage = it) }
+            } catch (_: IOException) {
+                now = now.copy(catalogFailed = true)
+            } catch (_: JSONException) {
+                now = now.copy(catalogFailed = true)
+            }
+        }
+    }
+
+    fun resume(start: (Intent) -> Unit) {
+        if (foreground) return
+        foreground = true
+        launch = start
+        stopGps = panel.observeGps { fix ->
+            if (!foreground) return@observeGps
+            val sample = fix?.sample(origin?.distanceTo(fix) ?: 0f)
+            if (sample == null) window.reset() else window.accept(sample, nowMs())
+            if (!window.observing) origin = null else if (origin == null) origin = fix
+            tick()
+        }
+        refresh = viewModelScope.launch {
+            launch {
+                val apps = panel.applications()
+                now = now.copy(applications = apps)
+            }
+            while (true) {
+                tick()
+                delay(250L)
+            }
+        }
+    }
+
+    fun pause() {
+        foreground = false
+        launch = null
+        refresh?.cancel()
+        stopGps?.invoke()
+        stopGps = null
+        window.reset()
+        origin = null
+        message?.cancel()
+        drive()
+        now = now.copy(motion = Motion(), status = null)
+    }
+
+    private fun tick() {
+        if (!panel.locationGranted) window.reset()
+        if (now.listening && !panel.microphoneGranted) stopListening()
+        val motion = window.current(nowMs())
+        if (!window.observing) origin = null
+        val busy = panel.busy
+        if (now.page.mustReturnToDrive(motion.stationary, busy)) drive()
+        if (busy && now.listening) stopListening()
+        now = now.copy(
+            motion = motion, preciseLocation = panel.locationGranted, playing = panel.playing,
+            audioBusy = busy, volume = panel.volume, maximum = panel.maximum, muted = panel.muted
+        )
+    }
+
+    fun notify(text: String) {
+        message?.cancel()
+        now = now.copy(status = text)
+        message = viewModelScope.launch {
+            delay(3800)
+            now = now.copy(status = null)
+        }
+    }
+
+    fun drive() {
+        confirmed = false
+        stopListening()
+        now = now.copy(page = Page.Drive)
+    }
+
+    private fun canEdit() = foreground && panel.locationGranted &&
+        !panel.busy && window.current(nowMs()).stationary
+
+    fun updateAllowed() = now.page == Page.Updates && confirmed && canEdit() && !now.listening
+
+    fun parked(action: () -> Unit) {
+        if (confirmed && canEdit()) action() else {
+            drive()
+            notify("Park safely to use this control")
+        }
+    }
+
+    fun open(page: Page) {
+        if (page == Page.Drive) return drive()
+        if (!foreground) return
+        stopListening()
+        val next = when {
+            !panel.locationGranted -> Page.Location
+            confirmed -> page
+            else -> Page.Parking
+        }
+        val busy = panel.busy
+        if (next.mustReturnToDrive(window.current(nowMs()).stationary, busy)) {
+            drive()
+            notify(if (busy) "Available after the call" else "Park safely and wait for 15 seconds of steady GPS")
+            return
+        }
+        if (next == Page.Parking) pending = page
+        if (next == Page.Location) confirmed = false
+        now = now.copy(page = next)
+    }
+
+    fun requestLocation(launchPermission: () -> Unit) {
+        if (!foreground || now.page != Page.Location) return
+        drive()
+        if (!panel.busy && !panel.locationGranted) launchPermission()
+    }
+
+    fun confirmParked() {
+        if (now.page == Page.Parking && canEdit()) {
+            stopListening()
+            confirmed = true
+            now = now.copy(page = pending)
+        } else drive()
+    }
+
+    fun save(update: (Layout) -> Layout) = parked {
+        viewModelScope.launch {
+            try {
+                preferences.save(update)
+            } catch (_: IOException) {
+                notify("Could not save. Check panel storage")
+            }
+        }
+    }
+
+    fun editGarage(change: (Garage) -> Garage) = parked {
+        val catalog = now.catalog ?: return@parked
+        if (now.page != Page.Garage) return@parked
+        viewModelScope.launch {
+            try {
+                preferences.editGarage(catalog, change)
+                notify("Garage saved on this panel")
+            } catch (_: IOException) {
+                notify("Could not save. Check panel storage")
+            }
+        }
+    }
+
+    // Keep the factory interface reachable even when this launcher has no GPS fix.
+    fun systemHome() {
+        val target = now.systemHome
+        if (foreground && target != null) panel.app(target)?.let { launch?.invoke(it) }
+    }
+
+    fun settings(home: Boolean) = parked { launch?.invoke(panel.settings(home)) }
+
+    fun select(link: AppLink) = parked {
+        panel.app(link)?.let { launch?.invoke(it) }
+            ?: notify("Shortcut unavailable")
+    }
+
+    fun press(key: Dock) {
+        if (!foreground) return
+        if (key == Dock.Home) return drive()
+        if (key == Dock.Maps) {
+            launch?.invoke(panel.maps())
+            return
+        }
+        if (key == Dock.Voice && now.listening) return stopListening()
+        if (panel.busy) return notify("Use call or factory controls")
+        when (key) {
+            Dock.Voice -> listen()
+            Dock.Louder -> adjust(AudioManager.ADJUST_RAISE)
+            Dock.Softer -> adjust(AudioManager.ADJUST_LOWER)
+            Dock.Mute -> adjust(AudioManager.ADJUST_TOGGLE_MUTE)
+            Dock.Play -> notify(panel.sendMedia(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+            Dock.Next -> notify(panel.sendMedia(KeyEvent.KEYCODE_MEDIA_NEXT))
+            else -> Unit
+        }
+    }
+
+    private fun adjust(direction: Int) {
+        notify(panel.adjust(direction))
+        tick()
+    }
+
+    private fun stopListening() {
+        request++
+        voiceTimeout?.cancel()
+        voice?.cancel()
+        voice?.destroy()
+        voice = null
+        now = now.copy(listening = false)
+    }
+
+    private fun listen() {
+        if (Build.VERSION.SDK_INT < 31 || !panel.voiceAvailable) {
+            notify("On-device speech unavailable. Use the dock")
+            return
+        }
+        if (!panel.microphoneGranted) {
+            notify("Allow voice in Settings while parked")
+            return
+        }
+        val started = ++request
+        now = now.copy(listening = true)
+        try {
+            voice = panel.listen result@{ phrase ->
+                if (started != request || !foreground) return@result
+                stopListening()
+                if (panel.busy || !panel.microphoneGranted) return@result
+                when (phrase?.let(::localCommand)) {
+                    LocalCommand.Louder -> press(Dock.Louder)
+                    LocalCommand.Quieter -> press(Dock.Softer)
+                    LocalCommand.Mute -> adjust(AudioManager.ADJUST_MUTE)
+                    LocalCommand.Unmute -> adjust(AudioManager.ADJUST_UNMUTE)
+                    LocalCommand.Play -> notify(panel.sendMedia(KeyEvent.KEYCODE_MEDIA_PLAY))
+                    LocalCommand.Pause -> notify(panel.sendMedia(KeyEvent.KEYCODE_MEDIA_PAUSE))
+                    LocalCommand.Next -> press(Dock.Next)
+                    LocalCommand.Home -> drive()
+                    LocalCommand.Maps -> press(Dock.Maps)
+                    null -> notify("Try “mute”, “next song” or “open maps”")
+                }
+            }
+            voiceTimeout = viewModelScope.launch {
+                delay(10_000)
+                if (request == started) stopListening()
+            }
+        } catch (_: RuntimeException) {
+            stopListening()
+            notify("On-device speech unavailable")
+        }
+    }
+}

@@ -1,0 +1,88 @@
+package work.velox.launcher
+
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.lifecycle.Lifecycle
+import work.velox.launcher.updates.PanelUpdater
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+class MainActivity : ComponentActivity() {
+    private val cockpit by viewModels<Cockpit>()
+    private val location = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        if (result[Manifest.permission.ACCESS_FINE_LOCATION] != true) {
+            cockpit.notify("Precise GPS unavailable. Driving controls still work")
+        }
+    }
+    private val microphone = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { allowed ->
+        cockpit.notify(if (allowed) "Tap Voice to speak" else "Microphone off. Use the dock")
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        PanelUpdater.start(application)
+        enableEdgeToEdge()
+        setContent {
+            val screen = cockpit.screen.collectAsStateWithLifecycle().value
+            BackHandler(enabled = screen.page != Page.Drive || screen.listening) { cockpit.drive() }
+            Dashboard(
+                screen, cockpit,
+                requestLocation = {
+                    cockpit.requestLocation {
+                        location.launch(arrayOf(
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                            Manifest.permission.ACCESS_FINE_LOCATION
+                        ))
+                    }
+                },
+                requestVoice = {
+                    cockpit.parked { microphone.launch(Manifest.permission.RECORD_AUDIO) }
+                }
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        cockpit.drive()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (hasWindowFocus()) activate()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) cockpit.pause()
+        else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) activate()
+    }
+
+    private fun activate() {
+        cockpit.resume { intent ->
+            try {
+                startActivity(intent)
+            } catch (_: ActivityNotFoundException) {
+                cockpit.notify("No compatible app installed")
+            } catch (_: SecurityException) {
+                cockpit.notify("Access restricted by this panel")
+            }
+        }
+    }
+
+    override fun onPause() {
+        cockpit.pause()
+        super.onPause()
+    }
+}
