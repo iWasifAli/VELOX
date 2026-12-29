@@ -73,7 +73,7 @@ fun Studio(model: Preview, car: Choice, modifier: Modifier, still: () -> Unit) {
     }
 }
 
-private fun Context.homeResourcesAvailable(): Boolean = try {
+internal fun Context.homeResourcesAvailable(): Boolean = try {
     val manager = getSystemService(ActivityManager::class.java)
     val power = getSystemService(PowerManager::class.java)
     val info = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)

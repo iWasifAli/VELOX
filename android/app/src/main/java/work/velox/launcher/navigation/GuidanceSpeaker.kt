@@ -53,6 +53,7 @@ class GuidanceSpeaker(context: Context) : Closeable {
     private var focus: AudioFocusRequest? = null
     internal val speaking get() = focus != null
     private var closed = false
+    internal val reviewPulse = work.velox.launcher.voice.VoicePulse()
     private var fuelDone: ((Boolean) -> Unit)? = null
     private var serial = 0L
     private val timeout = Runnable { stop() }
@@ -80,7 +81,13 @@ class GuidanceSpeaker(context: Context) : Closeable {
             if (engine.setAudioAttributes(attributes) != TextToSpeech.SUCCESS ||
                 engine.setVoice(selected) != TextToSpeech.SUCCESS) return
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) = Unit
+                override fun onStart(id: String?) = pulse(id)
+                override fun onRangeStart(id: String?, start: Int, end: Int, frame: Int) = pulse(id)
+                private fun pulse(id: String?) {
+                    main.post {
+                        if (id == serial.toString() && fuelDone != null && !closed) reviewPulse.sample(.85f)
+                    }
+                }
                 override fun onDone(id: String?) = finish(id)
                 @Suppress("OVERRIDE_DEPRECATION")
                 override fun onError(id: String?) = finish(id, failed = true)

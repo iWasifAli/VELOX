@@ -104,6 +104,8 @@ class Cockpit internal constructor(
     private var message: Job? = null
     internal val offline = work.velox.launcher.voice.OfflineSpeech(app, viewModelScope)
     private val wheel = VoiceButton()
+    internal var pulse = work.velox.launcher.voice.VoicePulse()
+        private set
     private var voice: SpeechRecognizer? = null
     private var voiceTimeout: Job? = null
     private var request = 0
@@ -744,6 +746,7 @@ class Cockpit internal constructor(
         if (!wakeReady(profile)) return notify("Wake off · Check phone and microphone access")
         val started = ++request
         val deadline = nowMs() + 5 * 60_000L
+        pulse = work.velox.launcher.voice.VoicePulse()
         wakeDriver = profile
         now = now.copy(listening = true, parkedHome = false)
         fun allowed() = request == started && wakeDriver == profile && nowMs() < deadline && wakeReady(profile)
@@ -754,7 +757,7 @@ class Cockpit internal constructor(
                 notify("Wake off · Time limit")
             }
         }
-        offline.listen(::allowed, ::cancelVoice, { text ->
+        offline.listen(pulse, ::allowed, ::cancelVoice, { text ->
             if (started != request) return@listen
             val valid = allowed()
             stopListening()
@@ -787,6 +790,7 @@ class Cockpit internal constructor(
         }
         val started = ++request
         val deadline = nowMs() + 10_000
+        pulse = work.velox.launcher.voice.VoicePulse()
         now = now.copy(listening = true)
         try {
             fun allowed() = request == started && nowMs() < deadline && foreground && !panel.busy && panel.microphoneGranted &&
@@ -827,8 +831,8 @@ class Cockpit internal constructor(
                     else -> notify("Try “mute”, “next song” or “scene Night drive”")
                 }
             }
-            if (Build.VERSION.SDK_INT >= 31 && system) voice = panel.listen(finish)
-            else offline.listen(::allowed, ::cancelVoice, finish)
+            if (Build.VERSION.SDK_INT >= 31 && system) voice = panel.listen(pulse, finish)
+            else offline.listen(pulse, ::allowed, ::cancelVoice, finish)
             voiceTimeout = viewModelScope.launch {
                 delay(10_000)
                 if (request == started) stopListening()

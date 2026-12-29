@@ -189,7 +189,7 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
         }
     }
 
-    private suspend fun recognize(allowed: () -> Boolean, interrupted: () -> Unit, wake: WakePhrase?): String? {
+    private suspend fun recognize(pulse: VoicePulse, allowed: () -> Boolean, interrupted: () -> Unit, wake: WakePhrase?): String? {
         val job = currentCoroutineContext().job
         check(enoughMemory() && EnglishModel.valid(folder, job::ensureActive))
         LibVosk.vosk_set_log_level(-1)
@@ -217,6 +217,7 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
                         check(n > 0)
                         remaining -= n
                         job.ensureActive()
+                        pulse.pcm(samples, n)
                         if (recognizer.acceptWaveForm(samples, n)) return offlineCommand(recognizer.result)
                     }
                     return null // No finalized utterance. Never act on a partial phrase.
@@ -225,14 +226,14 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
         }
     }
 
-    fun listen(allowed: () -> Boolean, interrupted: () -> Unit, result: (String?) -> Unit, wake: WakePhrase? = null) {
+    fun listen(pulse: VoicePulse, allowed: () -> Boolean, interrupted: () -> Unit, result: (String?) -> Unit, wake: WakePhrase? = null) {
         waiting = wake
         preparing = true
         listening = scope.launch(start = CoroutineStart.LAZY) {
             if (!engine.tryLock()) return@launch result(null)
             try {
                 val phrase = try {
-                    withContext(Dispatchers.IO) { recognize(allowed, interrupted, wake) }
+                    withContext(Dispatchers.IO) { recognize(pulse, allowed, interrupted, wake) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: LinkageError) { null } catch (_: Exception) { null }

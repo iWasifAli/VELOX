@@ -41,6 +41,8 @@ import work.velox.launcher.scenes.DriveActions
 import work.velox.launcher.media.MusicPage
 import work.velox.launcher.media.PlayingTrack
 import work.velox.launcher.garage.HomeVehicle
+import work.velox.launcher.voice.OrbFrame
+import work.velox.launcher.voice.rememberVoiceOrb
 
 @Composable
 fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestVoice: () -> Unit, pickMusic: () -> Unit) {
@@ -64,7 +66,8 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
             DashboardFrame(s, cockpit) { shallow ->
                 val route = cockpit.navigation.active
                 val compactRoute = shallow && s.page == Page.Drive && route != null
-                Header(s, cockpit, compactRoute)
+                val orb = rememberVoiceOrb(s, cockpit)
+                Header(s, cockpit, compactRoute, orb)
                 if (s.page == Page.Drive && !compactRoute) BoxWithConstraints(Modifier.fillMaxWidth()) {
                     TripProgress(cockpit, s.layout.miles, maxHeight < 116.dp)
                 }
@@ -81,7 +84,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (s.page) {
-                        Page.Drive -> if (route == null) Instruments(s, cockpit)
+                        Page.Drive -> if (route == null) Instruments(s, cockpit, orb)
                             else work.velox.launcher.navigation.GuidanceView(s, cockpit, route)
                         Page.Route -> work.velox.launcher.navigation.RoutePage(cockpit, s.layout.miles)
                         Page.Regions -> work.velox.launcher.navigation.RegionPage(cockpit)
@@ -147,7 +150,7 @@ private fun SmallControl(text: String, label: String, action: () -> Unit) {
 }
 
 @Composable
-private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean) {
+private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean, orb: OrbFrame?) {
     val assistant by cockpit.assistant.state.collectAsState()
     val prompt = assistant.confirm
     val confirmationId = assistant.confirmationId
@@ -159,11 +162,11 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean) {
         s.listening && cockpit.offline.preparing -> "Loading English… Tap Voice to cancel"
         s.listening && cockpit.offline.waiting != null -> "Mic on · Say “${cockpit.offline.waiting?.words}”"
         s.listening -> "Listening… Tap Voice to stop"
-        assistant.processing -> "${assistant.providerLabel} · Tap Voice to cancel"
+        assistant.processing -> "Thinking · ${assistant.providerLabel} · Tap Voice to cancel"
         else -> s.status
     }
     @Composable
-    fun RowScope.feedback(compact: Boolean) {
+    fun RowScope.feedback(compact: Boolean, showOrb: Boolean = true) {
         if (fuel != null) {
             val station = fuel.offer?.pick
             if (fuel.heard && station != null) {
@@ -174,14 +177,15 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean) {
                 }
             } else {
                 val state = if (station == null) "Finding fuel…" else "Reviewing stop…"
-                StatusLine(listOfNotNull(fuel.volume, state).joinToString(" · "), compact, Modifier.weight(1f))
+                StatusLine(listOfNotNull(fuel.volume, state).joinToString(" · "), compact, Modifier.weight(1f), orb)
             }
             TextButton(onClick = { cockpit.navigation.decideFuel(fuel, false) }) {
                 Text(if (fuel.heard) "No" else "Cancel")
             }
-        } else if (prompt == null) StatusLine(message, compact, Modifier.weight(1f))
+        } else if (prompt == null) StatusLine(message, compact, Modifier.weight(1f), orb)
         else {
             FilledTonalButton(modifier = Modifier.weight(1f), onClick = { cockpit.assistant.confirm(confirmationId) }) {
+                if (showOrb) orb?.Draw(Modifier.size(28.dp))
                 Text("${assistant.providerLabel} · " + work.velox.launcher.voice.labels.getValue(prompt) + "?", maxLines = 2)
             }
             TextButton(onClick = cockpit::cancelVoice) { Text("Cancel") }
@@ -195,7 +199,8 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean) {
         if (compactRoute) {
             val trip by cockpit.trips.screen.collectAsState()
             val controls = listOf(home, shared, s.phone.managed).count { it }
-            val reviewFits = canFitRouteReview(maxWidth.value.toInt(), controls, trip.recording,
+            val width = maxWidth.value.toInt()
+            val reviewFits = canFitRouteReview(width, controls, trip.recording,
                 LocalDensity.current.fontScale)
             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (trip.recording) Text("REC", Modifier.width(36.dp).semantics {
@@ -203,8 +208,11 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean) {
                 }, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, maxLines = 1)
                 if ((prompt != null || fuel != null) && !reviewFits) {
                     SmallControl("Cancel", "Cancel proposed action", cockpit::cancelVoice)
-                    Spacer(Modifier.weight(1f))
-                } else feedback(true)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        orb?.Draw(Modifier.size(28.dp))
+                    }
+                } else feedback(true, canFitRouteReview(width - 28, controls,
+                    trip.recording, LocalDensity.current.fontScale))
                 if (shared) SmallControl("Stop", "Stop sharing", cockpit::endPassengers)
                 if (home) SmallControl("System", "System Home", cockpit::systemHome)
                 if (s.phone.managed) SmallControl("Calls", "Call controls", cockpit::callControls)
@@ -254,9 +262,11 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean) {
 }
 
 @Composable
-private fun StatusLine(message: String?, compact: Boolean, modifier: Modifier) {
+private fun StatusLine(message: String?, compact: Boolean, modifier: Modifier, orb: OrbFrame?) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        if (!compact) {
+        if (orb != null) {
+            orb.Draw(Modifier.size(if (compact) 28.dp else 42.dp))
+        } else if (!compact) {
             Text(
                 "VELOX", letterSpacing = 3.sp, fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, maxLines = 1
@@ -289,7 +299,7 @@ private fun Clock() {
 }
 
 @Composable
-private fun Instruments(s: Screen, cockpit: Cockpit) {
+private fun Instruments(s: Screen, cockpit: Cockpit, orb: OrbFrame?) {
     val c = MaterialTheme.colorScheme
     val gps = when {
         !s.preciseLocation -> "Enable GPS"
@@ -334,7 +344,8 @@ private fun Instruments(s: Screen, cockpit: Cockpit) {
             ) {
                 val car = s.garage.main
                 val showCar = tall && car != null && s.catalog != null
-                if (showCar) HomeVehicle(car!!, s.catalog!!, Modifier.weight(1f),
+                if (orb != null && s.motion.stationary) orb.Draw(Modifier.weight(1f).fillMaxWidth())
+                else if (showCar) HomeVehicle(car!!, s.catalog!!, Modifier.weight(1f),
                     live = s.parkedHome && !s.layout.reducedMotion && !s.listening && !s.audioBusy)
                 else Text("MEDIA", color = c.primary, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                 PlayingTrack(cockpit.music, s.audioBusy, s.playing, tall)
@@ -343,7 +354,7 @@ private fun Instruments(s: Screen, cockpit: Cockpit) {
                     color = c.primary, trackColor = c.primary.copy(.15f), modifier = Modifier.fillMaxWidth()
                 )
                 Text(volumeLabel(s), color = c.onSurfaceVariant)
-                if (tall && !showCar) {
+                if (tall && !showCar && (orb == null || !s.motion.stationary)) {
                     Text(
                         if (s.audioBusy) "Use factory controls" else "Panel audio",
                         color = c.onSurfaceVariant, fontSize = 14.sp

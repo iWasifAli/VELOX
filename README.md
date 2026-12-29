@@ -36,6 +36,10 @@ These silent screen recordings show the development website. Select a preview to
 |---|---|
 | [![Animated VELOX cockpit theme comparison](docs/media/cockpit-preview.webp)](docs/media/cockpit.mp4) | [![Animated vehicle garage showing a white Honda Civic X with interactive paint](docs/media/garage-preview.webp)](docs/media/garage.mp4) |
 
+[**Watch the voice orb**](docs/media/voice.mp4) · 11 seconds · 1280 × 720 · silent
+
+The Android renderer uses cyan while you speak and violet while the assistant thinks or replies. This animation uses simulated speech levels. [Voice controls and privacy](android/VOICE.md) explains how the effect responds to microphone access, driving and reduced motion.
+
 ## Quick start
 
 Use Node.js 24 and npm. No API keys or Android SDK are needed to explore the website.

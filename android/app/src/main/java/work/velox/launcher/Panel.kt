@@ -151,7 +151,7 @@ class Panel(private val context: Application) {
     }
 
     @RequiresApi(31)
-    fun listen(onResult: (String?) -> Unit): SpeechRecognizer {
+    internal fun listen(pulse: work.velox.launcher.voice.VoicePulse, onResult: (String?) -> Unit): SpeechRecognizer {
         val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle?) {
@@ -159,10 +159,10 @@ class Panel(private val context: Application) {
             }
             override fun onError(error: Int) = onResult(null)
             override fun onReadyForSpeech(params: Bundle?) = Unit
-            override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBeginningOfSpeech() = pulse.sample(.45f)
+            override fun onRmsChanged(rmsdB: Float) = pulse.sample((rmsdB + 1f) / 12f)
             override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = Unit
+            override fun onEndOfSpeech() = pulse.sample(0f)
             override fun onPartialResults(partialResults: Bundle?) = Unit
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })

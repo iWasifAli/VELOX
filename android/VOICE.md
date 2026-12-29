@@ -2,6 +2,14 @@
 
 Tap **Voice** and speak one short command after the listening indicator appears. Tap again to cancel. Touch controls remain available without microphone access, a compatible recognizer or internet. Online interpretation starts disabled.
 
+## Read the voice indicator
+
+The cyan liquid-metal orb follows the level of an active voice command. It uses Android recognition callbacks or the existing offline sample buffer. Waiting for a wake phrase keeps the microphone notice visible without animating ambient sound. The indicator stores no recordings and requests no extra permission.
+
+Violet marks the assistant’s turn. A slow pulse accompanies processing. A visible suggestion has a separate response animation. Spoken fuel-stop reviews can also follow word timing from the panel’s speech engine. Text suggestions do not turn on audio playback. Use the action label and cancel button to review a proposal. The orb never confirms it.
+
+While stationary, a wide dashboard can show a larger orb in the media area. The compact indicator leaves room for speed, guidance and the dock. A tight route header prioritizes the review and cancel controls. **Reduce motion** keeps the signal static. The renderer targets up to 15 frames per second on the compact tier and 24 on other panels. Verify sustained performance on the intended hardware.
+
 ## Use a steering-wheel voice button
 
 This shortcut starts off for every driver. While parked and unlocked, select your personal profile, grant microphone access in Settings and make sure Android on-device recognition or the offline English fallback is available. Choose **Enable wheel voice button** under **Steering-wheel voice button**. You can disable it in the same place. This setting stays with the driver on this panel and is excluded from layout backup.

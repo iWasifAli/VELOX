@@ -18,6 +18,12 @@ The first visible touch response belongs within the 100 ms target. Show it befor
 
 Reduced motion uses direct state changes or a short opacity transition. Disable camera sweeps, parallax, looping glows, spring travel and animated introductions. Keep state information, direct manipulation while parked and confirmation behavior equivalent.
 
+### Voice turns
+
+During an active command, cyan follows microphone energy. During processing, violet moves slowly. During a reply, violet follows spoken timing where available and uses a separate motion pattern for visible suggestions. Keep the label, action and cancel control legible with color removed. Never feed passive wake audio into the effect. A large view belongs on the stationary dashboard. Reduce it to a compact indicator in motion and omit it when the route review needs the space.
+
+Verify on each supported tier with a quiet pause, a loud command, a provider delay, a proposal, a spoken route review and cancellation. Repeat with reduced motion, an incoming call and a locked screen. Check that the last microphone peak cannot drive a reply and that no animation continues behind an interruption.
+
 ## Interruption order
 
 1. Factory safety functions preempt every VELOX view. Do not replay interrupted actions or introductions when the factory returns control.
