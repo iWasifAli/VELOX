@@ -200,6 +200,8 @@ done
 
 For database integration tests, follow the [backend guide](backend/README.md) and use an isolated PostgreSQL instance. Run [the connected browser test](tools/test-connected) to exercise pairing, guest admission, requests and revocation through the local Rust API. The test substitutes an identity service and panel client. [Regional compiler tests](tools/navigation/README.md) use synthetic roads. Verify the full hosted and physical journeys against the [release criteria](docs/quality/release-criteria.md) and [40 non-functional requirements](docs/quality/non-functional-requirements.md).
 
+[Main branch CI and deployment](docs/operations/deploy.md) checks the public site, static preview, passenger client and Android build. A successful current run can deploy the site to Vercel when the production environment is configured.
+
 ## Updates and recovery
 
 1. **First install.** After an approved APK becomes available, install it once while parked. The [configured website](web/site/README.md#publish-a-stable-apk) checks the signed notice, APK digest and release metadata. Downloads stay disabled in the static preview.
