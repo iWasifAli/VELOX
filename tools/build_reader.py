@@ -94,6 +94,11 @@ for path in sorted((ROOT / 'docs').rglob('*.md')):
         key = rel.name
     load(path.relative_to(ROOT), key, group, labels.get(key, ''))
 
+# Keep vehicle studies accessible from the catalog when the reader is offline.
+for path in sorted((ROOT / 'assets/vehicle-art').glob('*.md')):
+    if path.name != 'README.md':
+        load(path.relative_to(ROOT), 'vehicle-art-' + path.stem, 'Reference', '')
+
 specs=[]
 for f in sorted((ROOT/'specs').glob('*/spec.md')):
     n = f.parent.name.split('-')[0]

@@ -12,6 +12,6 @@ Original procedural study of the 2011 Pakistan-market Toyota Corolla XLi 1.3 VVT
 
 Warm white paint, black handles and mirror housings, plain fog inserts, pressed-style wheel covers and no sunroof are study choices. Exact XLi wheel covers, rear-light internals and mirror trim still need comparison with an identified 2011 local vehicle. The right-hand steering wheel, seat backs, mirror and dashboard are interior cues seen through the tinted windows. This is an exterior asset.
 
-The wheelbase is 2.600 m. Wheel centres use X = −1.345 and +1.255 m. The front and rear plate surfaces are centred on Z = 0 in glTF with +Y up. The front uses X = −2.292 and Y = 0.410 m. The rear uses X = +2.244 and Y = 0.764 m. Each plain region is 0.460 × 0.124 m. Place flat overlays 0.002 m farther outward with matching front and rear normals. Check the overlays in both renderers.
+The wheelbase is 2.600 m. Wheel centres use X = −1.345 and +1.255 m. The front and rear plate surfaces are centred on Z = 0 in glTF with +Y up. The front uses X = −2.292 and Y = 0.410 m. The rear uses X = +2.244 and Y = 0.764 m. Each plain region is 0.460 × 0.124 m. The flat overlays sit 0.003 m farther outward, with matching front and rear normals. Check the overlays in both renderers.
 
 Use Blender 4.3 with the shared generator and pass `corolla-2011`. The generator uses the existing cubic station and sampling utilities in `civic.py`. The production assets require visual, technical and rights reviews.
