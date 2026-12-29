@@ -32,6 +32,7 @@ adb shell am start -n work.velox.launcher/.MainActivity
 - **Voice** uses the Android on-device recognizer when available on Android 12 or later. Grant microphone permission in parked Settings. Tap Voice to start or stop. Try “next song”, “turn it down”, “mute”, “unmute”, “pause”, “play” or “open maps”. Recognition ends on interruption or timeout. There is no continuous listening or cloud fallback.
 
 - **Trips and parking** offers [manual trips, local summaries and a parking spot](TRIPS.md). A timer and measured distance accompany GPS speed.
+- **Sound presets** controls a [session-scoped equalizer](SOUND.md) on supported local playback outputs.
 - **Link driver account** opens [phone QR or email-code sign-in](PANEL_LINK.md) on configured, securely locked panels. The ordinary development build leaves linking disabled.
 - **App updates** opens a parked page under Settings. The [updater](UPDATES.md) requires configured public verification pins and a signed release. The ordinary development build leaves online updates disabled.
 

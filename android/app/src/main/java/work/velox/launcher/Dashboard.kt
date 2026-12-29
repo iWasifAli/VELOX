@@ -35,6 +35,7 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 import work.velox.launcher.garage.GaragePage
 import work.velox.launcher.updates.UpdatePage
+import work.velox.launcher.audio.SoundPage
 import work.velox.launcher.media.MusicPage
 import work.velox.launcher.media.PlayingTrack
 import work.velox.launcher.garage.HomeVehicle
@@ -86,6 +87,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                         Page.Updates -> UpdatePage(cockpit)
                         Page.Trips -> work.velox.launcher.trip.TripPage(s.layout.miles, cockpit)
                         Page.Library -> MusicPage(cockpit, pickMusic)
+                        Page.Sound -> SoundPage(cockpit)
                         Page.Location -> PermissionCard(
                             "GPS speed and parking",
                             "While stopped, allow precise GPS for speed and parking checks. Locations stay on this panel.",

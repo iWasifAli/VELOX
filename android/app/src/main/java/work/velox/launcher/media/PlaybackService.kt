@@ -12,21 +12,31 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommands
+import work.velox.launcher.audio.SoundTuning
+import work.velox.launcher.audio.localSessionId
 
 // Library browsing is local to the parked screen. The system receives transport access only.
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
+    private val soundOwner = Any()
     private lateinit var session: MediaLibrarySession
 
     override fun onCreate() {
         super.onCreate()
         val media = DefaultMediaSourceFactory(DataSource.Factory { ContentDataSource(this) })
         val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
-        val player = ExoPlayer.Builder(this).setMediaSourceFactory(media).build().apply {
+        val localPlayer = ExoPlayer.Builder(this).setMediaSourceFactory(media).build().apply {
             setAudioAttributes(audio, true)
             setHandleAudioBecomingNoisy(true)
         }
-        session = MediaLibrarySession.Builder(this, player, object : MediaLibrarySession.Callback {
+        val tuning = SoundTuning.get(application)
+        localPlayer.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                val local = player.currentMediaItem != null && player.playbackState != Player.STATE_IDLE
+                tuning.bind(soundOwner, localSessionId(localPlayer.audioSessionId, local))
+            }
+        })
+        session = MediaLibrarySession.Builder(this, localPlayer, object : MediaLibrarySession.Callback {
             override fun onConnect(
                 session: MediaSession, controller: MediaSession.ControllerInfo
             ): MediaSession.ConnectionResult {
@@ -49,6 +59,7 @@ class PlaybackService : MediaLibraryService() {
             (controllerInfo.uid == Process.SYSTEM_UID && controllerInfo.isTrusted) }
 
     override fun onDestroy() {
+        SoundTuning.get(application).bind(soundOwner, null)
         session.player.release()
         session.release()
         super.onDestroy()

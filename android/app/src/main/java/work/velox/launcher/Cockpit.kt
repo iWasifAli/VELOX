@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import work.velox.launcher.garage.Catalog
 import work.velox.launcher.garage.Garage
+import work.velox.launcher.audio.SoundTuning
 import work.velox.launcher.media.Music
 import work.velox.launcher.media.Transport
 import kotlinx.coroutines.delay
@@ -52,6 +53,7 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
     val music = Music.get(app)
     val trips = Trips(RoomJournal(app, "local"), viewModelScope)
     private val keyguard = app.getSystemService(KeyguardManager::class.java)
+    val tuning = SoundTuning.get(app)
     private val preferences = Preferences(app)
     private val window = MotionWindow()
     private val state = MutableStateFlow(Screen())
@@ -162,6 +164,7 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
     }
 
     fun drive() {
+        if (now.page == Page.Sound) tuning.cancelPreview()
         confirmed = false
         trips.clearPosition()
         stopListening()
@@ -172,6 +175,17 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
         !panel.busy && window.current(nowMs()).stationary
 
     fun musicAllowed() = now.page == Page.Library && confirmed && canEdit() && !now.listening
+
+    fun recallPreset(id: String): String = when {
+        !foreground || panel.busy || now.listening -> "Sound changes unavailable right now."
+        !music.screen.value.local -> "Play VELOX music to use sound presets."
+        else -> tuning.recall(id)
+    }
+
+    fun openFactorySound() = parked {
+        tuning.cancelPreview()
+        launch?.invoke(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS))
+    }
 
     fun transport(command: Transport) {
         if (!foreground) return
