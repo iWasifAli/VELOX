@@ -1,0 +1,88 @@
+# Feature Specification — Contextual voice assistant
+
+**Feature directory** `specs/008-ai-assistant`\
+**Created** 2026-12-29\
+**Status** Draft\
+**Input** Let a driver operate the cockpit conversationally, choose an AI provider and verify it from Settings without needing a VELOX account.
+
+## User Scenarios & Testing
+
+### User Story 1 - Use voice without connectivity (Priority: P1)
+
+I can press the microphone button to control playback and sound in a tunnel. I can choose a wake phrase if my panel supports local listening.
+
+**Why this priority** Voice basics should work before sign-in and remain available when a hotspot drops.
+
+**Independent Test** With no credentials or network, activate by touch and supported steering-wheel control, then repeat with wake detection enabled and disabled.
+
+**Acceptance Scenarios**
+
+1. **Given** no provider, **When** I say “Turn it down” after activation, **Then** VELOX lowers the applicable volume one step and confirms the result locally.
+2. **Given** an unsupported offline request, **When** I ask for live conditions, **Then** VELOX states the limitation without fabricating an answer or disabling touch controls.
+3. **Given** denied microphone permission, **When** I press voice, **Then** I see how to enable it while parked and can return immediately to the dashboard.
+
+### User Story 2 - Choose and test a provider (Priority: P1)
+
+As a parked driver, I want one way to check credentials, server availability and the model I plan to use.
+
+**Why this priority** A reachable server can still reject the chosen model or credential.
+
+**Independent Test** Test each provider with valid and intentionally unusable settings in a private profile. Inspect the outbound test content and visible diagnostic messages.
+
+**Acceptance Scenarios**
+
+1. **Given** a selected model, **When** I tap Test API once, **Then** a small neutral request verifies a usable response and shows provider, model, result and time.
+2. **Given** a rejected credential, **When** the test completes, **Then** I see a suggested correction with the key concealed, and my previously working configuration stays intact.
+3. **Given** an unresponsive provider, **When** I cancel or the test times out, **Then** the test stops without sending the request elsewhere.
+4. **Given** a reachable Ollama server permitting keyless access, **When** the selected model responds, **Then** setup succeeds without an unrelated credential.
+
+### User Story 3 - Combine requests and follow up (Priority: P1)
+
+I ask “Find a petrol station on my route, avoid a big detour, and turn the music down.” After hearing a suggestion, I can say “What about the next one?” or cancel.
+
+**Why this priority** A compound request can mix harmless adjustments with changes that require approval.
+
+**Independent Test** Run the example during guidance with two candidate stops, then repeat with no results, a changed route and a lost connection.
+
+**Acceptance Scenarios**
+
+1. **Given** a suitable station, **When** the assistant responds, **Then** music is quieter and the driver hears the station and added travel time before any route change.
+2. **Given** a pending stop, **When** the driver asks for another, **Then** the assistant replaces the proposal and only a fresh spoken or tapped confirmation applies it.
+3. **Given** no suitable station, **When** volume has changed successfully, **Then** VELOX reports both outcomes without repeating the volume change.
+
+### Edge Cases
+
+- A passenger, recording or wake phrase alone cannot authorize private changes.
+- A call, profile switch, changed target, cancellation or expired prompt invalidates pending confirmations.
+- Late provider responses cannot resume a cancelled action. A retry must not place a second call.
+
+## Requirements
+
+### Functional Requirements
+
+- **FR-001** VELOX MUST offer push-to-talk, supported steering-wheel activation and optional on-device wake detection with visible listening, processing, cancellation and microphone-off states. Suspend the assistant during calls.
+- **FR-002** Local commands MUST cover volume steps, mute, playback, next track, Home and cancellation offline. Retain one-touch operation if voice fails.
+- **FR-003** Each profile MUST support one active provider and model chosen from OpenAI, Gemini, Claude, Ollama or a compatible custom endpoint. Allow server address and provider-specific credentials where required. Explain destination, possible provider charges and shared context before enabling access.
+- **FR-004** Configuration, testing and credential removal MUST require parked, unlocked access. Credentials MUST stay on the panel apart from authentication to the chosen destination. Exclude them from sync, diagnostics, exports, prompts and admin views. Never transfer credentials automatically to another host.
+- **FR-005** The one-tap test MUST distinguish connectivity, authorization, model and usage-limit errors when known. Report inconclusive results honestly. Never send contacts, trip data or recorded audio as test content.
+- **FR-006** Online assistance MUST be opt-in and activated per interaction. Authorize a provider and context categories while parked and unlocked. In motion, send only the necessary, previously authorized context to that destination. Defer any new disclosure permission until parked. Never transmit ambient wake listening or silently switch providers.
+- **FR-007** Support contextual destinations and place search, playback, calls, sound, scenes and dashboard actions. Ask about ambiguity. Apply ordinary reversible actions directly. Confirm outgoing calls, elective active route edits and sharing against the precise proposed action.
+- **FR-008** Enforce parked unlock for private changes, exports and sharing even after voice confirmation. Reject unsupported vehicle operations. Report actual outcomes with short driving responses.
+
+### Key Entities
+
+- **Provider selection** — driver, destination, model, credential status and last test.
+- **Interaction** — activation, temporary context, requested actions and verified results.
+- **Pending confirmation** — one proposed action tied to its driver and target.
+
+## Success Criteria
+
+### Measurable Outcomes
+
+- **SC-001** All six offline command categories work with connectivity disabled and no configured provider.
+- **SC-002** All five provider choices support a single-action test without leaking private test data.
+- **SC-003** No cancelled, stale or unconfirmed consequential action executes in the compound-request tests.
+
+## Assumptions
+
+Advanced features depend on the chosen model. [Safety](../014-safety-privacy/spec.md), [calling](../007-bluetooth-calling/spec.md) and [scene](../009-drive-scenes/spec.md) restrictions apply equally to voice and touch.

@@ -1,0 +1,12 @@
+# Keep project skills, exclude private agent state and local credentials.
+.agents/*
+!.agents/skills/
+.env
+.env.*
+!.env.example
+local.properties
+*.jks
+*.keystore
+__pycache__/
+.venv/
+/build/

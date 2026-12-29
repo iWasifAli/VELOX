@@ -1,0 +1,81 @@
+# Feature Specification — Panel compatibility and performance
+
+**Feature directory** `specs/015-device-compatibility`\
+**Created** 2026-12-29\
+**Status** Draft\
+**Input** Give drivers of aftermarket Android panels a dependable everyday cockpit and an honest account of what works on their particular hardware and firmware.
+
+## User Scenarios & Testing
+
+### User Story 1 - Know what the panel can do (Priority: P1)
+
+A driver installing VELOX wants to discover whether calls, radio, sound tuning and the Home button will work before relying on them.
+
+**Why this priority** Two panels with similar displays can expose completely different controls.
+
+**Independent Test** Compare a unit that allows default Home selection with a locked launcher that provides only factory Bluetooth and sound screens.
+
+**Acceptance Scenarios**
+
+1. **Given** a panel allowing launcher selection, **When** the user chooses VELOX as Home, **Then** pressing Home returns to the cockpit and a parked option explains how to restore the original launcher.
+2. **Given** a locked Home setting, **When** the driver opens VELOX, **Then** it works as an ordinary app and reports that the panel controls its own Home button.
+3. **Given** a factory-only equalizer, **When** the driver selects sound tuning, **Then** VELOX labels and opens that screen where available without claiming a sound change.
+
+### User Story 2 - Drive on a modest panel (Priority: P1)
+
+**Why this priority** The time to reach a control matters more than keeping a high-detail car on screen.
+
+**Independent Test** On the least powerful supported panel, cold-start and resume with an offline route, local audio and the most demanding available theme. Repeat under sustained load.
+
+**Acceptance Scenarios**
+
+1. **Given** slow vehicle asset loading, **When** the dashboard starts, **Then** essential controls work independently of the car, online services and phone connection.
+2. **Given** sustained visual load, **When** performance falls, **Then** reflections, shadows, resolution and motion can reduce through to a still car while navigation and essential controls stay usable.
+3. **Given** portrait, horizontal or ultrawide displays, **When** the driver changes driving side or units while parked, **Then** controls stay readable and reachable and the new preferences survive wake.
+
+### User Story 3 - Recover after a firmware or permission change (Priority: P2)
+
+**Why this priority** Previously available integrations can disappear without warning during ownership.
+
+**Independent Test** Remove a permission, disconnect a phone and simulate an updated panel with a missing factory shortcut. Repeat discovery after restoring access.
+
+**Acceptance Scenarios**
+
+1. **Given** a formerly live signal, **When** it becomes stale, **Then** the display shows unknown and no longer implies a verified vehicle state.
+2. **Given** a restored capability, **When** the driver rechecks support, **Then** the report distinguishes newly available controls from those still requiring a factory app or permission.
+
+### Edge Cases
+
+- An unknown panel may expose a feature without proving that its control works. Keep the feature unverified until the outcome is observable.
+- A supported panel can be outside a live-data coverage area. Report regional availability separately from device support.
+- No eligible parking signal means restricted editing stays locked. Explain the reason without offering a motion bypass.
+
+## Requirements
+
+### Functional Requirements
+
+- **FR-001** The public compatibility list MUST identify tested panel and firmware combinations, available display formats, launch mode, test date and limitations. Unknown combinations MUST remain unverified.
+- **FR-002** To qualify for core support, a panel MUST provide reliable Home or app operation, navigation, local audio, essential touch controls and unobstructed factory safety handoffs. Optional integrations MUST be reported separately.
+- **FR-003** Setup and Settings MUST distinguish direct control, read-only status, factory handoff, missing permission, temporary unavailability and unsupported or unverified functions. Offer a recheck after relevant changes.
+- **FR-004** Report support for Bluetooth calling and music roles, player and radio control, sound tuning, steering-wheel actions, projection shortcuts, positioning, parking evidence, voice and available door or light status. Never imply successful execution without confirmation.
+- **FR-005** VELOX MUST adapt to landscape, portrait and ultrawide panels, left- or right-hand driving layouts, English labels, km/h or mph, and regional clock and temperature formats.
+- **FR-006** Each theme MUST retain a usable low-detail presentation and reduced-motion option. On capable devices target 60 frames per second where sustainable. Preserve audio, navigation and input priority during visual degradation.
+- **FR-007** Panel qualification MUST document startup, resume, touch response and guidance performance under concurrent audio and graphics load. Record the validated source, minimum stationary interval and freshness threshold for each parking signal. Test the boundaries and verify camera and warning priority during start, wake and interruptions. Mark panels without a safe setup path as limited and identify unavailable functions.
+
+### Key Entities
+
+- A **panel configuration** groups model, firmware, display and tested connections.
+- A **capability report** maps each function to verified behavior, limitations and available alternatives.
+
+## Success Criteria
+
+### Measurable Outcomes
+
+- **SC-001** On the lowest supported configuration, usable Home appears within 2 seconds of cold application start and 500 milliseconds of resume, excluding panel boot time.
+- **SC-002** Essential touches show feedback within 100 milliseconds. Animated guidance sustains at least 30 frames per second with local playback active.
+- **SC-003** Every tested display and driving-side combination keeps all essential actions reachable without scrolling. No tested unavailable feature falsely indicates success.
+- **SC-004** Every listed configuration passes the core checks and documents its verified optional capabilities.
+
+## Assumptions
+
+The owner's 2025 aftermarket panel is a candidate for testing. Its model, firmware, memory and capabilities remain unverified. See [launcher](../001-launcher-dashboard/spec.md), [themes](../002-themes-personalization/spec.md) and [safety](../014-safety-privacy/spec.md).
