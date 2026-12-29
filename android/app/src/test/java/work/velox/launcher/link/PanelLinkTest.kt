@@ -278,6 +278,15 @@ class PanelLinkTest {
         assertTrue(calls.all { it.auth == bearer })
     }
 
+    @Test fun delayedGuestActionsRecheckParkingBeforeUsingTheConnection() = runBlocking {
+        saved = Credential(panel, bearer)
+        val catalog = listOf(SharedTrack("item_1", "Song", "Artist"))
+        expect(LinkProblem.Denied) { client.start("Car", catalog) { false } }
+        expect(LinkProblem.Denied) { client.invite(session) { false } }
+        expect(LinkProblem.Denied) { client.guest(session, guest, true) { false } }
+        assertTrue(calls.isEmpty())
+    }
+
     @Test fun refusesPathsEmptyOrDuplicateCatalogAndHandlesLimits() = runBlocking {
         saved = Credential(panel, bearer)
         val track = SharedTrack("song_01","Song","Artist")

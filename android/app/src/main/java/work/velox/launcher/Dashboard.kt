@@ -83,6 +83,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                         Page.Drive -> Instruments(s, cockpit)
                         Page.PanelCheck -> work.velox.launcher.compatibility.PanelCheck(s, cockpit)
                         Page.Garage -> GaragePage(s, cockpit)
+                        Page.Passengers -> work.velox.launcher.passenger.PassengerPage(cockpit)
                         Page.Account -> work.velox.launcher.link.PanelLinkPage(cockpit)
                         Page.Updates -> UpdatePage(cockpit)
                         Page.Trips -> work.velox.launcher.trip.TripPage(s.layout.miles, cockpit)
@@ -121,12 +122,20 @@ private fun Header(s: Screen, cockpit: Cockpit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val home = s.page == Page.Drive && s.systemHome != null
         val compact = maxWidth < 560.dp
-        val stack = compact && home
+        val sharing by cockpit.passengers.screen.collectAsState()
+        val shared = s.page == Page.Drive && sharing.session != null
+        val stack = compact && (home || shared)
         Column {
-            if (stack) StatusLine(message, compact, Modifier.fillMaxWidth())
+            if (stack) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                StatusLine(message, compact, Modifier.weight(1f))
+                if (shared) TextButton(onClick = cockpit::endPassengers) { Text("Stop sharing") }
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (!stack) StatusLine(message, compact, Modifier.weight(1f))
                 if (s.page == Page.Drive) {
+                    if (shared && !stack) {
+                        TextButton(onClick = cockpit::endPassengers) { Text("Stop sharing") }
+                    }
                     if (home) {
                         TextButton(onClick = cockpit::systemHome) { Text("System Home") }
                         if (stack) Spacer(Modifier.weight(1f))

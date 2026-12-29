@@ -204,6 +204,15 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
         }))
     }
 
+    val passengers = work.velox.launcher.passenger.PassengerHost(
+        getApplication(), music, viewModelScope, { trips.running }, ::passengersAllowed,
+        { !panel.busy }
+    )
+
+    fun passengersAllowed() = now.page == Page.Passengers && confirmed && canEdit() && !now.listening
+
+    fun endPassengers() = passengers.stop()
+
     fun linkAllowed() = now.page == Page.Account && confirmed && canEdit() && !now.listening
 
     fun updateAllowed() = now.page == Page.Updates && confirmed && canEdit() && !now.listening
@@ -282,7 +291,10 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
         !now.listening && keyguard?.isKeyguardLocked == false
 
     fun finishTrip() {
-        if (journalAllowed()) trips.finish()
+        if (journalAllowed()) {
+            endPassengers()
+            trips.finish()
+        }
     }
 
     fun shareTrip(chooser: Intent) {

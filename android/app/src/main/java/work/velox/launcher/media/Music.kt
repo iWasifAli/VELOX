@@ -19,6 +19,8 @@ import androidx.media3.session.SessionToken
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import java.util.UUID
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.IOException
 
@@ -54,7 +56,14 @@ class Music private constructor(private val app: Application) : Player.Listener 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val storage = Storage(app)
     private val prefs by lazy { app.getSharedPreferences("music-v1", Context.MODE_PRIVATE) }
-    private val writes = Channel<MusicBook>(Channel.CONFLATED)
+    private data class Snapshot(val version: Long, val book: MusicBook)
+    private val writes = Channel<Snapshot>(Channel.CONFLATED)
+    private val persisted = MutableStateFlow(0L to true)
+    private var revision = 0L
+
+    private fun persistBook(book: MusicBook) {
+        writes.trySend(Snapshot(++revision, book))
+    }
     private var player: MediaController? = null
     private var ticker: Job? = null
     private var scanJob: Job? = null
@@ -81,9 +90,14 @@ class Music private constructor(private val app: Application) : Player.Listener 
 
     init {
         scope.launch(Dispatchers.IO) {
-            for (book in writes) {
-                if (!prefs.edit().putString("book", book.encode()).commit())
-                    withContext(Dispatchers.Main) { message("Music changes could not be saved. Check panel storage.") }
+            for (snapshot in writes) {
+                val saved = try {
+                    prefs.edit().putString("book", snapshot.book.encode()).commit()
+                } catch (_: RuntimeException) { false }
+                persisted.value = snapshot.version to saved
+                if (!saved) withContext(Dispatchers.Main) {
+                    message("Music changes could not be saved. Check panel storage.")
+                }
             }
         }
         scope.launch {
@@ -171,14 +185,24 @@ class Music private constructor(private val app: Application) : Player.Listener 
         }
     }
 
-    fun update(book: MusicBook) {
+    internal fun editQueue(expected: MusicBook, edit: QueueEdit) {
+        if (current.book !== expected) return message("The queue changed. Try again.")
+        val active = player?.currentMediaItemIndex?.takeIf { it >= 0 && current.local }
+        update(expected.queued(edit.apply(expected.queue)), active?.let { edit.newIndex(expected, it) })
+    }
+
+    fun update(book: MusicBook) = update(book, null)
+
+    private fun update(book: MusicBook, editedIndex: Int?) {
         if (!current.ready) return
         val old = current.book
         if (old == book) return
         current = current.copy(book = book)
-        writes.trySend(book)
+        persistBook(book)
+        if (old.copy(decisions = book.decisions) == book) return
         val id = current.cursor.track
-        if (current.local && id != null && (id !in book.queue || book.tracks[id]?.available != true)) {
+        if (current.local && (editedIndex == -1 ||
+                id != null && (id !in book.queue || book.tracks[id]?.available != true))) {
             player?.pause()
             player?.clearMediaItems()
             current = current.copy(playing = false, playRequested = false, duration = 0)
@@ -186,15 +210,16 @@ class Music private constructor(private val app: Application) : Player.Listener 
         } else if (current.local && old.playable().map { it.id } != book.playable().map { it.id }) {
             val controller = player ?: return
             val items = book.playable()
-            val index = items.indexOfFirst { it.id == id }
+            val was = old.playable()
+            val occurrence = was.take(controller.currentMediaItemIndex.coerceAtLeast(0)).count { it.id == id }
+            val index = editedIndex ?: items.indices.filter { items[it].id == id }.getOrNull(occurrence) ?: -1
             if (index >= 0) {
                 // Preserve playback, current position and shuffle order for ordinary queue additions.
-                val was = old.playable()
-                if (items.take(was.size) == was) controller.addMediaItems(items.drop(was.size).map(::item))
+                if (editedIndex == null && items.take(was.size) == was) controller.addMediaItems(items.drop(was.size).map(::item))
                 else controller.setMediaItems(items.map(::item), index, controller.currentPosition.coerceAtLeast(0))
             }
         }
-        if (id != null && id !in book.queue) {
+        if (id != null && (editedIndex == -1 || id !in book.queue)) {
             current = current.copy(cursor = current.cursor.copy(track = null, position = 0))
             persistPosition()
         }
@@ -206,19 +231,46 @@ class Music private constructor(private val app: Application) : Player.Listener 
         return MediaItem.Builder().setMediaId(track.id).setUri(track.id).setMediaMetadata(metadata).build()
     }
 
-    fun play(track: Track, queue: List<String>, resume: Boolean = false, allowed: () -> Boolean) {
+    // Main-thread decision, with one durable write for both queue and receipt. The
+    // network may retry after an uncertain response, even if the driver edited the queue.
+    suspend fun passengerRequest(
+        session: UUID, request: UUID, song: String?, active: () -> Boolean
+    ): Boolean? {
+        if (!current.ready || !active()) return null
+        if (current.book.outcome(session, request) == null) {
+            val readable = song != null && current.book.tracks[song]?.available == true &&
+                withContext(Dispatchers.IO) { storage.readable(song) }
+            if (!active()) return null
+            val controller = player
+            val supported = current.local && !current.connecting && controller != null &&
+                controller.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) &&
+                controller.playbackState in setOf(Player.STATE_READY, Player.STATE_BUFFERING) &&
+                controller.currentMediaItem != null
+            update(current.book.decide(session, request, song?.takeIf { readable && supported }))
+        } else if (!persisted.value.second) persistBook(current.book)
+        val target = revision
+        val saved = persisted.first { it.first >= target }.second
+        if (!saved || !active()) return null
+        return current.book.outcome(session, request)
+    }
+
+    fun clearDecisions(session: UUID) {
+        if (current.book.decisions?.session == session) update(current.book.copy(decisions = null))
+    }
+
+    fun play(track: Track, queue: List<String>, resume: Boolean = false, occurrence: Int = 0, allowed: () -> Boolean) {
         if (current.connecting || !track.available || !allowed()) return
         val epoch = ++connectionEpoch
         fun start(controller: MediaController) {
             if (!allowed()) return
             val book = current.book.queued(queue)
             val songs = book.playable()
-            val index = songs.indexOfFirst { it.id == track.id }
+            val index = songs.indices.filter { songs[it].id == track.id }.getOrNull(occurrence) ?: -1
             if (index < 0) return message("Song unavailable. Refresh the library.")
             val position = if (resume && current.cursor.track == track.id) current.cursor.position else 0
             current = current.copy(book = book, local = true, message = "", picture = null,
                 cursor = current.cursor.copy(track = track.id, position = position))
-            writes.trySend(book)
+            persistBook(book)
             controller.setMediaItems(songs.map(::item), index, position)
             controller.shuffleModeEnabled = current.cursor.shuffle
             controller.repeatMode = current.cursor.loop.playerMode()

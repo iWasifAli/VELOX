@@ -34,6 +34,12 @@ class Storage(private val app: Context) {
     private val resolver = app.contentResolver
     private val fields = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
 
+    fun readable(song: String) = try {
+        val uri = Uri.parse(song)
+        uri.scheme == "content" && uri.authority == AUTHORITY &&
+            resolver.openAssetFileDescriptor(uri, "r")?.use { true } == true
+    } catch (_: IOException) { false } catch (_: RuntimeException) { false }
+
     // Music is the only owner of persistent, read-only external-storage tree grants.
     // An interrupted scan or failed book write can leave a grant with no Forget button.
     fun reconcile(saved: List<Folder>): Boolean = try {

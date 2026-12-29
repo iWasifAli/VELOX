@@ -27,12 +27,15 @@ data class Cursor(
     val track: String? = null, val position: Long = 0L, val shuffle: Boolean = false, val loop: Loop = Loop.Off
 )
 
+data class QueueDecisions(val session: UUID, val outcomes: Map<UUID, Boolean> = emptyMap())
+
 data class MusicBook(
     val folders: List<Folder> = emptyList(),
     val tracks: Map<String, Track> = emptyMap(),
     val favorites: List<String> = emptyList(),
     val lists: List<Playlist> = emptyList(),
-    val queue: List<String> = emptyList()
+    val queue: List<String> = emptyList(),
+    val decisions: QueueDecisions? = null
 ) {
     // Never discard a playlist entry because a device was absent during a scan.
     fun scanned(folder: Folder, found: List<Track>): MusicBook {
@@ -49,8 +52,8 @@ data class MusicBook(
 
     fun forget(folder: Folder): MusicBook {
         val next = tracks.filterValues { it.folder != folder.uri }
-        return MusicBook(folders - folder, next, favorites.filter(next::containsKey),
-            lists.map { it.copy(songs = it.songs.filter(next::containsKey)) }, queue.filter(next::containsKey))
+        return copy(folders = folders - folder, tracks = next, favorites = favorites.filter(next::containsKey),
+            lists = lists.map { it.copy(songs = it.songs.filter(next::containsKey)) }, queue = queue.filter(next::containsKey))
     }
 
     fun favorite(id: String) = when {
@@ -66,7 +69,27 @@ data class MusicBook(
             else lists.map { if (it.id == clean.id) clean else it })
     }
 
-    fun queued(ids: List<String>) = copy(queue = ids.distinct().filter(tracks::containsKey))
+    // A driver edit may retain or remove existing repeats but cannot accidentally create new ones.
+    fun queued(ids: List<String>): MusicBook {
+        val remaining = queue.groupingBy { it }.eachCount().toMutableMap()
+        return copy(queue = ids.filter { id ->
+            val count = remaining[id] ?: 1
+            remaining[id] = count - 1
+            count > 0 && id in tracks
+        })
+    }
+
+    fun outcome(session: UUID, request: UUID) = decisions?.takeIf { it.session == session }?.outcomes?.get(request)
+
+    fun decide(session: UUID, request: UUID, song: String?): MusicBook {
+        val history = decisions?.takeIf { it.session == session } ?: QueueDecisions(session)
+        if (request in history.outcomes) return this
+        val track = song?.let(tracks::get)?.takeIf(Track::available)
+        return copy(
+            queue = if (track == null) queue else queue + track.id,
+            decisions = history.copy(outcomes = history.outcomes + (request to (track != null)))
+        )
+    }
     fun playable() = queue.mapNotNull { tracks[it]?.takeIf(Track::available) }
     fun adjacent(current: String?, next: Boolean): Track? {
         val index = queue.indexOf(current)
@@ -82,7 +105,11 @@ data class MusicBook(
         .put("tracks", JSONArray(tracks.values.map { JSONArray(listOf(it.id, it.folder, it.title, it.artist, it.album)) }))
         .put("favorites", JSONArray(favorites))
         .put("lists", JSONArray(lists.map { JSONObject().put("id", it.id).put("name", it.name).put("songs", JSONArray(it.songs)) }))
-        .put("queue", JSONArray(queue)).toString()
+        .put("queue", JSONArray(queue))
+        .put("decisions", decisions?.let { history ->
+            JSONObject().put("session", history.session.toString()).put("outcomes",
+                JSONArray(history.outcomes.map { (id, result) -> JSONArray().put(id.toString()).put(result) }))
+        }).toString()
 
     companion object {
         fun decode(raw: String?): MusicBook {
@@ -101,7 +128,16 @@ data class MusicBook(
                 val lists = root.getJSONArray("lists").read { i ->
                     getJSONObject(i).run { Playlist(getString("name"), ids(getJSONArray("songs")), getString("id")) }
                 }
-                MusicBook(folders, tracks, ids(root.getJSONArray("favorites")), lists, ids(root.getJSONArray("queue")))
+                val queue = root.getJSONArray("queue").read { getString(it) }.filter(tracks::containsKey)
+                val history = root.optJSONObject("decisions")?.let { stored ->
+                    try {
+                        QueueDecisions(UUID.fromString(stored.getString("session")),
+                            stored.getJSONArray("outcomes").read { index ->
+                                getJSONArray(index).run { UUID.fromString(getString(0)) to getBoolean(1) }
+                            }.toMap())
+                    } catch (_: IllegalArgumentException) { null } catch (_: JSONException) { null }
+                }
+                MusicBook(folders, tracks, ids(root.getJSONArray("favorites")), lists, queue, history)
             } catch (_: JSONException) { MusicBook() }
         }
         private fun <T> JSONArray.read(action: JSONArray.(Int) -> T) = List(length()) { action(it) }
@@ -109,7 +145,23 @@ data class MusicBook(
 }
 
 fun List<String>.move(id: String, delta: Int): List<String> {
-    val from = indexOf(id)
+    return moveAt(indexOf(id), delta)
+}
+
+// Map the exact occurrence, including when two entries have the same URI.
+internal class QueueEdit(private val at: Int, private val delta: Int?) {
+    fun <T> apply(values: List<T>): List<T> = if (delta == null)
+        values.filterIndexed { index, _ -> index != at } else values.moveAt(at, delta)
+
+    fun newIndex(book: MusicBook, current: Int): Int {
+        val slots = book.queue.indices.filter { book.tracks[book.queue[it]]?.available == true }
+        val playing = slots.getOrNull(current) ?: return -1
+        val playable = slots.toSet()
+        return apply(book.queue.indices.toList()).filter { it in playable }.indexOf(playing)
+    }
+}
+
+fun <T> List<T>.moveAt(from: Int, delta: Int): List<T> {
     val to = from + delta
     if (from !in indices || to !in indices) return this
     return toMutableList().apply { add(to, removeAt(from)) }

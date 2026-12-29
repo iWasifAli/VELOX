@@ -77,7 +77,7 @@ private fun String.validLabel(limit: Int) = isNotBlank() && trim() == this &&
 
 private fun <T> JSONArray.items(parse: (JSONObject) -> T) = List(length()) { parse(getJSONObject(it)) }
 
-/** This client keeps credentials out of UI state. Every authenticated call reopens the vault. */
+/** This client keeps credentials out of UI state. Only active-trip status, receipts and closure can reuse an unlocked grant. */
 class PanelLink internal constructor(
     private val site: String,
     private val network: Transport,
@@ -233,28 +233,46 @@ class PanelLink internal constructor(
 
     suspend fun signOut() = operation {
         vault.read()?.let { revoke(it) }
+        tripAccess = null
         vault.clear()
     }
 
-    suspend fun forgetHere() = operation { vault.clear() }
+    suspend fun forgetHere() = operation { tripAccess = null; vault.clear() }
 
-    private fun host(method: String, path: String, body: JSONObject? = null, code: Int): JSONObject {
-        val saved = active() ?: fail(LinkProblem.NotLinked)
+    // Only status, queue receipts and closure may continue during an admitted trip.
+    // Invitations and guest decisions still require fresh access to the credential vault.
+    private var tripAccess: Pair<HostSession, Credential>? = null
+    private fun host(method: String, path: String, body: JSONObject? = null, code: Int,
+                     ongoing: UUID? = null): JSONObject {
+        val existing = tripAccess?.takeIf {
+            it.first.sessionId == ongoing && it.first.expiresAt.isAfter(now()) && it.second.panel.expiresAt.isAfter(now())
+        }
+        val saved = existing?.second ?: active() ?: fail(LinkProblem.NotLinked)
         val reply = network.request(method, SESSIONS + path, body, saved.bearer)
-        if (reply.code == 401) vault.clear()
+        if (reply.code == 401) {
+            tripAccess = null
+            if (existing == null) vault.clear()
+        }
         return reply.requireCode(code)
     }
 
     private fun session(json: JSONObject) = HostSession(json.id("sessionId"), expiration(json))
 
-    suspend fun start(panelName: String, tracks: List<SharedTrack>): HostSession = operation {
+    suspend fun start(
+        panelName: String, tracks: List<SharedTrack>, allowed: suspend () -> Boolean = { true }
+    ): HostSession = operation {
         validate(panelName.validLabel(64) && tracks.size in 1..250 && tracks.distinctBy { it.id }.size == tracks.size)
         val catalog = JSONArray()
         tracks.forEach {
             validate(trackFormat.matches(it.id) && it.title.validLabel(160) && it.artist.validLabel(160))
             catalog.put(JSONObject().put("id", it.id).put("title", it.title).put("artist", it.artist))
         }
-        session(host("POST", "", JSONObject().put("panelName", panelName).put("tracks", catalog), 201))
+        val saved = active() ?: fail(LinkProblem.NotLinked)
+        val body = JSONObject().put("panelName", panelName).put("tracks", catalog)
+        if (!allowed()) fail(LinkProblem.Denied)
+        val reply = network.request("POST", SESSIONS, body, saved.bearer)
+        if (reply.code == 401) vault.clear()
+        session(reply.requireCode(201)).also { tripAccess = it to saved }
     }
 
     suspend fun current(): HostSession? = operation {
@@ -265,13 +283,14 @@ class PanelLink internal constructor(
         }
     }
 
-    suspend fun invite(sessionId: UUID): ScanCode = operation {
+    suspend fun invite(sessionId: UUID, allowed: suspend () -> Boolean = { true }): ScanCode = operation {
+        if (!allowed()) fail(LinkProblem.Denied)
         val start = nanos()
         code(host("POST", "/$sessionId/invitations", code = 201), "join", start)
     }
 
     suspend fun status(sessionId: UUID): HostState = operation {
-        val json = host("GET", "/$sessionId", code = 200)
+        val json = host("GET", "/$sessionId", code = 200, ongoing = sessionId)
         val guests = json.getJSONArray("guests").items {
             val status = it.text("status")
             val label = it.text("label")
@@ -292,7 +311,10 @@ class PanelLink internal constructor(
         HostState(guests, songs, expiration(json))
     }
 
-    suspend fun guest(sessionId: UUID, requestId: UUID, approve: Boolean) = operation {
+    suspend fun guest(
+        sessionId: UUID, requestId: UUID, approve: Boolean, allowed: suspend () -> Boolean = { true }
+    ) = operation {
+        if (!allowed()) fail(LinkProblem.Denied)
         val body = JSONObject().put("status", if (approve) "approved" else "revoked")
         host("POST", "/$sessionId/guests/$requestId", body, 204)
         Unit
@@ -300,12 +322,16 @@ class PanelLink internal constructor(
 
     suspend fun receipt(sessionId: UUID, songId: UUID, queued: Boolean) = operation {
         val body = JSONObject().put("status", if (queued) "queued" else "unavailable")
-        host("POST", "/$sessionId/songs/$songId", body, 204)
+        host("POST", "/$sessionId/songs/$songId", body, 204, ongoing = sessionId)
         Unit
     }
 
     suspend fun close(sessionId: UUID) = operation {
-        host("DELETE", "/$sessionId", code = 204)
+        try {
+            host("DELETE", "/$sessionId", code = 204, ongoing = sessionId)
+        } finally {
+            if (tripAccess?.first?.sessionId == sessionId) tripAccess = null
+        }
         Unit
     }
 

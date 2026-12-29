@@ -70,7 +70,7 @@ fun ScanQr(code: ScanCode) {
     }
 }
 
-private fun LinkProblem.explanation() = when (this) {
+internal fun LinkProblem.explanation() = when (this) {
     LinkProblem.LockRequired -> "Set a secure screen lock in Android before linking a driver account."
     LinkProblem.UnlockRequired -> "Confirm the panel screen lock. Return to parked Settings after unlocking."
     LinkProblem.ProtectionUnavailable -> "This panel cannot protect a saved connection. Local driving controls remain available."
@@ -256,6 +256,7 @@ fun PanelLinkPage(cockpit: Cockpit) {
                 Button(onClick = {
                     scope.launch {
                         perform {
+                            cockpit.endPassengers()
                             link.signOut()
                             panel = null
                             note = "Signed out. This panel no longer has account access."
@@ -307,6 +308,7 @@ fun PanelLinkPage(cockpit: Cockpit) {
                 OutlinedButton(onClick = {
                     scope.launch {
                         perform {
+                            cockpit.endPassengers()
                             link.forgetHere()
                             panel = null
                             ready = false

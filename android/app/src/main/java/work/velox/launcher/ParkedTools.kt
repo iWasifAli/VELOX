@@ -62,6 +62,7 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                     Text("GPS speed is supplemental. Always follow the vehicle instruments.")
                 }
                 item { Choice("Link driver account") { cockpit.open(Page.Account) } }
+                item { Choice("Passenger requests") { cockpit.open(Page.Passengers) } }
                 item { Choice("Music library") { cockpit.open(Page.Library) } }
                 item { Choice("Trips and parking") { cockpit.open(Page.Trips) } }
                 item { Choice("Sound presets") { cockpit.open(Page.Sound) } }

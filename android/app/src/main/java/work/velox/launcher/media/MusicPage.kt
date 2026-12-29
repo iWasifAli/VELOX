@@ -50,9 +50,11 @@ fun MusicPage(cockpit: Cockpit, pick: () -> Unit) {
     var deleting by remember { mutableStateOf(false) }
     val selected = book.lists.find { it.id == playlistId }
     fun change(apply: (MusicBook) -> MusicBook) = cockpit.parked { player.update(apply(player.screen.value.book)) }
-    fun sequence(edit: (List<String>) -> List<String>) = change { library ->
-        if (tab == Tab.Queue) library.queued(edit(library.queue))
-        else library.lists.find { it.id == playlistId }?.let { library.save(it.copy(songs = edit(it.songs))) } ?: library
+    fun sequence(index: Int, delta: Int?) = cockpit.parked {
+        val edit = QueueEdit(index, delta)
+        if (tab == Tab.Queue) player.editQueue(book, edit)
+        else if (player.screen.value.book === book && selected != null)
+            player.update(book.save(selected.copy(songs = edit.apply(selected.songs))))
     }
     fun select(list: Playlist?) {
         playlistId = list?.id
@@ -104,7 +106,7 @@ fun MusicPage(cockpit: Cockpit, pick: () -> Unit) {
                         TextButton(onClick = { cockpit.transport(Transport.Next) }) { Text("Next") }
                     }
                 } else Button(enabled = track.available && !state.connecting, onClick = {
-                    player.play(track, book.queue, true, cockpit::musicAllowed)
+                    player.play(track, book.queue, true, allowed = cockpit::musicAllowed)
                 }) { Text("Resume saved queue") }
             }
             if (state.local) Strip {
@@ -192,7 +194,7 @@ fun MusicPage(cockpit: Cockpit, pick: () -> Unit) {
             }
             if (tab != Tab.Folders && results.isEmpty()) Text("No songs here. Choose a folder or check your filters.")
         }
-        itemsIndexed(results, key = { _, track -> track.id }) { index, track ->
+        itemsIndexed(results, key = { index, track -> if (tab == Tab.Queue) "$index:${track.id}" else track.id }) { index, track ->
             Column(Modifier.padding(vertical = 6.dp)) {
                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
                 Text(listOfNotNull(book.folder(track)?.source, track.artist, track.album)
@@ -200,12 +202,12 @@ fun MusicPage(cockpit: Cockpit, pick: () -> Unit) {
                 if (!track.available) Text("Unavailable · Reconnect and refresh", color = MaterialTheme.colorScheme.error)
                 Strip {
                     FilledTonalButton(enabled = track.available && !state.connecting, onClick = {
-                        player.play(track, results.map { it.id }, allowed = cockpit::musicAllowed)
+                        player.play(track, results.map { it.id }, occurrence = results.take(index).count { it.id == track.id }, allowed = cockpit::musicAllowed)
                     }) { Text("Play") }
                     if (tab == Tab.Queue || tab == Tab.Playlists) {
-                        TextButton(enabled = index > 0, onClick = { sequence { it.move(track.id, -1) } }) { Text("Earlier") }
-                        TextButton(enabled = index < results.lastIndex, onClick = { sequence { it.move(track.id, 1) } }) { Text("Later") }
-                        TextButton(onClick = { sequence { it - track.id } }) { Text("Remove") }
+                        TextButton(enabled = index > 0, onClick = { sequence(index, -1) }) { Text("Earlier") }
+                        TextButton(enabled = index < results.lastIndex, onClick = { sequence(index, 1) }) { Text("Later") }
+                        TextButton(onClick = { sequence(index, null) }) { Text("Remove") }
                     } else {
                         TextButton(onClick = { change { it.favorite(track.id) } }) {
                             Text(if (track.id in book.favorites) "Unfavorite" else "Favorite")

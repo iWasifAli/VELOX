@@ -10,7 +10,7 @@ The player accepts Android's local external-storage document provider, including
 - Playing a song replaces the queue with the current list. **Queue** appends an item once. Use **Queue** or **Playlists** to reorder or remove entries. Favorites and playlists reference the original files.
 - The first explicit local playback starts a private Android Media3 session. The dock and local voice commands target that source. Choose **Use panel player** while parked to stop local playback and return transport controls to Android. There is no automatic switch to a competing player.
 - Playback can continue behind a map or other app. Media3 requests audio focus and responds to noisy-output events. Android may display the current track in system media controls. The library itself is private to the application.
-- Track titles, folders, playlists and the queue stay in app-private panel storage. People sharing this development build share a library. Per-driver isolation and passenger requests are pending. Restoring saved state never starts playback. Grant availability is checked again. Use **Refresh** if a drive reappears without a mount event.
+- The library stays in app-private panel storage. People sharing this development build share a library. Per-driver isolation is pending. [Passenger requests](PASSENGERS.md) optionally share the selected titles and artists online. Distinct approved requests may repeat a queue entry. Restoring saved state never starts playback. Grant availability is checked again. Use **Refresh** if a drive reappears without a mount event.
 
 ## Verification
 
