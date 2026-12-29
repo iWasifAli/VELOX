@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, UserRound, Mail, Info, ScanLine, LogOut } from 'lucide-react'
 import { z } from 'zod'
 import { Panel } from './main'
+import { LinkedPanels } from './LinkedPanels'
 import { routePath } from './routes'
 import { useSession } from './session'
 
@@ -31,7 +32,12 @@ export default function Account() {
       </Panel>
     )
   if (session && pathname !== '/account') return <Navigate to={next} replace />
-  if (!session && pathname === '/account') return <Navigate to="/login" replace />
+  // The sign-out handler replaces the whole document after clearing local state.
+  // Avoid a competing client-side redirect when Supabase emits SIGNED_OUT first.
+  if (!session && pathname === '/account') {
+    if (busy) return <Panel><p role="status">Signing out…</p></Panel>
+    return <Navigate to="/login" replace />
+  }
   if (session) {
     return (
       <Panel>
@@ -65,6 +71,7 @@ export default function Account() {
           <LogOut />
           Sign out
         </button>
+        {client && !busy && <LinkedPanels client={client} session={session} />}
       </Panel>
     )
   }

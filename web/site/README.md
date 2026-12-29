@@ -1,6 +1,6 @@
 # VELOX website
 
-A responsive React and TypeScript site for exploring the cockpit, previewing Pakistani vehicles, checking APK availability, verifying email and reviewing panel or passenger QR codes. Use the site on a parked panel, phone, tablet or desktop.
+A responsive React and TypeScript site for exploring the cockpit, previewing Pakistani vehicles, checking APK availability, verifying email, managing linked panels and reviewing panel or passenger QR codes. Use the site on a parked panel, phone, tablet or desktop.
 
 [Website specification](../../specs/017-public-website/spec.md) · [Design](../../docs/design/website.md) · [Vehicle catalog](../../docs/design/vehicle-catalog.md) · [Service contracts](../../docs/architecture/contracts.md)
 
@@ -32,7 +32,7 @@ Copy `.env.example` to `.env.local` for local overrides, or set the same names i
 |---|---|
 | `VITE_SUPABASE_URL` | Supabase project origin for email authentication |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Public project key beginning with `sb_publishable_` |
-| `VITE_API_ORIGIN` | Origin of the VELOX pairing and passenger API, without `/v1` |
+| `VITE_API_ORIGIN` | Origin of the VELOX pairing, device and passenger API, without `/v1` |
 | `VITE_BADGE_MAKES` | Comma-separated catalog make names approved for this deployment. Leave unset for available logos during local development and monograms in production |
 | `VITE_APK_PUBLISHED` | Set to `true` only after verifying the approved public release. Defaults to unavailable |
 | `VITE_RELEASE_ORIGIN` | Approved public APK origin, normally `https://github.com` |
@@ -42,12 +42,14 @@ Copy `.env.example` to `.env.local` for local overrides, or set the same names i
 
 The build uses `car-brand-logos@1.0.0` for available brand artwork. Check rights for each mark, deployment and territory before enabling it. The package license alone cannot grant trademark rights. Use a production build for public previews and inspect the output for unintended badges.
 
-## Enable email and scanning
+## Enable email, linked panels and scanning
 
 1. Enable Supabase email authentication, allow registrations for signup and configure production email delivery. Use the numeric `{{ .Token }}` in the applicable OTP email templates, including the magic-link template. Match the site's 6–10 digit input and the ten-minute expiry policy. Configure provider rate limits and test delivery with a real test mailbox.
 2. Verify `/signup` can create an account and `/login` can only use an existing one. Both require successful code verification. The session uses browser session storage. Check sign-out on shared devices.
 3. Deploy the [v1 endpoints](../../contracts/openapi/velox.yaml) and allow the exact website origin for CORS. Support authorization headers and preflight requests for authenticated pairing. Passenger requests use credentials without the driver's bearer token, so allow credentials for the approved origin. Redact invitation tokens from request logs.
 4. Generate single-use codes with two-minute expiry. Accepted links use the current site origin followed by `/scan#pair=<token>` or `/scan#join=<token>`. Use 22–128 URL-safe letters, digits, underscores or hyphens. Host over HTTPS for camera access. Loopback works for development.
+
+On `/account`, open **Linked panels** to request active links from the [device API](../../backend/src/auth.rs). Allow `GET /v1/devices` and `DELETE /v1/devices/{id}` with the driver’s bearer token and CORS preflight. The list shows each name, the last eight characters of the device ID and the local expiry time. Confirm **Revoke access** to disconnect a panel. A confirmed response ends hosted access, including for an offline panel when it reconnects. Cloud data and local copies remain. Signing out of the website only ends the browser session.
 
 The scanner decodes frames or PNG, JPEG and WebP uploads locally. A pasted link follows the same checks. Pairing requires an authenticated lookup, visible panel name and explicit approval. Passenger admission remains pending until the host agrees. Leave the API unset until the service is ready. A locally decoded QR alone cannot authorize either action.
 

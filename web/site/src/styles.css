@@ -971,6 +971,74 @@ footer .brand img {
   color: var(--ink);
   font-weight: 680;
 }
+.linked {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.linked h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.linked h2 button {
+  width: 100%;
+  min-height: 48px;
+}
+.linked h2 svg {
+  flex: none;
+  color: var(--accent);
+}
+.linked h2 svg:last-child {
+  margin-left: auto;
+}
+.linked [aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.linked-tools,
+.linked li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.linked-tools,
+.linked small {
+  color: var(--soft);
+  font-size: 14px;
+}
+.linked small {
+  display: block;
+  margin-top: 4px;
+  text-wrap: balance;
+}
+.linked li {
+  margin-top: 12px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.linked li div {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.linked li .text-link,
+.revoke-panel .button:last-child {
+  color: #ffb6b6;
+}
+.revoke-panel {
+  overflow-wrap: anywhere;
+  padding: clamp(20px, 5vw, 36px);
+}
+.revoke-panel h2 {
+  margin-top: 0;
+}
+.revoke-panel .button:last-child {
+  background: #461823;
+  border-color: #c26373;
+  box-shadow: none;
+}
 .panel label,
 .garage label {
   display: block;

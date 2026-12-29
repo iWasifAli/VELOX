@@ -310,3 +310,145 @@ test('a replacement QR fragment clears previous approval and inspects the new pa
   await expect(page.getByRole('button', { name: 'Request to join' })).toBeVisible()
   expect(server.calls.at(-1)).toMatchObject({ path: join + '2', method: 'GET' })
 })
+
+const devices = fixture.VITE_API_ORIGIN + '/v1/devices'
+const firstPanel = {
+  deviceId: '0156da5d-90bc-4119-9c01-a7ff5e52ffed',
+  panelName: 'Family car',
+  expiresAt: '2099-02-03T12:34:56.123456Z',
+}
+const secondPanel = { ...firstPanel, deviceId: 'b9584e92-3fb2-4ad2-b59b-b9f26d73b987' }
+
+async function openPanels(page: Page) {
+  await page.goto('/account')
+  await requestCode(page)
+  await verifyCode(page)
+  await expect(page.getByRole('button', { name: 'Linked panels' })).toBeVisible()
+  await page.getByRole('button', { name: 'Linked panels' }).click()
+}
+
+test('linked panels distinguish duplicate names and revoke only the confirmed panel', async ({
+  page,
+  context,
+  server,
+}) => {
+  await page.setViewportSize({ width: 375, height: 667 })
+  await context.addCookies([{ name: 'guest', value: 'unrelated', url: fixture.VITE_API_ORIGIN }])
+  let linked = [firstPanel, secondPanel]
+  const calls: string[] = []
+  await page.route(devices + '**', async (route) => {
+    const request = route.request()
+    expect(request.headers().authorization).toBe('Bearer ' + accessToken)
+    expect(await request.headerValue('cookie')).toBeNull()
+    calls.push(request.method() + ' ' + request.url())
+    if (request.method() === 'GET') return route.fulfill({ headers, json: { devices: linked } })
+    linked = [firstPanel]
+    await route.fulfill({ status: 204, headers })
+  })
+  await openPanels(page)
+  expect(server.calls).toHaveLength(2)
+  await expect(page.getByRole('time')).toHaveCount(2)
+  const revoke = page.getByRole('button', { name: 'Revoke Family car · 6d73b987' })
+  await revoke.click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Family car · 6d73b987')
+  await expect(dialog).toContainText('offline copies')
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(revoke).toBeFocused()
+  expect(calls).toEqual(['GET ' + devices])
+  await page.setViewportSize({ width: 800, height: 480 })
+  await revoke.click()
+  await dialog.getByRole('button', { name: 'Revoke access' }).click()
+  await expect(page.getByRole('status')).toContainText('Access revoked')
+  await expect(revoke).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Refresh panels' })).toBeFocused()
+  await expect(page.getByText('Family car · 5e52ffed')).toBeVisible()
+  await page.getByRole('button', { name: 'Refresh panels' }).click()
+  await expect(page.getByRole('button', { name: 'Refresh panels' })).toBeEnabled()
+  await expect(page.getByText('Family car · 5e52ffed')).toBeVisible()
+  expect(calls).toEqual([
+    'GET ' + devices,
+    'DELETE ' + devices + '/' + secondPanel.deviceId,
+    'GET ' + devices,
+  ])
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page).toHaveURL(baseURL + '/login')
+  await expect(page.getByRole('button', { name: 'Send login code' })).toBeVisible()
+  await page.goto('/account')
+  await expect(page).toHaveURL(baseURL + '/login')
+  await expect(page.getByText(/Family car/)).toHaveCount(0)
+})
+
+test('linked panels reject invalid responses and refresh after an uncertain revocation', async ({
+  page,
+}) => {
+  let attempt = 0
+  await page.route(devices, (route) => {
+    attempt += 1
+    const devices =
+      attempt === 1
+        ? [{ ...firstPanel, deviceId: '../another/path' }]
+        : attempt === 2
+          ? [firstPanel]
+          : []
+    return route.fulfill({ headers, json: { devices } })
+  })
+  await page.route(devices + '/*', (route) => route.fulfill({ status: 200, headers }))
+  await openPanels(page)
+  await expect(page.getByRole('alert')).toContainText('load')
+  await expect(page.getByRole('button', { name: /Revoke/ })).toHaveCount(0)
+  const refresh = page.getByRole('button', { name: 'Refresh panels' })
+  await refresh.click()
+  await page.getByRole('button', { name: /Revoke Family car/ }).click()
+  await page.getByRole('button', { name: 'Revoke access' }).click()
+  await expect(page.getByRole('alert')).toContainText('confirm')
+  await expect(page.getByText(/Access revoked/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Revoke/ })).toHaveCount(0)
+  await refresh.click()
+  await expect(page.getByText('No linked panels.')).toBeVisible()
+})
+
+test('linked panels refuse a pending confirmation when the browser session changes', async ({
+  page,
+}) => {
+  const calls: string[] = []
+  await page.route(devices + '**', (route) => {
+    calls.push(route.request().method())
+    return route.fulfill({ headers, json: { devices: [firstPanel] } })
+  })
+  await openPanels(page)
+  await page.getByRole('button', { name: /Revoke Family car/ }).click()
+  await page.evaluate(() => {
+    const session = JSON.parse(sessionStorage.getItem('velox.session')!)
+    session.access_token = 'other-access'
+    session.user.id = 'other'
+    sessionStorage.setItem('velox.session', JSON.stringify(session))
+  })
+  await page.getByRole('button', { name: 'Revoke access' }).click()
+  await expect(page.getByRole('alert')).toContainText('sign in again')
+  await expect(page.getByText(/Family car/)).toHaveCount(0)
+  expect(calls).toEqual(['GET'])
+})
+
+test('linked panels discard a delayed lookup after sign-out', async ({ page }) => {
+  await page.route(devices, async (route) => {
+    await page.evaluate(() => sessionStorage.removeItem('velox.session'))
+    await route.fulfill({ headers, json: { devices: [firstPanel] } })
+  })
+  await openPanels(page)
+  await expect(page.getByRole('alert')).toContainText('sign in again')
+  await expect(page.getByText(/Family car/)).toHaveCount(0)
+})
+
+test('linked panels handle a panel already revoked from a second device', async ({ page }) => {
+  await page.route(devices, (route) => route.fulfill({ headers, json: { devices: [firstPanel] } }))
+  await page.route(devices + '/*', (route) => route.fulfill({ status: 410, headers }))
+  await openPanels(page)
+  await page.getByRole('button', { name: /Revoke Family car/ }).click()
+  await page.getByRole('button', { name: 'Revoke access' }).click()
+  await expect(page.getByRole('alert')).toContainText('no longer available')
+  await expect(page.getByText(/Access revoked/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Revoke/ })).toHaveCount(0)
+})
