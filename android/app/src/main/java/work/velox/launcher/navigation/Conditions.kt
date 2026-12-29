@@ -129,7 +129,8 @@ private fun combinedDelay(impacts: List<Impact>): Long {
 }
 
 internal fun readConditions(reply: JSONObject, service: ConditionService, entry: CatalogEntry,
-                            bounds: List<Double>, shape: List<GeoPoint>, now: Instant, elapsed: Long): Conditions {
+                            bounds: List<Double>, shape: List<GeoPoint>, now: Instant, elapsed: Long,
+                            temperature: (Double) -> String = { "$it °C" }): Conditions {
     require(reply.get("service") == service.key && reply.get("region") == entry.region &&
         reply.get("editionDigest") == entry.digest)
     val common = arrayOf("service", "region", "editionDigest", "status")
@@ -160,7 +161,7 @@ internal fun readConditions(reply: JSONObject, service: ConditionService, entry:
         val condition = body.visible("condition", 12)
         require(condition in setOf("clear", "cloudy", "rain", "snow", "fog", "storm", "dust", "mixed"))
         rain = condition == "rain"
-        "Regional weather · $degrees °C · $condition"
+        "Regional weather · ${temperature(degrees.toDouble())} · $condition"
     } else {
         val relevant = impacts(body, shape, bounds)
         closed = relevant.any { it.closed }

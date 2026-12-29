@@ -12,8 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
+import java.time.Instant
+import work.velox.launcher.panelFormats
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import work.velox.launcher.Cockpit
@@ -31,8 +31,9 @@ private fun NavigationProblem.message() = when (this) {
     NavigationProblem.Data -> "Map data unavailable. Check the installed edition."
 }
 
+@Composable
 private fun estimate(meters: Double, seconds: Double, miles: Boolean): String {
-    val arrival = LocalTime.now().plusSeconds(seconds.toLong()).format(DateTimeFormatter.ofPattern("HH:mm"))
+    val arrival = panelFormats().clock(Instant.now().plusSeconds(seconds.toLong()))
     return distance(meters, miles) + " · " + (seconds / 60).roundToInt().coerceAtLeast(1) + " min · ETA " + arrival
 }
 

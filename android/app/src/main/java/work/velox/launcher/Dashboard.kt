@@ -29,8 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
+import java.time.Instant
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import work.velox.launcher.garage.GaragePage
@@ -287,12 +286,12 @@ private fun StatusLine(message: String?, compact: Boolean, modifier: Modifier, o
 
 @Composable
 private fun Clock() {
-    val formatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
-    var current by remember { mutableStateOf(LocalTime.now().format(formatter)) }
-    LaunchedEffect(Unit) {
+    val formats = panelFormats()
+    var current by remember(formats) { mutableStateOf(formats.clock(Instant.now())) }
+    LaunchedEffect(formats) {
         while (true) {
             delay(1000)
-            current = LocalTime.now().format(formatter)
+            current = formats.clock(Instant.now())
         }
     }
     Text(current, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, maxLines = 1)

@@ -6,17 +6,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import work.velox.launcher.panelFormats
 import kotlinx.coroutines.*
 import work.velox.launcher.Cockpit
 import work.velox.launcher.Page
 import work.velox.launcher.scenes.DriveScene
 import work.velox.launcher.link.*
 import work.velox.launcher.nowMs
-
-private val timeFormat = DateTimeFormatter.ofPattern("MMM d, HH:mm z")
-private fun Instant.localTime() = atZone(ZoneId.systemDefault()).format(timeFormat)
 
 private fun LinkProblem.description() = when (this) {
     LinkProblem.Limited -> "Service paused or allowance exhausted."
@@ -31,6 +27,8 @@ private fun LinkProblem.description() = when (this) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DepartureBrief(cockpit: Cockpit, region: Region, route: RoutePlan, start: () -> Unit) {
+    val formats = panelFormats()
+    fun Instant.localTime() = formats.clock(this, date = true)
     val app = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val owner = cockpit.owner
@@ -67,7 +65,7 @@ internal fun DepartureBrief(cockpit: Cockpit, region: Region, route: RoutePlan, 
                     withContext(Dispatchers.Main.immediate) { allowed() }
                 }
                 val report = withContext(Dispatchers.Default) {
-                    readConditions(response, service, region.entry, region.bounds, route.shape, Instant.now(), nowMs())
+                    readConditions(response, service, region.entry, region.bounds, route.shape, Instant.now(), nowMs(), formats::temperature)
                 }
                 if (allowed()) {
                     clock = Instant.now()
