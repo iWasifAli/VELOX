@@ -96,7 +96,7 @@ class SceneTest {
     }
 
     @Test fun offersNeedExplicitOptInAndDismissalSurvivesClockChanges() {
-        val hours = HourSuggestions()
+        val hours = SceneSuggestions()
         assertNull(hours.offer(20, listOf(night)))
         val choices = listOf(scene, scene.copy(id = "second"))
         assertNull(hours.offer(19, choices))

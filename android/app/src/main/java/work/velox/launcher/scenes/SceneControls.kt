@@ -34,7 +34,7 @@ class SceneControls internal constructor(
     private var current: SceneState
         get() = live.value
         set(value) { live.value = value }
-    private val hours = HourSuggestions()
+    private val suggestions = SceneSuggestions()
     private var undo: Undo? = null
     private var activation = 0
 
@@ -52,9 +52,8 @@ class SceneControls internal constructor(
 
     internal fun tick() {
         val scenes = current.book ?: return
-        if (!cockpit.trips.running) hours.endTrip()
-        val eligible = cockpit.trips.running && cockpit.trips.screen.value.journal?.guest == false &&
-            cockpit.sceneEditorAllowed() && !current.pending
+        suggestions.trip(cockpit.trips.screen.value.active?.id)
+        val eligible = cockpit.trips.running && !current.pending && cockpit.suggestionAllowed(Page.Scenes)
         if (!eligible) {
             if (current.suggestion != null) current = current.copy(suggestion = null)
             return
@@ -62,12 +61,30 @@ class SceneControls internal constructor(
         val hour = LocalTime.now().hour
         val existing = current.suggestion
         if (existing != null && existing.suggestHour == hour && existing in scenes.custom) return
-        val next = hours.offer(hour, scenes.custom)
+        val next = suggestions.offer(hour, scenes.custom)
         if (next != existing) current = current.copy(suggestion = next)
     }
 
+    internal fun acceptHour(scene: DriveScene) {
+        if (current.suggestion == scene && scene.suggestHour == LocalTime.now().hour &&
+            cockpit.trips.running && cockpit.suggestionAllowed(Page.Scenes) &&
+            scene in current.book?.custom.orEmpty()) activate(scene.id)
+    }
+
+    internal fun rainOffer(raining: Boolean?): DriveScene? {
+        if (current.pending || !cockpit.suggestionAllowed(Page.Route)) return null
+        return suggestions.rain(raining, current.book?.custom.orEmpty())
+    }
+
+    internal fun dismissRain(scene: DriveScene) { suggestions.dismiss(scene.id) }
+
+    internal fun acceptRain(scene: DriveScene, stillCurrent: () -> Boolean) {
+        if (!scene.suggestRain || !scene.briefActions || scene !in current.book?.custom.orEmpty()) return
+        activate(scene.id) { stillCurrent() && cockpit.suggestionAllowed(Page.Route) }
+    }
+
     fun dismiss() {
-        current.suggestion?.let { hours.dismiss(it.id) }
+        current.suggestion?.let { suggestions.dismiss(it.id) }
         current = current.copy(suggestion = null)
     }
 
@@ -119,8 +136,10 @@ class SceneControls internal constructor(
         return true
     }
 
-    fun activate(id: String) {
-        if (current.pending || !cockpit.canUseScene()) return
+    fun activate(id: String) = activate(id, cockpit::canUseScene)
+
+    private fun activate(id: String, allowed: () -> Boolean) {
+        if (current.pending || !allowed()) return
         val scene = current.book?.all?.find { it.id == id } ?: return cockpit.notify("Scene unavailable")
         val parked = cockpit.sceneEditorAllowed()
         val shortcut = cockpit.screen.value.applications.any { it.component == scene.shortcut }
@@ -147,7 +166,7 @@ class SceneControls internal constructor(
             val sound = cockpit.tuning.state.value
             var appliedRevision: Int? = null
             scene.preset?.let { preset ->
-                if (activation == key && cockpit.canUseScene()) cockpit.recallPreset(preset)
+                if (activation == key && allowed()) cockpit.recallPreset(preset)
                 val applied = cockpit.tuning.state.value
                 if (applied.activeId == preset && applied.revision != sound.revision) {
                     changed += "sound"
@@ -162,7 +181,7 @@ class SceneControls internal constructor(
                         cockpit.trips.start()
                         if (cockpit.trips.running) changed += "trip" else skipped += "trip unavailable"
                     }
-                    else -> skipped += "trip (park first)"
+                    else -> skipped += "trip (open Scenes while parked)"
                 }
             }
             scene.playlist?.let { playlist ->
@@ -171,7 +190,7 @@ class SceneControls internal constructor(
                 val first = list?.songs?.firstNotNullOfOrNull { music.book.tracks[it]?.takeIf { track -> track.available } }
                 when {
                     list == null || first == null || music.connecting || music.scanning -> skipped += "playlist unavailable"
-                    activation != key || !parked || !cockpit.sceneEditorAllowed() -> skipped += "playlist (park first)"
+                    activation != key || !parked || !cockpit.sceneEditorAllowed() -> skipped += "playlist (open Scenes while parked)"
                     else -> {
                         cockpit.music.play(first, list.songs) { key == activation && cockpit.sceneEditorAllowed() }
                         requested += "playlist"
@@ -188,7 +207,7 @@ class SceneControls internal constructor(
                 if (skipped.isNotEmpty()) add("Skipped " + skipped.joinToString())
             }.joinToString(" · ")
             current = current.copy(pending = false, message = feedback, canUndo = undo != null)
-            if (cockpit.canUseScene()) cockpit.notify(feedback)
+            if (allowed()) cockpit.notify(feedback)
         }
     }
 

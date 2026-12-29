@@ -276,6 +276,17 @@ class Cockpit internal constructor(
 
     internal fun sceneEditorAllowed() = now.page == Page.Scenes && confirmed && canEdit() && !now.listening
 
+    internal fun suggestionAllowed(origin: Page): Boolean {
+        val editor = when (origin) {
+            Page.Route -> routeEditorAllowed()
+            Page.Scenes -> sceneEditorAllowed() && sceneTripAllowed()
+            else -> false
+        }
+        return editor && owner != null && trips.screen.value.journal?.guest == false &&
+            navigation.active == null && !assistant.state.value.active && now.status == null &&
+            !calls.sample(panel.audioMode, phoneAccess()).busy
+    }
+
     internal fun canUseScene() = foreground && !panel.busy && !now.listening &&
         (now.page == Page.Drive || sceneEditorAllowed())
 

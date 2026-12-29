@@ -26,6 +26,18 @@ class ConditionsTest {
                      path: List<GeoPoint> = road) =
         readConditions(payload, service, entry, bounds, path, now, 1000L)
 
+    @Test fun onlyCurrentRegionalWeatherCanChangeARainEvent() {
+        val rain = read(weather())
+        assertEquals(true, rain.currentRain(now, 1000))
+        assertNull(rain.currentRain(now.plusSeconds(300), 1001))
+        assertNull(rain.currentRain(now, 301000))
+        assertNull(rain.currentRain(now.minusSeconds(1), 1010))
+        val dry = read(weather().also { it.getJSONObject("weather").put("condition", "clear") })
+        assertEquals(false, dry.currentRain(now, 1000))
+        assertNull(read(traffic(incident()), ConditionService.Traffic).currentRain(now, 1000))
+        assertNull(Conditions("Unavailable").currentRain(now, 1000))
+    }
+
     @Test fun expiryRequiresBothFreshUtcAndMonotonicTime() {
         val result = read(weather())
         assertTrue(result.summary.contains("rain"))

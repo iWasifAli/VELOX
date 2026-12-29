@@ -16,8 +16,11 @@ internal class Conditions(
     private val remainingMs: Long = 0L,
     val credit: String = "",
     val closed: Boolean = false,
-    val delaySeconds: Long? = null
+    val delaySeconds: Long? = null,
+    private val rain: Boolean? = null
 ) {
+    fun currentRain(now: Instant, elapsed: Long): Boolean? = rain?.takeIf { fresh(now, elapsed) }
+
     // Revocation removes the linked report. Keep only a local warning with the original deadline.
     fun afterUnlink(now: Instant, elapsed: Long): Conditions? =
         if (closed && fresh(now, elapsed)) Conditions(
@@ -149,12 +152,14 @@ internal fun readConditions(reply: JSONObject, service: ConditionService, entry:
     val body = reply.getJSONObject(service.key)
     var closed = false
     var delay: Long? = null
+    var rain: Boolean? = null
     val summary = if (service == ConditionService.Weather) {
         body.exact("condition", "temperatureC")
         val degrees = body.get("temperatureC")
         require(degrees is Number && degrees.toDouble() in -100.0..65.0)
         val condition = body.visible("condition", 12)
         require(condition in setOf("clear", "cloudy", "rain", "snow", "fog", "storm", "dust", "mixed"))
+        rain = condition == "rain"
         "Regional weather · $degrees °C · $condition"
     } else {
         val relevant = impacts(body, shape, bounds)
@@ -169,5 +174,5 @@ internal fun readConditions(reply: JSONObject, service: ConditionService, entry:
             }
         }
     }
-    return Conditions(summary, observed, until, elapsed, until.toEpochMilli() - now.toEpochMilli(), credit, closed, delay)
+    return Conditions(summary, observed, until, elapsed, until.toEpochMilli() - now.toEpochMilli(), credit, closed, delay, rain)
 }

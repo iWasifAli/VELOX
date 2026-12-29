@@ -21,10 +21,17 @@ On panels with on-device English recognition, tap Voice and say “scene Night d
 
 **Undo** applies to the last activation in the current process. It restores eligible appearance, favorite and local sound settings. Manual edits, a replaced sound session or a newer preset choice take precedence. Playback requests and started trips have their own controls. The app never automatically resumes playback or finishes a trip as part of Undo.
 
-A custom scene can opt into **Offer during a trip** for one local clock hour. The suggestion appears on the parked scenes page during an active personal trip. A guest journal cannot trigger an offer. The driver can apply or dismiss it. One continuous hour produces at most one offer, and a dismissal silences that scene for the rest of the trip. Without an opt-in, the clock does nothing.
+Each custom scene has two independent choices. Edit a scene while parked and save your changes.
+
+- **Offer during a trip** selects one local clock hour. The offer appears on the parked Scenes page during an active personal trip.
+- **Suggest for regional rain** uses a fresh [departure brief](MAPS.md#check-conditions-before-departure) observation only after you choose **Share region for weather**. Choose a scene with appearance, sound or favorite changes. If the region reports rain, the brief offers **Apply scene** and **Dismiss for trip**. Playlist and trip actions stay on the Scenes page. An observation describes a region and does not predict conditions on a particular road.
+
+Both choices start off. The rain choice stays on this driver’s panel, outside portable backups. A duplicate starts with rain off. The scene neither requests conditions nor stores the observation, map edition, route or GPS position. A time or rain offer needs an unlocked personal driver, parked access and a quiet panel. Active guidance, calls, voice interaction and warnings suppress offers. No prompt changes anything on its own.
+
+A continuous rain event prompts once. Repeated reports and missing or expired observations cannot restart it. A fresh non-rain report can end the event. Dismissing a scene silences both of its triggers for the rest of this trip. A dismissal before departure carries through the next recorded trip. This quieting state lasts in memory in the current driver session.
 
 ## Implementation limits and verification
 
-This development slice uses local panel settings and the current clock. Per-profile isolation, guest identification, route and stop changes, phone recognition, location triggers, weather and traffic suggestions still need their respective capabilities and privacy checks. No service lookup, live route modification, call or disclosure is initiated by a scene.
+Live weather depends on a linked account and licensed regional coverage. The feed catalog ships empty. Verify a permitted region with test observations before claiming availability. Phone, location, saved place, active route and traffic triggers remain separate work. Scenes cannot replace an active route or place a call.
 
 Run `./gradlew --max-workers=1 :app:testReleaseUnitTest`. Tests cover DataStore persistence, built-in protection, unique names, pin cleanup, missing or full favorites, motion and call gates, voice ambiguity, manual changes preserved through Undo and suggestion suppression. Check the panel's actual brightness, EQ readback, media focus, parked playback, trip journal, voice recognition, tiny screen layout and call or camera takeover on a stationary test rig before release.

@@ -21,11 +21,12 @@ data class DriveScene(
     val playlist: String? = null,
     val shortcut: String? = null,
     val startTrip: Boolean = false,
-    val suggestHour: Int? = null
+    val suggestHour: Int? = null,
+    val suggestRain: Boolean = false
 ) {
     val builtIn get() = examples.any { it.id == id }
-    val hasActions get() = theme != null || light != null || brightness != null ||
-        preset != null || playlist != null || shortcut != null || startTrip
+    val briefActions get() = theme != null || light != null || brightness != null || preset != null || shortcut != null
+    val hasActions get() = briefActions || playlist != null || startTrip
 
     fun layout(current: Layout, available: Boolean): Layout {
         val next = current.copy(
@@ -68,7 +69,7 @@ data class SceneBook(
             JSONObject().put("id", scene.id).put("name", scene.name).put("theme", scene.theme?.name)
                 .put("light", scene.light?.name).put("brightness", scene.brightness)
                 .put("preset", scene.preset).put("playlist", scene.playlist).put("shortcut", scene.shortcut)
-                .put("trip", scene.startTrip).put("hour", scene.suggestHour)
+                .put("trip", scene.startTrip).put("hour", scene.suggestHour).put("suggestRain", scene.suggestRain)
         })).toString()
 
     companion object {
@@ -84,7 +85,8 @@ data class SceneBook(
                     row.text("theme")?.let(Theme::valueOf), row.text("light")?.let(LightMode::valueOf),
                     if (row.isNull("brightness")) null else row.getInt("brightness"),
                     row.text("preset"), row.text("playlist"), row.text("shortcut"), row.getBoolean("trip"),
-                    if (row.isNull("hour")) null else row.getInt("hour"))
+                    if (row.isNull("hour")) null else row.getInt("hour"),
+                    row.opt("suggestRain") == true)
                 require(result.custom.none { it.id == scene.id })
                 result = result.save(scene)
             }
@@ -131,11 +133,32 @@ internal fun spoken(phrase: String, scenes: List<DriveScene>, presets: List<Soun
     return when (matches.size) { 0 -> null; 1 -> matches.first(); else -> Spoken.Clarify }
 }
 
-// Only a current local clock signal is used. An eligible offer still requires a deliberate tap.
-internal class HourSuggestions {
+// One instance per cockpit. Keep only quieting state, never a weather report or location.
+internal class SceneSuggestions {
+    private var active: String? = null
+    private var offeredRain = false
     private var event: Int? = null
     private val dismissed = mutableSetOf<String>()
-    fun endTrip() { event = null; dismissed.clear() }
+    // A dismissal in the parked brief carries through the trip that follows.
+    fun trip(id: String?) {
+        if (active != null && active != id) endTrip()
+        active = id
+    }
+
+    fun endTrip() {
+        event = null
+        offeredRain = false
+        dismissed.clear()
+    }
+
+    fun rain(raining: Boolean?, scenes: List<DriveScene>): DriveScene? {
+        if (raining == false) offeredRain = false
+        if (raining != true || offeredRain) return null
+        val selected = scenes.firstOrNull { it.suggestRain && it.briefActions && it.id !in dismissed } ?: return null
+        offeredRain = true
+        return selected
+    }
+
     fun dismiss(id: String) { dismissed += id }
     fun offer(hour: Int, scenes: List<DriveScene>): DriveScene? {
         if (event == hour) return null

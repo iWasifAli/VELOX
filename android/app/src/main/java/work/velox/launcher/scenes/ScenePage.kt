@@ -99,6 +99,7 @@ private fun DriveScene.summary(screen: Screen, tuning: TuningState, music: Music
         })
     }
     if (startTrip) add("Start trip while parked")
+    if (suggestRain) add("Suggest for regional rain")
     suggestHour?.let { add("Suggest at ${it.toString().padStart(2, '0')}:00") }
 }
 
@@ -138,7 +139,7 @@ fun ScenePage(cockpit: Cockpit) {
                         item {
                             Text("You chose this hour for ${suggestion.name}. Apply this scene?")
                             FlowRow(horizontalArrangement = spacing) {
-                                Button(onClick = { scenes.activate(suggestion.id) }) { Text("Apply") }
+                                Button(onClick = { scenes.acceptHour(suggestion) }) { Text("Apply") }
                                 TextButton(onClick = scenes::dismiss) { Text("Dismiss for trip") }
                             }
                         }
@@ -162,7 +163,8 @@ fun ScenePage(cockpit: Cockpit) {
                                         scenes.edit { it.copy(scenePin = if (it.scenePin == entry.id) null else entry.id) }
                                     }) { Text(if (book.scenePin == entry.id) "Unpin" else "Pin scene") }
                                     TextButton(enabled = ready, onClick = {
-                                        draft = entry.copy(id = UUID.randomUUID().toString(), name = "Copy of ${entry.name}".take(36))
+                                        draft = entry.copy(id = UUID.randomUUID().toString(),
+                                            name = "Copy of ${entry.name}".take(36), suggestRain = false)
                                     }) { Text("Duplicate") }
                                     if (!entry.builtIn) TextButton(enabled = ready, onClick = { draft = entry }) { Text("Edit") }
                                 }
@@ -233,6 +235,13 @@ fun ScenePage(cockpit: Cockpit) {
                             Text("Start a trip here using the current journal privacy settings")
                         }
                         Text("Time suggestions are optional. They appear here during an active trip and require a tap.")
+                        FilterChip(
+                            selected = scene.suggestRain, enabled = ready && (scene.briefActions || scene.suggestRain),
+                            onClick = { draft = scene.copy(suggestRain = !scene.suggestRain) },
+                            label = { Text("Suggest for regional rain") }
+                        )
+                        Text("Uses only fresh weather you check in the parked departure brief. " +
+                            "Applies appearance, sound or favorites after your tap. No extra requests.")
                         FlowRow(horizontalArrangement = spacing) {
                             Button(enabled = ready && scene.hasActions && scene.name.isNotBlank(),
                                 onClick = { scenes.edit { it.save(scene) } }) { Text("Save") }

@@ -10,6 +10,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
 import work.velox.launcher.Cockpit
+import work.velox.launcher.Page
+import work.velox.launcher.scenes.DriveScene
 import work.velox.launcher.link.*
 import work.velox.launcher.nowMs
 
@@ -33,8 +35,10 @@ internal fun DepartureBrief(cockpit: Cockpit, region: Region, route: RoutePlan, 
     val scope = rememberCoroutineScope()
     val owner = cockpit.owner
     val api = remember(cockpit) { PanelLink.create(app, owner) }
-    val permitted = !region.synthetic && owner != null && cockpit.trips.screen.value.journal?.guest == false &&
+    val trips by cockpit.trips.screen.collectAsState()
+    val permitted = !region.synthetic && owner != null && trips.journal?.guest == false &&
         route.regionDigest == region.entry.digest && api != null
+    var weatherAccessUntil by remember { mutableStateOf<Instant?>(null) }
     val reports = remember { mutableStateMapOf<ConditionService, Conditions>() }
     var loading by remember { mutableStateOf<ConditionService?>(null) }
     val errors = remember { mutableStateMapOf<ConditionService, String>() }
@@ -67,6 +71,7 @@ internal fun DepartureBrief(cockpit: Cockpit, region: Region, route: RoutePlan, 
                 }
                 if (allowed()) {
                     clock = Instant.now()
+                    if (service == ConditionService.Weather) weatherAccessUntil = linked.expiresAt
                     val previous = reports[service]
                     if (previous != null && previous.retainClosure(report, clock, nowMs())) {
                         errors[service] = "No newer verified report available."
@@ -83,6 +88,7 @@ internal fun DepartureBrief(cockpit: Cockpit, region: Region, route: RoutePlan, 
             } catch (failure: LinkFailure) {
                 if (failure.problem == LinkProblem.NotLinked) {
                     val warning = reports[ConditionService.Traffic]?.afterUnlink(Instant.now(), nowMs())
+                    weatherAccessUntil = null
                     reports.clear()
                     errors.clear()
                     if (warning != null) reports[ConditionService.Traffic] = warning
@@ -128,8 +134,36 @@ internal fun DepartureBrief(cockpit: Cockpit, region: Region, route: RoutePlan, 
             }
         }
     }
-    val traffic = reports[ConditionService.Traffic]
-    fun blocked() = traffic?.closed == true && traffic.fresh(Instant.now(), nowMs())
+    fun blocked() = reports[ConditionService.Traffic]?.let { it.closed && it.fresh(Instant.now(), nowMs()) } == true
+    val weather = reports[ConditionService.Weather]
+    if (weather != null && weather.fresh(clock, nowMs()) && permitted && loading == null &&
+        weatherAccessUntil?.isAfter(clock) == true && !blocked() && errors.isEmpty() &&
+        cockpit.suggestionAllowed(Page.Route)) {
+        val controls = cockpit.scenes
+        val scenes by controls.state.collectAsState()
+        var offer by remember(weather, scenes.book) { mutableStateOf<DriveScene?>(null) }
+        fun current() = allowed() && reports[ConditionService.Weather] === weather &&
+            loading == null && errors.isEmpty() && weatherAccessUntil?.isAfter(Instant.now()) == true && !blocked()
+        LaunchedEffect(weather, scenes.book) {
+            if (current()) offer = controls.rainOffer(weather.currentRain(Instant.now(), nowMs()))
+        }
+        offer?.let { scene ->
+            if (current() && weather.currentRain(clock, nowMs()) == true) {
+                Text("Rain reported in this region. Apply ${scene.name}?")
+                if (scene.startTrip || scene.playlist != null) Text("Trip and playlist actions stay in Scenes.")
+                FlowRow {
+                    FilledTonalButton(enabled = !scenes.pending, onClick = {
+                        offer = null
+                        controls.acceptRain(scene) { current() && weather.currentRain(Instant.now(), nowMs()) == true }
+                    }) { Text("Apply scene") }
+                    TextButton(onClick = {
+                        offer = null
+                        controls.dismissRain(scene)
+                    }) { Text("Dismiss for trip") }
+                }
+            }
+        }
+    }
     Button(enabled = !blocked(), onClick = {
         if (!blocked() && cockpit.routeEditorAllowed()) start()
     }) { Text(if (cockpit.navigation.active == null) "Start guidance" else "Confirm replacement") }
