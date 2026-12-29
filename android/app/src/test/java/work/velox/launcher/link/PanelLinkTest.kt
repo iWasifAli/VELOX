@@ -1,0 +1,339 @@
+package work.velox.launcher.link
+
+import com.google.zxing.qrcode.decoder.Decoder
+import com.google.zxing.common.BitMatrix
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import javax.crypto.AEADBadTagException
+import javax.crypto.KeyGenerator
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class PanelLinkTest {
+    private val site = "https://account.velox.test"
+    private val invitation = "a".repeat(43)
+    private val proof = "b".repeat(43)
+    private val device = UUID.randomUUID()
+    private val session = UUID.randomUUID()
+    private val guest = UUID.randomUUID()
+    private val song = UUID.randomUUID()
+    private val bearer = "vpx_" + "C".repeat(43)
+    private val clock = Instant.parse("2026-12-15T15:15:15Z")
+    private var now = clock
+    private var nanos = 0L
+    private val expiry = clock.plusSeconds(120)
+    private val panel = LinkedPanel(device, clock.plusSeconds(3000))
+    private var saved: Credential? = null
+    private var blocked: LinkProblem? = null
+    private var failedWrite = false
+    private var afterWrite: () -> Unit = {}
+    private val vault = object : Vault {
+        override fun prepare() { blocked?.let { fail(it) } }
+        override fun read(): Credential? { prepare(); return saved }
+        override fun write(credential: Credential) {
+            if (failedWrite) fail(LinkProblem.Storage)
+            saved = credential
+            afterWrite()
+        }
+        override fun clear() { saved = null }
+    }
+    private class Call(val path: String, val body: JSONObject?, val auth: String?)
+    private val calls = mutableListOf<Call>()
+    private val responses = ArrayDeque<Reply>()
+    private val client = PanelLink(site, Transport { method, path, body, access ->
+        calls.add(Call("$method $path", body, access))
+        responses.removeFirst()
+    }, vault, { now }, { nanos }, Transport { method, path, body, access ->
+        check(path in setOf("otp", "verify", "logout?scope=local"))
+        calls.add(Call("$method $path", body, access))
+        responses.removeFirst()
+    })
+
+    private fun reply(status: Int, vararg data: Pair<String, Any>) {
+        responses.add(Reply(status, JSONObject(data.toMap())))
+    }
+
+    private suspend fun begin(): Pairing {
+        reply(201, "token" to invitation, "proof" to proof, "expiresAt" to expiry.toString())
+        return client.begin("Family car")
+    }
+
+    private fun approve() = reply(200, "accessToken" to bearer, "deviceId" to device.toString(),
+        "expiresAt" to panel.expiresAt.toString())
+
+    private suspend fun expect(problem: LinkProblem, block: suspend () -> Unit) {
+        try {
+            block()
+            org.junit.Assert.fail("Expected $problem")
+        } catch (failure: LinkFailure) {
+            assertEquals(problem, failure.problem)
+            assertFalse(failure.toString().contains(bearer))
+        }
+    }
+
+    @Test fun validatesFixedHttpsOrigins() {
+        assertTrue(origin(site))
+        listOf("", "http://api.example.com", "https://x@y.net", "https://api.example.org/",
+            "https://api.velox.test?x", "https://foo.bar#x", "https://example.org:8080",
+            "https://foo.invalid/a", "https://foo.invalid\n").forEach { assertFalse(origin(it)) }
+    }
+
+    @Test fun qrUsesOnlyTheShortLivedInvitationAndApprovalIsSinglePurpose() = runBlocking {
+        val pairing = begin()
+        assertEquals(120, pairing.scan.remainingSeconds(clock, 0))
+        val grid = qr(pairing.scan)
+        val cells = BitMatrix(grid.width - 8)
+        for (y in 0 until cells.height) for (x in 0 until cells.width) {
+            if (grid[x + 4, y + 4]) cells.set(x, y)
+        }
+        assertEquals("$site/scan#pair=$invitation", Decoder().decode(cells).text)
+        assertFalse(pairing.toString().contains(proof))
+        reply(202, "status" to "pending")
+        assertNull(client.exchange(pairing) { true })
+        assertNull(client.saved())
+        assertEquals("POST auth/pairing", calls.first().path)
+        assertEquals("Family car", calls.first().body?.getString("panelName"))
+        assertEquals("POST auth/pairing/$invitation/exchange", calls.last().path)
+        assertEquals(proof, calls.last().body?.getString("proof"))
+        assertTrue(calls.all { it.auth == null })
+        approve()
+        assertEquals(panel, client.exchange(pairing) { true })
+        assertEquals(panel, client.saved())
+        expect(LinkProblem.Conflict) { client.begin("Other driver") }
+        reply(204)
+        client.signOut()
+        assertEquals("DELETE devices/$device", calls.last().path)
+        assertEquals(bearer, calls.last().auth)
+        assertNull(saved)
+    }
+
+    @Test fun monotonicExpiryPreventsClockRollbackExtendingApproval() = runBlocking {
+        val pending = begin()
+        now = clock.minusSeconds(3600)
+        nanos = TimeUnit.SECONDS.toNanos(120)
+        expect(LinkProblem.Expired) { client.exchange(pending) { true } }
+        now = expiry
+        nanos = 0
+        expect(LinkProblem.Expired) { client.exchange(pending) { true } }
+        assertEquals(1, calls.size)
+    }
+
+    @Test fun missingLockOrHardwareNeverStartsPairing() = runBlocking {
+        for (error in listOf(LinkProblem.LockRequired, LinkProblem.UnlockRequired, LinkProblem.ProtectionUnavailable)) {
+            blocked = error
+            expect(error) { client.begin("Family car") }
+        }
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun movementOrStorageFailureRevokesBeforeSaving() = runBlocking {
+        val pending = begin()
+        approve()
+        reply(204)
+        var allowed = true
+        expect(LinkProblem.Denied) { client.exchange(pending) { allowed.also { allowed = false } } }
+        assertEquals("DELETE devices/$device", calls.last().path)
+        assertNull(saved)
+        val other = begin()
+        failedWrite = true
+        approve()
+        reply(204)
+        expect(LinkProblem.Storage) { client.exchange(other) { true } }
+        assertEquals("DELETE devices/$device", calls.last().path)
+        assertNull(saved)
+    }
+
+    @Test fun losingApprovalDuringTheWriteRemovesBothCopies() = runBlocking {
+        val pending = begin()
+        var allowed = true
+        afterWrite = { allowed = false }
+        approve()
+        reply(204)
+        expect(LinkProblem.Denied) { client.exchange(pending) { allowed } }
+        assertNull(saved)
+        assertEquals("DELETE devices/$device", calls.last().path)
+    }
+
+    @Test fun failedReadBackClearsPersistedBytesEvenIfRevocationIsOffline() = runBlocking {
+        val pending = begin()
+        afterWrite = { fail(LinkProblem.Storage) }
+        approve()
+        reply(503)
+        expect(LinkProblem.Storage) { client.exchange(pending) { true } }
+        assertNull(saved)
+        assertEquals("DELETE devices/$device", calls.last().path)
+    }
+
+    @Test fun explicitSignOutRequiresServerConfirmationEvenIfTheClockJumps() = runBlocking {
+        saved = Credential(panel, bearer)
+        now = panel.expiresAt.plusSeconds(300)
+        reply(401)
+        expect(LinkProblem.Rejected) { client.signOut() }
+        assertEquals(bearer, saved?.bearer)
+        reply(410)
+        client.signOut()
+        assertNull(saved)
+        assertEquals(List(2) { "DELETE devices/$device" }, calls.map { it.path })
+    }
+
+    @Test fun cancellationOfAnInFlightRedemptionNeverStoresTheToken() = runBlocking {
+        val pending = begin()
+        approve()
+        reply(204)
+        var count = 0
+        try {
+            client.exchange(pending) { if (count++ == 1) throw CancellationException() else true }
+            org.junit.Assert.fail("cancellation swallowed")
+        } catch (_: CancellationException) {
+            assertEquals("DELETE devices/$device", calls.last().path)
+            assertNull(saved)
+        }
+    }
+
+    @Test fun revocationExpiryAndOfflineSignOutStayDistinct() = runBlocking {
+        saved = Credential(panel, bearer)
+        reply(503)
+        expect(LinkProblem.Offline) { client.signOut() }
+        assertEquals(panel, client.saved())
+        reply(401)
+        expect(LinkProblem.NotLinked) { client.status(session) }
+        assertNull(saved)
+        saved = Credential(panel, bearer)
+        now = panel.expiresAt
+        expect(LinkProblem.NotLinked) { client.current() }
+        assertNull(saved)
+        saved = Credential(panel, bearer)
+        client.forgetHere()
+        assertNull(saved)
+        assertEquals(2, calls.size)
+    }
+
+    @Test fun serverRejectionAndMismatchedProofAreNotRetried() = runBlocking {
+        reply(201, "token" to invitation, "proof" to invitation, "expiresAt" to expiry.toString())
+        expect(LinkProblem.Invalid) { client.begin("Car") }
+        val pending = begin()
+        reply(410)
+        expect(LinkProblem.Expired) { client.exchange(pending) { true } }
+        reply(302)
+        expect(LinkProblem.Rejected) { client.begin("Car") }
+        assertEquals(4, calls.size)
+        assertNull(saved)
+    }
+
+    @Test fun encryptedBytesBindToTheConfiguredService() {
+        val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val data = Credential(panel, bearer)
+        val binding = site.toByteArray()
+        val sealed = encode(data, key, binding)
+        assertFalse(sealed.toString(Charsets.ISO_8859_1).contains(bearer))
+        assertFalse(sealed.contentEquals(encode(data, key, binding)))
+        val restored = decode(sealed, key, binding)
+        assertEquals(panel, restored.panel)
+        assertEquals(bearer, restored.bearer)
+        assertThrows(AEADBadTagException::class.java) { decode(sealed, key, "different".toByteArray()) }
+        sealed[14] = (sealed[14].toInt() xor 1).toByte()
+        assertThrows(AEADBadTagException::class.java) { decode(sealed, key, binding) }
+    }
+
+    @Test fun authenticatedHostRequestsOnlySendExplicitTitlesAndOpaqueIds() = runBlocking {
+        saved = Credential(panel, bearer)
+        val tracks = listOf(SharedTrack("item_1","Song","Artist"))
+        val base = "passenger/sessions"
+        val path = "$base/$session"
+        reply(201, "sessionId" to session.toString(), "expiresAt" to expiry.toString())
+        assertEquals(session, client.start("Family car", tracks).sessionId)
+        val shared = calls.last().body!!.getJSONArray("tracks").getJSONObject(0)
+        assertEquals(setOf("id", "title", "artist"), shared.keys().asSequence().toSet())
+        reply(200, "sessionId" to session.toString(), "expiresAt" to expiry.toString())
+        assertEquals(session, client.current()?.sessionId)
+        reply(201, "token" to invitation, "expiresAt" to expiry.toString())
+        assertEquals("$site/scan#join=$invitation", client.invite(session).url)
+        val visitors = JSONArray().put(JSONObject().put("requestId", guest.toString()).put("status","pending").put("label","Guest 123456"))
+        val requests = JSONArray().put(JSONObject().put("id", song.toString()).put("status","pending").put("trackId","item_1"))
+        reply(200,"guests" to visitors,"requests" to requests,"expiresAt" to expiry.toString())
+        val status = client.status(session)
+        assertFalse(status.guests.single().approved)
+        assertEquals(SongStatus.Pending, status.requests.single().status)
+        listOf(true, false).forEach {
+            reply(204)
+            client.guest(session, guest, it)
+            assertEquals("POST $path/guests/$guest", calls.last().path)
+            assertEquals(if (it) "approved" else "revoked", calls.last().body?.getString("status"))
+            reply(204)
+            client.receipt(session, song, it)
+            assertEquals("POST $path/songs/$song", calls.last().path)
+            assertEquals(if (it) "queued" else "unavailable", calls.last().body?.getString("status"))
+        }
+        reply(204)
+        client.close(session)
+        assertEquals("DELETE $path", calls.last().path)
+        reply(410)
+        assertNull(client.current())
+        assertEquals(listOf("POST $base", "GET $base/current", "POST $path/invitations", "GET $path"), calls.take(4).map { it.path })
+        assertTrue(calls.all { it.auth == bearer })
+    }
+
+    @Test fun refusesPathsEmptyOrDuplicateCatalogAndHandlesLimits() = runBlocking {
+        saved = Credential(panel, bearer)
+        val track = SharedTrack("song_01","Song","Artist")
+        for (invalid in listOf(emptyList(), listOf(track,track), listOf(track.copy(id = "content://demo")),
+            listOf(track.copy(artist = "")), listOf(track.copy(title = "x".repeat(161))))) {
+            expect(LinkProblem.Invalid) { client.start("Car",invalid) }
+        }
+        assertTrue(calls.isEmpty())
+        reply(429)
+        expect(LinkProblem.Limited) { client.start("Car",listOf(track)) }
+        assertEquals(panel, client.saved())
+    }
+
+    @Test fun emailFallbackNeverCreatesAnAccountAndStoresOnlyThePanelCredential() = runBlocking {
+        reply(200)
+        val challenge = client.sendCode("driver@example.test", "Family car") { true }
+        assertEquals("POST otp", calls.single().path)
+        assertEquals(false, calls.single().body!!.getBoolean("create_user"))
+        assertFalse(challenge.toString().contains("driver@example"))
+        reply(200, "access_token" to "part.payload.signature", "refresh_token" to "sensitive")
+        reply(201, "accessToken" to bearer, "deviceId" to device.toString(), "expiresAt" to panel.expiresAt.toString())
+        reply(204)
+        assertEquals(panel, client.confirmCode(challenge, "012345") { true })
+        assertEquals("POST verify", calls[1].path)
+        assertEquals("012345", calls[1].body!!.getString("token"))
+        assertEquals("POST devices", calls[2].path)
+        assertEquals("part.payload.signature", calls[2].auth)
+        assertEquals("Family car", calls[2].body!!.getString("panelName"))
+        assertEquals("POST logout?scope=local", calls[3].path)
+        assertEquals(bearer, saved!!.bearer)
+        assertFalse(calls.any { it.body.toString().contains("sensitive") })
+    }
+
+    @Test fun codeExpiryAndMotionPreventRegistration() = runBlocking {
+        expect(LinkProblem.Denied) { client.sendCode("driver@example.test", "Car") { false } }
+        reply(200)
+        val pending = client.sendCode("driver@example.test", "Car") { true }
+        expect(LinkProblem.Invalid) { client.confirmCode(pending, "123 56") { true } }
+        expect(LinkProblem.Denied) { client.confirmCode(pending, "123456") { false } }
+        nanos = TimeUnit.MINUTES.toNanos(10)
+        now = clock.minusSeconds(120)
+        expect(LinkProblem.Expired) { client.confirmCode(pending, "123456") { true } }
+        assertEquals(1, calls.size)
+        assertNull(saved)
+    }
+
+    @Test fun voiceOrMotionInterruptionAfterEmailVerificationDoesNotLinkThePanel() = runBlocking {
+        reply(200)
+        val pending = client.sendCode("driver@example.test", "Car") { true }
+        reply(200, "access_token" to "part.payload.signature")
+        reply(204)
+        var allowed = true
+        expect(LinkProblem.Denied) {
+            client.confirmCode(pending, "123456") { allowed.also { allowed = false } }
+        }
+        assertNull(saved)
+        assertEquals(listOf("POST otp", "POST verify", "POST logout?scope=local"), calls.map { it.path })
+    }
+}

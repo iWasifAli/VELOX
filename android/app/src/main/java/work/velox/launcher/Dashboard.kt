@@ -81,6 +81,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                         Page.Drive -> Instruments(s, cockpit)
                         Page.PanelCheck -> work.velox.launcher.compatibility.PanelCheck(s, cockpit)
                         Page.Garage -> GaragePage(s, cockpit)
+                        Page.Account -> work.velox.launcher.link.PanelLinkPage(cockpit)
                         Page.Updates -> UpdatePage(cockpit)
                         Page.Library -> MusicPage(cockpit, pickMusic)
                         Page.Location -> PermissionCard(

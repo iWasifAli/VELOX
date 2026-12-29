@@ -31,6 +31,7 @@ adb shell am start -n work.velox.launcher/.MainActivity
 - **Appearance** offers six local instrument styles and system, day or night light modes. Settings also controls units, driver side and dock order. Preference changes apply to the latest layout in one local DataStore, including consecutive taps while a previous change is saving. The app disables Android cloud backup.
 - **Voice** uses the Android on-device recognizer when available on Android 12 or later. Grant microphone permission in parked Settings. Tap Voice to start or stop. Try “next song”, “turn it down”, “mute”, “unmute”, “pause”, “play” or “open maps”. Recognition ends on interruption or timeout. There is no continuous listening or cloud fallback.
 
+- **Link driver account** opens [phone QR or email-code sign-in](PANEL_LINK.md) on configured, securely locked panels. The ordinary development build leaves linking disabled.
 - **App updates** opens a parked page under Settings. The [updater](UPDATES.md) requires configured public verification pins and a signed release. The ordinary development build leaves online updates disabled.
 
 ## Panel check

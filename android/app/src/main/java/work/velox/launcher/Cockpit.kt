@@ -170,6 +170,8 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
         }))
     }
 
+    fun linkAllowed() = now.page == Page.Account && confirmed && canEdit() && !now.listening
+
     fun updateAllowed() = now.page == Page.Updates && confirmed && canEdit() && !now.listening
 
     fun parked(action: () -> Unit) {

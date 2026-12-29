@@ -1,3 +1,4 @@
+import java.net.URI
 import java.security.KeyFactory
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.X509EncodedKeySpec
@@ -27,6 +28,25 @@ if (providers.environmentVariable("VELOX_REQUIRE_UPDATE_PINS").orNull == "true" 
     require(key.modulus.bitLength() in 2048..8192)
 }
 
+val panelOrigins = listOf("VELOX_API_ORIGIN", "VELOX_SITE_ORIGIN").associateWith {
+    providers.environmentVariable(it).orElse("").get()
+}
+fun validOrigin(origin: String): Boolean {
+    val uri = URI(origin)
+    return uri.scheme == "https" && uri.host != null && uri.rawAuthority == uri.host &&
+        uri.host.contains('.') && uri.host.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' } &&
+        origin == "https://${uri.host}"
+}
+require(panelOrigins.values.all { it.isEmpty() } || panelOrigins.values.all(::validOrigin)) { "Set both VELOX_API_ORIGIN and VELOX_SITE_ORIGIN to canonical HTTPS origins or leave both empty" }
+
+val provider = providers.environmentVariable("VELOX_SUPABASE_ORIGIN").orElse("").get()
+val publicKey = providers.environmentVariable("VELOX_SUPABASE_PUBLISHABLE_KEY").orElse("").get()
+require(provider.isEmpty() && publicKey.isEmpty() ||
+    panelOrigins.values.all { it.isNotEmpty() } && validOrigin(provider) &&
+    publicKey.matches(Regex("sb_publishable_[A-Za-z0-9_-]{10,200}"))) {
+    "Email login needs the panel origins, a Supabase HTTPS origin and a publishable key"
+}
+
 val garageAssets = layout.buildDirectory.dir("generated/garageAssets")
 val bundleGarage by tasks.registering(Sync::class) {
     into(garageAssets)
@@ -50,6 +70,9 @@ android {
         buildConfigField("String", "UPDATE_REPOSITORY", "\"$feedRepo\"")
         buildConfigField("String", "UPDATE_PUBLIC_KEY_B64", "\"$updatePem\"")
         buildConfigField("String", "ANDROID_SIGNER_SHA256", "\"$signerPin\"")
+        panelOrigins.forEach { (name, origin) -> buildConfigField("String", name, "\"$origin\"") }
+        buildConfigField("String", "VELOX_SUPABASE_ORIGIN", "\"$provider\"")
+        buildConfigField("String", "VELOX_SUPABASE_PUBLISHABLE_KEY", "\"$publicKey\"")
         minSdk = 28
         targetSdk = 35
         versionCode = providers.gradleProperty("versionCode").orElse("1").get().toInt()
@@ -79,6 +102,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.datastore:datastore-preferences:1.1.4")
     implementation("androidx.work:work-runtime:2.10.1")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
     implementation("androidx.activity:activity-ktx:1.10.1")
