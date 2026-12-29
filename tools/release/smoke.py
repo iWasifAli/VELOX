@@ -10,9 +10,7 @@ import shutil
 import subprocess
 import tempfile
 from unittest.mock import patch
-import zipfile
 
-import native
 import release
 
 
@@ -31,7 +29,8 @@ def test_release(folder):
     source = folder / "source"
     for part in ("android", "assets/vehicles", "web/site/public/models"):
         shutil.copytree(ROOT / part, source / part, ignore=shutil.ignore_patterns(
-            "build", ".gradle", ".kotlin", "*.jks", "*.keystore", "local.properties", ".env*"))
+            "build", ".gradle", ".kotlin", "*.jks", "*.keystore", "*.pem", "*.key", "*.p12", "*.pfx",
+            "local.properties", ".env*"))
     store = folder / "local.jks"
     private = folder / "test.pem"
     public = folder / "public.pem"
@@ -52,12 +51,6 @@ def test_release(folder):
                     ":app:testReleaseUnitTest", ":app:assembleRelease"],
                    cwd=source / "android", check=True, env={**os.environ, **settings})
     unsigned = source / "android/app/build/outputs/apk/release/app-release-unsigned.apk"
-    native.inspect(unsigned)
-    release.inspect(unsigned, PACKAGE, TAG)
-    with zipfile.ZipFile(unsigned) as archive:
-        dex = [archive.read(path) for path in archive.namelist() if path.endswith(".dex")]
-        for value in (pin, encoded(public), REPOSITORY):
-            release.require(any(value.encode() in code for code in dex), "Missing compiled updater setting")
     out = folder / "signed"
     with patch.dict(os.environ, **settings, PACKAGE_NAME=PACKAGE, ANDROID_KEYSTORE_B64=encoded(store),
                     ANDROID_STORE_PASSWORD=password, ANDROID_KEY_PASSWORD=password, ANDROID_KEY_ALIAS="test",

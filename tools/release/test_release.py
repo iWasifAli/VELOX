@@ -4,7 +4,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+from zipfile import ZipFile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -17,7 +19,7 @@ REPO = "owner/VELOX"
 PACKAGE = "work.example.velox"
 PIN = "1a" * 32
 BADGING = ("package: name='work.example.velox' versionCode='1002003' versionName='1.2.3' "
-           "platformBuildVersionName='15'\nsdkVersion:'28'\ntargetSdkVersion:'35'")
+           "platformBuildVersionName='15'\nsdkVersion:'28'\ntargetSdkVersion:'35'\nnative-code: 'arm64-v8a'")
 CERT = f"Signer #1 certificate SHA-256 digest: {PIN}"
 
 
@@ -44,10 +46,10 @@ class ReleaseTests(unittest.TestCase):
                 release.check_package(bad, PACKAGE, TAG)
 
     def test_arm64_compatibility(self):
-        for abi in ("x86_64", "armeabi-v7a"):
+        for abi in ("x86_64", "armeabi-v7a", ""):
             with self.assertRaisesRegex(ValueError, "ARM64"):
-                release.check_package(BADGING + f"\nnative-code: '{abi}'", PACKAGE, TAG)
-        multi = BADGING + "\nnative-code: 'x86_64' 'arm64-v8a'"
+                release.check_package(BADGING.split("\nnative-code:")[0] + f"\nnative-code: '{abi}'", PACKAGE, TAG)
+        multi = BADGING.split("\nnative-code:")[0] + "\nnative-code: 'x86_64' 'arm64-v8a'"
         self.assertEqual(release.check_package(multi, PACKAGE, TAG), 28)
 
     def test_panel_size_budget(self):
@@ -56,7 +58,7 @@ class ReleaseTests(unittest.TestCase):
             with apk.open("wb") as output:
                 output.truncate(256 * 1024 * 1024 + 1)
             with self.assertRaisesRegex(ValueError, "size limit"):
-                release.inspect(apk, PACKAGE, TAG)
+                release.inspect(apk, PACKAGE, TAG, REPO)
 
     def test_certificate_pin(self):
         release.check_signer(CERT, PIN)
@@ -66,29 +68,121 @@ class ReleaseTests(unittest.TestCase):
 
     @patch("release.command")
     def test_guard_rejects_stale_or_non_public_releases(self, run):
-        for responses in (["private"], ["public", "bad", "head"], ["public", "head", "head", TAG]):
+        for responses in (["private"], ["public", "bad", "head"],
+                          ["public", "head", "head", f"1\t{TAG}\tfalse\tfalse"],
+                          ["public", "head", "head", f"2\t{TAG}\ttrue\tfalse"],
+                          ["public", "head", "head", f"3\t{TAG}\tfalse\ttrue"]):
             run.side_effect = responses
             with self.assertRaises(ValueError):
                 release.guard(TAG, REPO)
-        run.side_effect = ["public", "head", "head", "v1.0.0\nv1.0.1"]
+        run.side_effect = ["public", "head", "head", "1\tv1.0.0\tfalse\tfalse\n2\tv1.2.4\ttrue\tfalse"]
         release.guard(TAG, REPO)
+        run.side_effect = ["public", "head", "head", f"2\t{TAG}\ttrue\tfalse"]
+        release.guard(TAG, REPO, "2")
+        run.side_effect = ["public", "head", "head", f"3\t{TAG}\ttrue\tfalse"]
+        with self.assertRaises(ValueError):
+            release.guard(TAG, REPO, "2")
 
     @patch("release.command")
     @patch("release.guard")
-    def test_publish_stops_after_draft_if_newer_version_arrives(self, guard, run):
+    def test_only_complete_new_draft_is_promoted_by_id(self, guard, run):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d)
+            assets = []
             for file in ("velox.apk", "update.json", "update.json.sig"):
                 (out / file).write_bytes(b"data")
+                assets.append(dict(name=file, size=4, state="uploaded",
+                                   digest="sha256:" + hashlib.sha256(b"data").hexdigest()))
+            known = dict(id=12, tag_name=TAG, draft=True, prerelease=False, assets=assets)
             guard.side_effect = [None, ValueError("newer release")]
-            with self.assertRaises(ValueError):
+            run.side_effect = ["12", "", "", ""]
+            with self.assertRaisesRegex(ValueError, "newer"):
                 release.publish(TAG, REPO, out)
-            self.assertEqual(run.call_count, 1)
-            self.assertIn("--draft", run.call_args.args)
             guard.side_effect = None
+            for bad in (dict(id=13), dict(draft=False), dict(tag_name="v0.0.1"), dict(assets=assets[:2]),
+                        dict(assets=[dict(assets[0], state="new")] + assets[1:]),
+                        dict(assets=[dict(assets[0], digest="wrong")] + assets[1:])):
+                run.side_effect = ["12", "", "", "", json.dumps(dict(known, **bad))]
+                with self.assertRaises(ValueError):
+                    release.publish(TAG, REPO, out)
+            self.assertFalse(any("PATCH" in call.args for call in run.call_args_list))
+            run.side_effect = ["12", "", "", "", json.dumps(known), ""]
             release.publish(TAG, REPO, out)
-            self.assertIn("--latest", run.call_args.args)
-            self.assertIn("--draft=false", run.call_args.args)
+            guard.assert_called_with(TAG, REPO, "12")
+            self.assertIn(f"repos/{REPO}/releases/12", run.call_args.args)
+            self.assertIn("PATCH", run.call_args.args)
+            self.assertIn("draft=false", run.call_args.args)
+            for call in run.call_args_list:
+                self.assertIn(f"repos/{REPO}/releases", call.args[2])
+
+    @patch("release.command", return_value=BADGING)
+    @patch("release.native.inspect")
+    @patch("release.subprocess.run")
+    def test_protected_inspection_requires_the_exact_build_config(self, dump, native, command):
+        settings = {"UPDATE_REPOSITORY": REPO, "ANDROID_SIGNER_SHA256": PIN, "UPDATE_PUBLIC_KEY_B64": "public"}
+        fields = "".join(f'<field name="{name}" value="{value}" type="java.lang.String" visibility="public" '
+                         'static="true" final="true"/>' for name, value in settings.items())
+        config = f'<class name="BuildConfig" visibility="public" final="true">{fields}</class>'
+        group = f'<package name="{PACKAGE}">{config}</package>'
+        decoy = group.replace("BuildConfig", "Unrelated")
+
+        def report(args, **kwargs):
+            self.assertEqual(args[:4], ["dexdump", "-n", "-l", "xml"])
+            self.assertNotIn("UPDATE_PRIVATE_KEY_B64", kwargs["env"])
+            kwargs["stdout"].write(f"<api>{decoy}{content}</api>".encode())
+            return subprocess.CompletedProcess(args, 0)
+
+        dump.side_effect = report
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, **settings):
+            apk = Path(d) / "test.apk"
+            with ZipFile(apk, "w") as archive:
+                archive.writestr("classes.dex", b"x" * 112)
+                archive.writestr("classes2.dex", b"x" * 112)
+            for content in ["", group.replace(PACKAGE, "wrong.package"), group + group,
+                            group.replace(fields, fields + fields), group.replace("static=", "other="),
+                            group.replace("java.lang.String", "java.lang.Object"),
+                            group.replace('final="true"', 'final="false"'), "<invalid>",
+                            *(group.replace(f'value="{value}"', 'value="wrong"') for value in settings.values())]:
+                with self.subTest(content=content), self.assertRaises(ValueError):
+                    release.inspect(apk, PACKAGE, TAG, REPO)
+            content = group
+            self.assertEqual(28, release.inspect(apk, PACKAGE, TAG, REPO))
+            native.assert_called_with(apk)
+            native.side_effect = ValueError("bad ELF")
+            with self.assertRaisesRegex(ValueError, "bad ELF"):
+                release.inspect(apk, PACKAGE, TAG, REPO)
+
+    @unittest.skipUnless(all(shutil.which(name) for name in ("javac", "d8", "dexdump")),
+                         "Needs Java and Android build tools on PATH")
+    def test_real_multidex_ignores_unrelated_settings(self):
+        key = "a" * 700
+        fields = (f'public static final String UPDATE_REPOSITORY = "{REPO}";'
+                  f'public static final String ANDROID_SIGNER_SHA256 = "{PIN}";'
+                  f'public static final String UPDATE_PUBLIC_KEY_B64 = "{key}";')
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, ANDROID_SIGNER_SHA256=PIN,
+                                                             UPDATE_PUBLIC_KEY_B64=key):
+            def compile_dex(folder, name, values):
+                root = Path(d) / folder
+                root.mkdir()
+                java = root / f"{name}.java"
+                java.write_text(f"package {PACKAGE}; public final class {name} {{ {values} }}", encoding="ascii")
+                subprocess.run(["javac", "--release", "8", java.name], cwd=root, check=True)
+                subprocess.run(["d8", "--release", "--min-api", "28", f"{name}.class"], cwd=root, check=True)
+                return (root / "classes.dex").read_bytes()
+
+            apk = Path(d) / "test.apk"
+            decoy = compile_dex("decoy", "Fixture", fields)
+            broken = compile_dex("broken", "BuildConfig", fields.replace(key, ""))
+            valid = compile_dex("valid", "BuildConfig", fields)
+            for entries in [[decoy], [decoy, broken], [broken, valid], [valid, valid], [decoy, valid]]:
+                with ZipFile(apk, "w") as archive:
+                    for index, data in enumerate(entries, 1):
+                        archive.writestr("classes.dex" if index == 1 else f"classes{index}.dex", data)
+                if entries == [decoy, valid]:
+                    release.check_compiled_settings(apk, PACKAGE, REPO)
+                else:
+                    with self.assertRaises(ValueError):
+                        release.check_compiled_settings(apk, PACKAGE, REPO)
 
     def test_missing_secret_produces_no_signed_files(self):
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {}, clear=True):
@@ -104,7 +198,7 @@ class ReleaseTests(unittest.TestCase):
                    ANDROID_STORE_PASSWORD="test", ANDROID_KEY_PASSWORD="test",
                    ANDROID_KEYSTORE_B64=fake, UPDATE_PRIVATE_KEY_B64=fake, UPDATE_PUBLIC_KEY_B64=fake)
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, env), \
-                patch("subprocess.check_output", return_value=b"unexpected certificate"):
+                patch("release.inspect"), patch("subprocess.check_output", return_value=b"unexpected certificate"):
             with self.assertRaisesRegex(ValueError, "certificate pin"):
                 release.sign(TAG, REPO, Path("unsigned"), Path(d) / "signed")
             run.assert_not_called()

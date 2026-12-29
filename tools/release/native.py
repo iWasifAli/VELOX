@@ -30,6 +30,8 @@ def inspect(apk):
     with ZipFile(apk) as archive, tempfile.TemporaryDirectory() as temp:
         files = [entry for entry in archive.infolist() if entry.filename.startswith(prefix)
                  and entry.filename.endswith(".so")]
+        if len({f.filename for f in files}) != len(files) or sum(f.file_size for f in files) > 512 << 20:
+            raise ValueError("Duplicate or oversized ARM64 libraries")
         missing = required.difference(entry.filename for entry in files)
         if missing:
             raise ValueError("Missing native dependencies: " + ", ".join(sorted(missing)))

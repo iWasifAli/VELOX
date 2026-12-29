@@ -7,6 +7,10 @@
 local.properties
 *.jks
 *.keystore
+*.pem
+*.key
+*.p12
+*.pfx
 __pycache__/
 .venv/
 /build/

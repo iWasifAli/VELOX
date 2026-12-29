@@ -26,13 +26,13 @@ A push creating a tag such as `v1.2.3` runs `.github/workflows/release.yml`. A s
 
 Set the repository variables `VELOX_API_ORIGIN` and `VELOX_SITE_ORIGIN` together for [panel linking](../../android/PANEL_LINK.md) and passenger requests. For panel email verification, also supply `VELOX_SUPABASE_ORIGIN` and `VELOX_SUPABASE_PUBLISHABLE_KEY`. These values ship in the APK. Use only the public project key. Leaving all four unset creates a local-only client with account linking disabled. Software updates work independently of account sign-in.
 
-The unsigned job uses Android NDK 27.0.12077973 for native symbol stripping. On Linux, install GNU binutils and run `python3 tools/release/native.py path/to/app-release-unsigned.apk` to verify the packaged ARM64 libraries. This checks for required rendering and routing dependencies, debug information and ELF load segment alignment. The separate ZIP alignment check remains necessary. Both checks precede use of the release signing credentials.
+The unsigned job uses Android NDK 27.0.12077973 for native symbol stripping. On Linux, install GNU binutils and run `python3 tools/release/native.py path/to/app-release-unsigned.apk` to verify the packaged ARM64 libraries. This checks for required rendering and routing dependencies, debug information and ELF load segment alignment. The separate ZIP alignment check remains necessary. Both checks precede use of the release signing credentials. Android build tools 35.0.0 provide `dexdump` to inspect all compiled DEX files. The release check requires exactly one public final `BuildConfig` in the application package, with the three public static final string values for the repository, signer and manifest key. Other classes containing these strings cannot satisfy that check. This verifies packaged configuration and does not establish that every code path uses those values.
 
 ## Publish and recover
 
 Use new stable tags in strictly increasing order. Push one release at a time. The tag `v1.2.3` produces version name `1.2.3` and code `1002003`. The formula is `major × 1000000 + minor × 1000 + patch`. Minor and patch range from 0 through 999. The code must be 1 through 2100000000. Leading zeros, suffixes and build metadata are invalid.
 
-The protected job checks public visibility, tag identity, branch ancestry and previous stable versions. It checks alignment and package identity before accessing signing secrets, pins the keystore certificate, signs via `apksigner` and verifies the signed package again. OpenSSL signs and verifies the exact manifest bytes. The workflow uploads the three files to a draft and rechecks the tag and ordering before marking the release Latest.
+The protected job checks public visibility, tag identity, branch ancestry and previous stable versions. It checks package identity, ARM64 library coverage, 16 KiB ELF and ZIP alignment, stripped symbols and the expected updater values on the app’s generated `BuildConfig` class before accessing signing secrets, pins the keystore certificate, signs via `apksigner` and verifies the signed package again. OpenSSL signs and verifies the exact manifest bytes. The workflow reserves an unused tag in the release list, uploads all three files by repository and draft ID, then checks the tag, ordering, asset names, sizes, upload state and SHA-256 digests before marking that same release Latest. A conflicting draft or prerelease stops publication. Inspect and resolve the existing release before retrying.
 
 Publication runs are serialized. GitHub can replace a pending job if multiple tags arrive together. Inspect interrupted runs and incomplete drafts before retrying. Retry a failed run only if no equal or newer version has shipped. A later successful release supersedes older pending ones. For a bad release, stop distribution, remove its public offer and ship a higher corrective code. Keep the previous installed app usable. No automatic downgrade is supported.
 
@@ -44,9 +44,13 @@ The signed fields are `schemaVersion` (1), `channel` (stable), `rolloutPercent` 
 
 Check at startup, on reconnect, periodically and on request from Settings. Recheck the current signed offer immediately before installation. Defer on a missing or stale offer, uncertain parking, navigation, calls or factory takeover. Honor user network preferences and Android installation approvals. The [Android update client](../../android/app/src/main/java/work/velox/launcher/updates/) stages eligible downloads in private cache. The driver starts installation while parked. Android decides whether another approval is required. The signed package must fit the 256 MiB download limit.
 
+## Dependency checks
+
+Gradle verifies the checked-in SHA-256 list in `android/gradle/verification-metadata.xml` for plugin, library and metadata files. The initial list records artifacts from the Linux CI-compatible build cache, including debug tests, KSP and lint. Compare new checksums with the publishers’ artifacts before accepting changes. On another platform, review any missing host-specific tooling in the Gradle verification report and add only verified entries. Never disable verification to ship.
+
 ## Offline verification
 
-With Python 3.11+ and OpenSSL, run `python3 -m unittest discover -s tools/release -v` from the repository root. Tests cover ordering, package and certificate failures, missing secrets, draft promotion and real signature tampering with a temporary test key. They do not publish, sign a production app or exercise the Android installer.
+With Python 3.11+ and OpenSSL, run `python3 -m unittest discover -s tools/release -v` from the repository root. Tests cover ordering, package and certificate failures, missing secrets, draft promotion and real signature tampering with a temporary test key. With `javac`, `d8` and `dexdump` on PATH they also build and inspect positive and negative multidex fixtures. They do not publish, sign a production app or exercise the Android installer.
 
 ## Local signing rehearsal
 

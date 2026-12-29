@@ -29,8 +29,12 @@ jobs:
           persist-credentials: false
       - name: Validate release tooling and version
         run: |
-          python3 -m unittest discover -s tools/release
-          python3 -m unittest discover -s tools -p 'test_check_art.py'
+          bin="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          if [[ ! -x "$bin/d8" || ! -x "$bin/dexdump" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BUILD_TOOLS"
+          fi
+          PATH="$bin:$PATH" python3 -m unittest discover -s tools/release
+          python3 -m unittest discover -s tools
           python3 tools/check_specs.py
           python3 tools/check_art.py --release
           python3 tools/release/release.py version >> "$GITHUB_ENV"
@@ -51,7 +55,7 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
           fi
           cd android
-          ./gradlew --no-daemon -PversionName="$VERSION_NAME" -PversionCode="$VERSION_CODE" \
+          ./gradlew --no-daemon --dependency-verification strict -PversionName="$VERSION_NAME" -PversionCode="$VERSION_CODE" \
             :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
           python3 ../tools/release/native.py app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -95,7 +99,7 @@ jobs:
         with:
           name: unsigned-apk
           path: ${{ runner.temp }}/unsigned
-      - name: Validate unsigned package, SDK and build identity
+      - name: Validate unsigned APK identity, ARM64 ELF alignment and compiled updater pins
         run: python3 tools/release/release.py inspect
       - name: Sign and verify the APK and update manifest
         env:
