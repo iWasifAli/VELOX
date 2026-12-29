@@ -68,7 +68,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                 if (s.page == Page.Drive && !compactRoute) BoxWithConstraints(Modifier.fillMaxWidth()) {
                     TripProgress(cockpit, s.layout.miles, maxHeight < 116.dp)
                 }
-                if (s.page == Page.Drive && route == null) {
+                if (s.page == Page.Drive && route == null && s.unlocked) {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         if (maxHeight >= (if (maxWidth >= 520.dp) 294.dp else 220.dp)) DriveActions(cockpit)
                     }

@@ -7,6 +7,15 @@ class TripTest {
     private val zero = Drive.start(1_700_000_000_000L, 1000L)
     private fun Drive.fix(ms: Long, speed: Float = 10f) = measure(ms, speed, ms)
 
+    @Test fun freshPreStartSampleCannotAddDistanceOrMarkTheTripPartial() {
+        val delayed = zero.measure(800, 10f, 1080)
+        assertEquals(zero, delayed)
+        assertFalse(delayed.fix(1500).fix(2500).partial)
+        assertEquals(10.0, delayed.fix(1500).fix(2500).meters, .001)
+        assertTrue(zero.measure(800, 10f, 10000).partial)
+        assertTrue(zero.fix(1200).measure(800, 10f, 1300).partial)
+    }
+
     @Test fun replayIntegratesOnlyAdjacentReliableSpeeds() {
         val smooth = zero.fix(1000).fix(2000).fix(3000).fix(4000, 0f).fix(5000, 0f)
         assertEquals(25.0, smooth.meters, .001)

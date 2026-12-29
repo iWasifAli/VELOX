@@ -82,12 +82,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_VOICE_ASSIST && hasWindowFocus() &&
+    private fun handleVoiceKey(event: KeyEvent) =
+        event.keyCode == KeyEvent.KEYCODE_VOICE_ASSIST && hasWindowFocus() &&
             lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !isFinishing && !isDestroyed &&
-            cockpit.voiceButton(event)) return true
-        return super.dispatchKeyEvent(event)
-    }
+            cockpit.voiceButton(event)
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        handleVoiceKey(event) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        handleVoiceKey(event) || super.onKeyUp(keyCode, event)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

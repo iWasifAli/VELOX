@@ -55,6 +55,7 @@ data class Screen(
     val maximum: Int = 0,
     val muted: Boolean = false,
     val playing: Boolean = false,
+    val unlocked: Boolean = false,
     val audioBusy: Boolean = false,
     val listening: Boolean = false,
     val preciseLocation: Boolean = false,
@@ -190,7 +191,7 @@ class Cockpit internal constructor(
         message?.cancel()
         drive()
         panel.managedCall = false
-        now = now.copy(motion = Motion(), status = null, phone = PhoneState(), audioBusy = false)
+        now = now.copy(motion = Motion(), unlocked = false, status = null, phone = PhoneState(), audioBusy = false)
     }
 
     private fun tick() {
@@ -210,7 +211,11 @@ class Cockpit internal constructor(
                 if (now.page == Page.Route) drive()
             } else navigation.tick(nowMs())
         }
-        if ((now.page == Page.Trips || now.page == Page.Scenes) && !unlocked()) drive()
+        val accessible = unlocked()
+        if (!accessible && (now.unlocked || now.page != Page.Drive)) {
+            drive()
+            now = now.copy(status = null, unlocked = false)
+        }
         if (phone.startsAfter(now.phone)) {
             navigation.silence()
             stopListening()
@@ -222,8 +227,6 @@ class Cockpit internal constructor(
             !now.listening && !assistant.state.value.active && !navigation.speaking, nowMs())
         if (now.page == Page.Phone && !phoneAllowed()) drive()
         if (now.page == Page.Welcome && !welcomeAllowed()) drive()
-        if ((now.page == Page.Assistant || now.page == Page.Backups || now.page == Page.Apps ||
-                now.page == Page.Layout || now.page == Page.Garage) && !unlocked()) drive()
         if (now.listening && (!panel.microphoneGranted || !unlocked())) stopListening()
         wakeDriver?.let { if (!wakeReady(it, phone)) stopListening() }
         assistant.tick()
@@ -234,7 +237,7 @@ class Cockpit internal constructor(
         if (busy && now.listening) stopListening()
         scenes.tick()
         now = now.copy(
-            motion = motion, preciseLocation = panel.locationGranted,
+            motion = motion, preciseLocation = panel.locationGranted, unlocked = accessible,
             parkedHome = now.page == Page.Drive && now.parkedHome && previewAllowed(motion, busy),
             // Keep Pause accessible for cancelling a pending return. The track
             // strip separately reports whether any music is actually playing.
@@ -271,11 +274,11 @@ class Cockpit internal constructor(
         now = now.copy(page = Page.Drive, parkedHome = showVehicle, reviewedFavorite = null)
     }
 
-    private fun canEdit() = foreground && panel.locationGranted &&
+    private fun canEdit() = foreground && unlocked() && drivers.cockpit === this && panel.locationGranted &&
         !panel.busy && window.current(nowMs()).stationary
 
     internal fun driversAllowed() = now.page == Page.Profiles && confirmed && canEdit() &&
-        !now.listening && keyguard?.isKeyguardLocked == false
+        !now.listening
 
     internal fun routeEditorAllowed() = now.page == Page.Route && confirmed && canEdit() &&
         unlocked() && !now.listening && drivers.cockpit === this
@@ -303,11 +306,11 @@ class Cockpit internal constructor(
             !calls.sample(panel.audioMode, phoneAccess()).busy
     }
 
-    internal fun canUseScene() = foreground && !panel.busy && !now.listening &&
+    internal fun canUseScene() = foreground && unlocked() && drivers.cockpit === this && !panel.busy && !now.listening &&
         (now.page == Page.Drive || sceneEditorAllowed())
 
     fun recallPreset(id: String): String = when {
-        !foreground || panel.busy || now.listening -> "Sound changes unavailable right now."
+        !foreground || !unlocked() || drivers.cockpit !== this || panel.busy || now.listening -> "Sound changes unavailable right now."
         !music.screen.value.local -> "Play VELOX music to use sound presets."
         else -> tuning.recall(id)
     }
@@ -358,7 +361,7 @@ class Cockpit internal constructor(
         drivers.cockpit === this && voiceProfile() != null && !now.listening
 
     private fun showPage(page: Page) {
-        if (page == Page.Garage && (!unlocked() || drivers.cockpit !== this)) return drive()
+        if (!unlocked() || drivers.cockpit !== this) return drive()
         if (page != Page.Settings && page != Page.Welcome) {
             now = now.copy(page = page, parkedHome = false)
             return
@@ -382,6 +385,7 @@ class Cockpit internal constructor(
     }
 
     fun open(page: Page) {
+        if (!unlocked() || drivers.cockpit !== this) return drive()
         if (now.reviewedFavorite != null) now = now.copy(reviewedFavorite = null)
         if (now.page == Page.Welcome && !welcomeAllowed()) return drive()
         if (owner == null && page in listOf(Page.Library, Page.Sound, Page.Passengers, Page.Account, Page.Assistant, Page.Backups, Page.Phone)) {
@@ -413,7 +417,7 @@ class Cockpit internal constructor(
     }
 
     fun requestLocation(launchPermission: () -> Unit) {
-        if (!foreground || now.page != Page.Location) return
+        if (!foreground || !unlocked() || now.page != Page.Location) return
         drive()
         if (!panel.busy && !panel.locationGranted) launchPermission()
     }
@@ -614,7 +618,9 @@ class Cockpit internal constructor(
         tick()
     }
 
-    private fun unlocked() = keyguard?.isKeyguardLocked == false && !keyguard.isDeviceLocked
+    internal fun unlocked() = runCatching {
+        keyguard?.isKeyguardLocked == false && !keyguard.isDeviceLocked
+    }.getOrDefault(false)
 
     // A profile switch cancels voice before recreating this cockpit with its new owner.
     internal fun voiceProfile(): String? =

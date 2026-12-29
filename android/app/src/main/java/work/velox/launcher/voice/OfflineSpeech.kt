@@ -149,7 +149,7 @@ internal class OfflineSpeech(private val app: Application, private val scope: Co
     // seven-second command only starts after capture and focus are reacquired.
     private suspend fun detect(model: Model, phrase: WakePhrase, allowed: () -> Boolean, interrupted: () -> Unit) {
         val input = withContext(Dispatchers.Main.immediate) {
-            check(Build.VERSION.SDK_INT >= 31)
+            if (Build.VERSION.SDK_INT < 31) error("Wake phrases require Android 12")
             val manager = requireNotNull(audio)
             val session = requireNotNull(listening)
             val listener = AudioManager.OnModeChangedListener { mode ->

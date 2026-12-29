@@ -19,6 +19,7 @@ import work.velox.launcher.media.MusicState
 
 @Composable
 fun DriveActions(cockpit: Cockpit) {
+    if (!cockpit.unlocked()) return
     val state by cockpit.scenes.state.collectAsStateWithLifecycle()
     val book = state.book ?: return
     val tuning by cockpit.tuning.state.collectAsStateWithLifecycle()

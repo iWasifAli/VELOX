@@ -136,6 +136,21 @@ class SceneControls internal constructor(
         return true
     }
 
+    private fun applyChange(action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RuntimeException) {
+                undo = null
+                current = current.copy(message = "Scene interrupted. Check the current settings.", canUndo = false)
+            } finally {
+                current = current.copy(pending = false)
+            }
+        }
+    }
+
     fun activate(id: String) = activate(id, cockpit::canUseScene)
 
     private fun activate(id: String, allowed: () -> Boolean) {
@@ -145,12 +160,13 @@ class SceneControls internal constructor(
         val shortcut = cockpit.screen.value.applications.any { it.component == scene.shortcut }
         val key = ++activation
         current = current.copy(pending = true, suggestion = null)
-        scope.launch {
+        applyChange {
+            if (key != activation || !allowed()) return@applyChange
             val changed = mutableListOf<String>()
             val skipped = mutableListOf<String>()
             val requested = mutableListOf<String>()
             val layout = try {
-                val saved = preferences.save { scene.layout(it, shortcut) }
+                val saved = preferences.save { if (cockpit.unlocked()) scene.layout(it, shortcut) else it }
                 if (scene.theme != null) changed += "theme"
                 if (scene.light != null) changed += "light"
                 if (scene.brightness != null) requested += "brightness"
@@ -206,7 +222,7 @@ class SceneControls internal constructor(
                 if (requested.isNotEmpty()) add("Requested " + requested.joinToString())
                 if (skipped.isNotEmpty()) add("Skipped " + skipped.joinToString())
             }.joinToString(" · ")
-            current = current.copy(pending = false, message = feedback, canUndo = undo != null)
+            current = current.copy(message = feedback, canUndo = undo != null)
             if (allowed()) cockpit.notify(feedback)
         }
     }
@@ -216,13 +232,14 @@ class SceneControls internal constructor(
         val change = undo ?: return cockpit.notify("No scene to undo")
         activation++
         current = current.copy(pending = true)
-        scope.launch {
+        applyChange {
+            if (!cockpit.canUseScene()) return@applyChange
             val layout = try {
-                preferences.save(change.layout::restore)
+                preferences.save { if (cockpit.unlocked()) change.layout.restore(it) else it }
             } catch (_: IOException) {
-                current = current.copy(pending = false, message = "Could not undo. Check panel storage.")
+                current = current.copy(message = "Could not undo. Check panel storage.")
                 cockpit.notify("Could not undo. Check storage")
-                return@launch
+                return@applyChange
             }
             val audio = change.audio
             val restoredSound = audio != null && change.soundRevision != null &&
@@ -235,7 +252,7 @@ class SceneControls internal constructor(
                 audio != null && !restoredSound -> "Restored layout. Skipped sound."
                 else -> "Restored unchanged scene settings."
             }
-            current = current.copy(pending = false, message = feedback, canUndo = false)
+            current = current.copy(message = feedback, canUndo = false)
             if (cockpit.canUseScene()) cockpit.notify(feedback)
         }
     }

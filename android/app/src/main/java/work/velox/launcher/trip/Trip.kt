@@ -57,6 +57,9 @@ data class Drive(
     fun tick(now: Long) = if (now - (last ?: since) > MotionWindow.FRESH_MS) lost() else this
 
     fun measure(at: Long, mps: Float?, now: Long): Drive {
+        // The receiver may deliver an otherwise valid sample taken just before Start.
+        if (last == null && at < since && now >= since && now - at in 0..MotionWindow.FRESH_MS &&
+            mps != null && mps in 0f..125f) return this
         if (mps == null || mps !in 0f..125f || at < since || now - at !in 0..MotionWindow.FRESH_MS ||
             last != null && at <= last) return lost()
         val segment = tick(at)
