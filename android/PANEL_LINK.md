@@ -18,3 +18,9 @@ To let an existing driver use an email code, supply both `VELOX_SUPABASE_ORIGIN`
 The panel requests an email code without creating an account. It checks parking and the challenge deadline before exchanging an approved identity for a device credential. It attempts to sign out just this temporary Supabase session afterward. A network interruption can prevent that cleanup. VELOX never stores the email code, user access token or refresh token in the device vault. Only the scoped device credential is retained.
 
 Run `./gradlew --max-workers=1 :app:testReleaseUnitTest :app:lintRelease`. The fixture suite exercises the QR payload, clock rollback, pending and expired challenges, revocation, cancellation, authenticated storage and host request shapes. Use a locked physical panel and a separate test deployment to verify actual Keystore authentication, screenshot protection, motion interruption, guest admission and a lost redemption response.
+
+## Review account limits
+
+While parked and unlocked, open **Settings → Link driver account → Check service limits**. This reads an account snapshot on demand. Traffic and weather count requests, passenger hosting counts sessions and cloud backup uses MiB. Each row shows the effective cap, amount used, remaining allowance and status. A paused service stays unavailable even with allowance left. Daily and monthly resets and any temporary limit expiry appear in panel time with the time zone.
+
+Choose **Refresh service limits** for a new reading. A failed refresh clears the previous reading. A lower cap can leave existing usage above the new limit. To free storage, review the category in [Cloud backup](BACKUP.md) and confirm **Erase cloud copies**. This keeps local files and ends synchronization for that category across panels. Service limits leave local music, offline navigation, map downloads, app updates and personal AI credentials available.

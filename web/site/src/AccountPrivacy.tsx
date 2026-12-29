@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import { ChevronDown, Download, ShieldCheck, Trash2 } from 'lucide-react'
+import { Download, ShieldCheck, Trash2 } from 'lucide-react'
 import { z } from 'zod'
 import { api } from './config'
+import { AccountSection } from './AccountSection'
 
 const sections = ['panels', 'passengerSessions', 'usage', 'overrides', 'permissions', 'backups'] as const
 const cursor = z.object({
@@ -21,32 +22,11 @@ const exportPage = z.object({
 type Props = { session: Session; client: SupabaseClient }
 
 export function AccountPrivacy({ session, client }: Props) {
-  const [active, setActive] = useState<Session | null>(null)
-  const open = active === session
-  useEffect(() => {
-    if (!open) return
-    const close = () => setActive(null)
-    const timer = window.setTimeout(close, (session.expires_at ?? 0) * 1000 - Date.now())
-    window.addEventListener('pagehide', close)
-    document.addEventListener('visibilitychange', close)
-    return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('pagehide', close)
-      document.removeEventListener('visibilitychange', close)
-    }
-  }, [open, session])
   if (!api) return <p>Account export and deletion are unavailable on this site.</p>
   return (
-    <section className="linked" aria-label="Privacy controls">
-      <h2>
-        <button aria-expanded={open} onClick={() => setActive(open ? null : session)}>
-          <ShieldCheck size={21} aria-hidden="true" />
-          Privacy and data
-          <ChevronDown size={20} aria-hidden="true" />
-        </button>
-      </h2>
-      {open && <Actions client={client} session={session} />}
-    </section>
+    <AccountSection session={session} icon={ShieldCheck} title="Privacy and data" label="Privacy controls">
+      <Actions client={client} session={session} />
+    </AccountSection>
   )
 }
 

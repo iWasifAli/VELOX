@@ -45,11 +45,13 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import work.velox.launcher.Cockpit
+import work.velox.launcher.nowMs
 
 internal fun qr(code: ScanCode) = QRCodeWriter().encode(
     code.url, BarcodeFormat.QR_CODE, 1, 1,
@@ -103,6 +105,7 @@ fun PanelLinkPage(cockpit: Cockpit) {
     }
     val scope = rememberCoroutineScope()
     var panel by remember { mutableStateOf<LinkedPanel?>(null) }
+    var usage by remember(panel, link) { mutableStateOf<Pair<Long, UsageSnapshot>?>(null) }
     var pending by remember { mutableStateOf<Pairing?>(null) }
     var name by remember { mutableStateOf("VELOX panel") }
     var email by remember { mutableStateOf("") }
@@ -138,6 +141,14 @@ fun PanelLinkPage(cockpit: Cockpit) {
     }
 
     LaunchedEffect(link) { refresh() }
+    LaunchedEffect(usage) {
+        val reading = usage ?: return@LaunchedEffect
+        delay((reading.first - nowMs()).coerceAtLeast(0L))
+        if (usage === reading) {
+            usage = null
+            note = "Service limits may have changed. Check again."
+        }
+    }
     val challengeEmail = mail
     LaunchedEffect(challengeEmail) {
         challengeEmail ?: return@LaunchedEffect
@@ -252,6 +263,37 @@ fun PanelLinkPage(cockpit: Cockpit) {
             saved != null -> {
                 Text("Panel linked · ${saved.deviceId.toString().takeLast(8)}", color = MaterialTheme.colorScheme.primary)
                 Text("Saved access expires ${saved.expiresAt.atZone(ZoneId.systemDefault()).toLocalDate()}.")
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        perform {
+                            usage = null
+                            try {
+                                val started = nowMs()
+                                val snapshot = link.usage(saved.deviceId) {
+                                    withContext(Dispatchers.Main.immediate) { eligible() && panel == saved }
+                                }
+                                if (eligible() && panel == saved) usage = (started + snapshot.validForMs) to snapshot
+                            } catch (error: LinkFailure) {
+                                if (error.problem == LinkProblem.NotLinked) panel = null
+                                if (error.problem == LinkProblem.Offline || error.problem == LinkProblem.Invalid)
+                                    note = "Could not check service limits. Local controls still work."
+                                else throw error
+                            }
+                        }
+                    }
+                }) { Text(if (usage == null) "Check service limits" else "Refresh service limits") }
+                usage?.takeIf { it.first > nowMs() }?.let { (_, snapshot) ->
+                    val localTime = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z").withZone(ZoneId.systemDefault())
+                    Text("Account usage as of ${localTime.format(snapshot.at)}", style = MaterialTheme.typography.titleMedium)
+                    for (item in snapshot.services) {
+                        Text("${item.title} · ${item.status}", color = MaterialTheme.colorScheme.primary)
+                        Text("${item.used} of ${item.limit} ${item.unit} used · ${item.remaining} remaining")
+                        item.reset?.let { Text("Resets ${item.period} · ${localTime.format(it)}") }
+                        item.overrideUntil?.let { Text("Temporary limit ends ${localTime.format(it)}") }
+                    }
+                    Text("To free space, review a category in Cloud backup and choose Delete cloud item. " +
+                        "Check the effect on future restores before confirming.")
+                }
                 Text("Signing out revokes this panel and closes its passenger sessions. Local settings and music stay here.")
                 Button(onClick = {
                     scope.launch {

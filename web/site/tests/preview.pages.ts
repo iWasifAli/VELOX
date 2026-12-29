@@ -47,6 +47,7 @@ test('preview has no account, API, badge or APK credentials', async ({ page, bas
   for (const path of ['signup/', 'login/', 'account/']) {
     await page.goto('./' + path)
     await expect(page.getByText(/Account access is unavailable/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Service usage' })).toHaveCount(0)
     await expect(page).toHaveTitle(path === 'signup/' ? /Sign up/ : /Log in/)
   }
   await page.goto('./download/')

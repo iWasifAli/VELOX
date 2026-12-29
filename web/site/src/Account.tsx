@@ -4,6 +4,7 @@ import { ArrowRight, UserRound, Mail, Info, ScanLine, LogOut } from 'lucide-reac
 import { z } from 'zod'
 import { Panel } from './main'
 import { AccountPrivacy } from './AccountPrivacy'
+import { AccountUsage } from './AccountUsage'
 import { LinkedPanels } from './LinkedPanels'
 import { routePath } from './routes'
 import { useSession } from './session'
@@ -75,6 +76,7 @@ export default function Account() {
           <LogOut />
           Sign out
         </button>
+        {client && !busy && <AccountUsage client={client} session={session} />}
         {client && !busy && <AccountPrivacy client={client} session={session} />}
         {client && !busy && <LinkedPanels client={client} session={session} />}
       </Panel>

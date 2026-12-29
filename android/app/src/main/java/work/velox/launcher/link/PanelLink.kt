@@ -133,6 +133,27 @@ class PanelLink internal constructor(
         active()?.panel
     }
 
+    internal suspend fun usage(expected: UUID, allowed: suspend () -> Boolean): UsageSnapshot = operation {
+        if (!allowed()) fail(LinkProblem.Denied)
+        val key = active()?.takeIf { it.panel.deviceId == expected } ?: fail(LinkProblem.NotLinked)
+        if (!allowed()) fail(LinkProblem.Denied)
+        currentCoroutineContext().ensureActive()
+        val report = usageReply(key, allowed)
+        readUsage(report.requireCode(200))
+    }
+
+    private suspend fun usageReply(key: Credential, allowed: suspend () -> Boolean): Reply {
+        val reply = network.request("GET", "usage", null, key.bearer)
+        if (reply.code == 401) {
+            tripAccess = null
+            vault.clear()
+            fail(LinkProblem.NotLinked)
+        }
+        currentCoroutineContext().ensureActive()
+        if (!allowed() || !key.panel.expiresAt.isAfter(now())) fail(LinkProblem.Denied)
+        return reply
+    }
+
     // One explicit check, with no coordinates or route labels in the request.
     internal suspend fun conditions(expected: UUID, service: ConditionService, edition: CatalogEntry,
                                     allowed: suspend () -> Boolean): JSONObject = operation {
@@ -151,13 +172,7 @@ class PanelLink internal constructor(
         currentCoroutineContext().ensureActive()
         if (!allowed() || !key.panel.expiresAt.isAfter(now())) fail(LinkProblem.Denied)
         if (reply.code == 429) {
-            val quota = network.request("GET", "usage", null, key.bearer)
-            if (!allowed()) fail(LinkProblem.Denied)
-            if (quota.code == 401) {
-                tripAccess = null
-                vault.clear()
-                fail(LinkProblem.NotLinked)
-            }
+            val quota = usageReply(key, allowed)
             val info = quota.json.optJSONObject("services")?.optJSONObject(service.key)
             if (quota.code == 200 && info != null) {
                 when (info.optString("status")) {

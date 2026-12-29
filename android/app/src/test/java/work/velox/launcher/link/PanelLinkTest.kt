@@ -60,6 +60,79 @@ class PanelLinkTest {
         responses.add(Reply(status, JSONObject(data.toMap())))
     }
 
+    private fun quotaSample(): JSONObject {
+        val services = JSONObject()
+        for (key in listOf("traffic", "weather", "passenger", "storage")) {
+            val storage = key == "storage"
+            services.put(key, JSONObject().put("status", if (storage) "paused" else "available")
+                .put("unit", when (key) { "storage" -> "MiB"; "passenger" -> "sessions"; else -> "requests" })
+                .put("period", if (storage) "storage" else "daily")
+                .put("used", if (storage) 0.125 else 3).put("limit", 5)
+                .put("remaining", if (storage) 4.875 else 2)
+                .put("resetAt", if (storage) JSONObject.NULL else "2026-12-16T00:00:00Z")
+                .put("overrideExpiresAt", if (key == "traffic") expiry.toString() else JSONObject.NULL))
+        }
+        return services
+    }
+
+    @Test fun usageIsReadOnlyAndScopedToTheLinkedDevice() = runBlocking {
+        saved = Credential(panel, bearer)
+        expect(LinkProblem.Denied) { client.usage(device) { false } }
+        expect(LinkProblem.NotLinked) { client.usage(UUID.randomUUID()) { true } }
+        assertTrue(calls.isEmpty())
+        val sample = quotaSample()
+        sample.getJSONObject("weather").put("period", "monthly").put("resetAt", "2027-01-01T00:00:00Z")
+            .put("used", 8).put("remaining", 0).put("status", "exhausted")
+        reply(200, "services" to sample, "asOf" to clock.toString())
+        val snapshot = client.usage(device) { true }
+        val request = calls.single()
+        assertEquals("GET usage", request.path)
+        assertNull(request.body)
+        assertEquals(bearer, request.auth)
+        assertEquals(clock, snapshot.at)
+        assertEquals(120_000L, snapshot.validForMs)
+        val byName = snapshot.services.associateBy { it.title }
+        assertEquals(4, byName.size)
+        assertEquals(expiry, byName.getValue("Traffic").overrideUntil)
+        assertEquals("exhausted", byName.getValue("Weather").status)
+        assertEquals("4.875", byName.getValue("Cloud backup").remaining)
+        assertNull(byName.getValue("Cloud backup").reset)
+        assertEquals("paused", byName.getValue("Cloud backup").status)
+        assertEquals("sessions", byName.getValue("Passenger hosting").unit)
+    }
+
+    @Test fun bytePrecisionSurvivesStorageRoundingAndCapReductions() = runBlocking {
+        saved = Credential(panel, bearer)
+        for (bytes in listOf(1, 3_482_625, 5_242_879, 5_242_881)) {
+            val sample = quotaSample()
+            sample.getJSONObject("storage").put("used", bytes / 1048576.0)
+                .put("remaining", (5.0 - bytes / 1048576.0).coerceAtLeast(0.0))
+            reply(200, "services" to sample, "asOf" to clock.toString())
+            val item = client.usage(device) { true }.services.last()
+            if (bytes == 1) assertEquals("<0.001", item.used)
+            if (bytes == 5_242_879) assertEquals("<0.001", item.remaining)
+            if (bytes == 5_242_881) assertEquals("0", item.remaining)
+        }
+    }
+
+    @Test fun invalidReportsAndInterruptedAccountChecksDoNotExposeQuota() = runBlocking {
+        saved = Credential(panel, bearer)
+        for ((key, bad) in listOf("remaining" to -1, "used" to 0.5, "limit" to "5",
+            "resetAt" to JSONObject.NULL, "resetAt" to expiry.toString(), "status" to "exhausted", "period" to "storage", "unit" to "MiB",
+            "overrideExpiresAt" to clock.toString())) {
+            val sample = quotaSample()
+            sample.getJSONObject("traffic").put(key, bad)
+            reply(200, "services" to sample, "asOf" to clock.toString())
+            expect(LinkProblem.Invalid) { client.usage(device) { true } }
+        }
+        reply(200, "services" to quotaSample(), "asOf" to clock.toString())
+        val before = calls.size
+        expect(LinkProblem.Denied) { client.usage(device) { calls.size == before } }
+        reply(401)
+        expect(LinkProblem.NotLinked) { client.usage(device) { true } }
+        assertNull(saved)
+    }
+
     private val region = CatalogEntry("sample", 3, "a".repeat(64))
 
     @Test fun explicitBriefChecksSendOnlyOneSelectedServiceAndBroadRegion() = runBlocking {

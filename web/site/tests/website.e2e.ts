@@ -1,4 +1,5 @@
 import { expect, test as base, type Page, type Route } from '@playwright/test'
+import { limits } from './usageFixture'
 import QRCode from 'qrcode'
 import { baseURL, fixture } from './environment'
 
@@ -554,7 +555,110 @@ test('account deletion needs exact confirmation and clears the tab only after ac
   await word.fill('DELETE')
   await confirm.click()
   await expect(page).toHaveURL(baseURL + '/login')
+  // A document redirect can reach /login before the lazy account screen finishes loading.
+  await page.getByLabel('Email address').waitFor()
   await expect(page.getByRole('status')).toContainText('Deletion requested')
   expect(await page.evaluate(() => sessionStorage.getItem('velox.session'))).toBeNull()
   expect(requests).toBe(2)
+})
+
+const usage = fixture.VITE_API_ORIGIN + '/v1/usage'
+async function openUsage(page: Page) {
+  await page.goto('/account')
+  await expect(page.getByRole('button', { name: 'Service usage' })).toHaveCount(0)
+  await requestCode(page)
+  await verifyCode(page)
+  const toggle = page.getByRole('button', { name: 'Service usage' })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await toggle.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  return page.getByRole('region', { name: 'Service usage' })
+}
+
+test('service usage shows only this driver’s allowances, UTC dates and accessible controls', async ({ page }) => {
+  let calls = 0
+  await page.route(usage, async route => {
+    const request = route.request()
+    expect(request.method()).toBe('GET')
+    expect(request.headers().authorization).toBe('Bearer ' + accessToken)
+    expect(request.headers().cookie).toBeUndefined()
+    calls++
+    await route.fulfill({ headers, json: limits })
+  })
+  const area = await openUsage(page)
+  const traffic = area.getByRole('group', { name: 'Live traffic' })
+  await expect(traffic).toContainText('3 of 12 requests used')
+  await expect(traffic).toContainText('9 remaining')
+  await expect(traffic).toContainText('Available')
+  await expect(traffic).toContainText('2028-03-06 00:00:00 UTC')
+  await expect(traffic).toContainText('Custom limit ends 2028-03-05 18:10:30 UTC')
+  const weather = area.getByRole('group', { name: 'Weather' })
+  await expect(weather).toContainText('Paused')
+  await expect(weather).toContainText('2028-04-01 00:00:00 UTC')
+  await expect(weather).not.toContainText('Custom limit')
+  const hosting = area.getByRole('group', { name: 'Passenger hosting' })
+  await expect(hosting).toContainText('Limit reached')
+  await expect(hosting).toContainText('7 of 5 sessions used')
+  const storage = area.getByRole('group', { name: 'Backup storage' })
+  await expect(storage).toContainText('1.25 of 5 MiB used')
+  await expect(storage).toContainText('3.75 MiB free')
+  await expect(storage).toContainText('Delete cloud item')
+  await expect(storage).not.toContainText('UTC')
+  expect(calls).toBe(1)
+
+  for (const [width, height] of [[320, 630], [915, 412], [1280, 720]]) {
+    await page.setViewportSize({ width, height })
+    await page.evaluate(() => document.fonts.ready)
+    expect(await area.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await page.keyboard.press('Tab')
+  const refresh = area.getByRole('button', { name: 'Refresh usage' })
+  await expect(refresh).toBeFocused()
+  await refresh.press('Space')
+  await expect(traffic).toBeVisible()
+  await expect(refresh).toBeFocused()
+  expect(calls).toBe(2)
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(area.getByRole('group')).toHaveCount(0)
+})
+
+test('service usage clears old counters on failure and safely recovers', async ({ page }) => {
+  const invalid = structuredClone(limits)
+  invalid.services.weather.remaining++
+  let calls = 0
+  await page.route(usage, route => {
+    switch (++calls) {
+      case 1: return route.fulfill({ headers, json: limits })
+      case 2: return route.fulfill({ headers, status: 503 })
+      case 3: return route.fulfill({ headers, json: invalid })
+      case 4: return route.abort()
+      case 5: return route.fulfill({ headers, status: 401 })
+      default: return route.fulfill({ headers, json: limits })
+    }
+  })
+  const area = await openUsage(page)
+  const refresh = area.getByRole('button', { name: 'Refresh usage' })
+  await expect(area.getByRole('group')).toHaveCount(4)
+  for (const message of [/unavailable/, /unavailable/, /unavailable/, /sign in again/]) {
+    await refresh.click()
+    await expect(area.getByRole('alert')).toContainText(message)
+    await expect(area.getByRole('group')).toHaveCount(0)
+  }
+  await refresh.click()
+  await expect(area.getByRole('group')).toHaveCount(4)
+})
+
+test('service usage discards a pending result after the active owner changes', async ({ page }) => {
+  await page.route(usage, async route => {
+    await page.evaluate(() => {
+      const session = JSON.parse(sessionStorage.getItem('velox.session')!)
+      session.user.id = 'different-driver'
+      sessionStorage.setItem('velox.session', JSON.stringify(session))
+    })
+    await route.fulfill({ headers, json: limits })
+  })
+  const area = await openUsage(page)
+  await expect(area.getByRole('alert')).toContainText('sign in again')
+  await expect(area.getByRole('group')).toHaveCount(0)
 })

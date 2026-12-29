@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import { ChevronDown, Monitor, RefreshCw } from 'lucide-react'
+import { Monitor, RefreshCw } from 'lucide-react'
 import { z } from 'zod'
 import { api } from './config'
+import { AccountSection } from './AccountSection'
 
 const panel = z.object({
   deviceId: z.uuid().toLowerCase(),
@@ -24,34 +25,11 @@ function label(device: Device) {
 }
 
 export function LinkedPanels({ session, client }: Props) {
-  // Never carry a previous driver's list or a pending approval into a new session.
-  const [openedFor, setOpenedFor] = useState<Session | null>(null)
-  const open = openedFor === session
-  useEffect(() => {
-    if (!open) return
-    const close = () => setOpenedFor(null)
-    const timer = window.setTimeout(close, (session.expires_at ?? 0) * 1000 - Date.now())
-    window.addEventListener('pagehide', close)
-    document.addEventListener('visibilitychange', close)
-    return () => {
-      clearTimeout(timer)
-      window.removeEventListener('pagehide', close)
-      document.removeEventListener('visibilitychange', close)
-    }
-  }, [open, session])
-
   if (!api) return <p>Linked panel management is unavailable on this site.</p>
   return (
-    <section className="linked" aria-label="Panel access">
-      <h2>
-        <button aria-expanded={open} onClick={() => setOpenedFor(open ? null : session)}>
-          <Monitor size={21} aria-hidden="true" />
-          Linked panels
-          <ChevronDown size={20} aria-hidden="true" />
-        </button>
-      </h2>
-      {open && <PanelList session={session} client={client} />}
-    </section>
+    <AccountSection session={session} icon={Monitor} title="Linked panels" label="Panel access">
+      <PanelList client={client} session={session} />
+    </AccountSection>
   )
 }
 

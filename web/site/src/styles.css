@@ -1751,3 +1751,69 @@ select {
     transform: none;
   }
 }
+
+.allowance {
+  margin-top: 16px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--soft);
+  --state: #84e0bd;
+}
+.allowance[data-state='paused'] {
+  --state: #ffd185;
+}
+.allowance[data-state='exhausted'] {
+  --state: #ffb6b6;
+}
+.allowance-head {
+  display: flex;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.allowance-head h3,
+.allowance strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+.allowance-head h3 {
+  font-size: 18px;
+}
+.allowance-head b {
+  color: var(--state);
+}
+.allowance progress {
+  appearance: none;
+  accent-color: var(--state);
+  border: 0;
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 9px 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #2b374a;
+}
+.allowance progress::-webkit-progress-bar {
+  background: transparent;
+}
+.allowance progress::-webkit-progress-value {
+  background: var(--state);
+}
+.allowance progress::-moz-progress-bar {
+  background: var(--state);
+}
+.allowance time {
+  display: inline-block;
+  max-width: 100%;
+}
+.allowance strong {
+  display: block;
+  margin-bottom: 6px;
+}
