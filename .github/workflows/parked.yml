@@ -1,0 +1,80 @@
+name: Publish signed VELOX parked evaluation
+
+on:
+  push:
+    branches: [stage/parked-0.1.0-alpha.1]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'iWasifAli/VELOX' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    concurrency: parked-0.1.0-alpha.1
+    defaults:
+      run:
+        working-directory: parked-release
+    env:
+      TAG: v0.1.0-alpha.1
+      SOURCE: 7a055e2b429f3c1b15ac3986b39ea9459ffcf0b4
+      SIGNER: 24e23208e9f7c9b35d10dcd3df7e4283fde369877d7fcf96173bb94e99a6eea0
+      SHA256: c78e45d691e7c91f11f949174fb58dd963407376f5e649fbd67a77a4a1e98d4a
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: parked-release
+      - name: Verify the signed preview without any signing key
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          apk=velox-preview.apk
+          echo "$SHA256  $apk" | cmp - "$apk.sha256"
+          sha256sum --check "$apk.sha256"
+          zipalign -c -P 16 4 "$apk"
+          apksigner verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/signature"
+          test "$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/signature")" = "$SIGNER"
+          aapt dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -Fq "package: name='work.velox.launcher.preview' versionCode='1' versionName='0.1.0-alpha.1'" "$RUNNER_TEMP/badging"
+          grep -Fxq "sdkVersion:'29'" "$RUNNER_TEMP/badging"
+          if grep -Eq 'application-debuggable|REQUEST_INSTALL_PACKAGES|UPDATE_PACKAGES_WITHOUT_USER_ACTION' "$RUNNER_TEMP/badging"; then
+            exit 1
+          fi
+      - name: Upload a new draft and publish only verified prerelease assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/commits/$TAG" --jq .sha)" = "$SOURCE"
+          test "$(gh api "$repo/compare/$SOURCE...main" --jq '.merge_base_commit.sha')" = "$SOURCE"
+          existing=$(gh api "$repo/releases?per_page=100" --paginate --jq '.[].tag_name')
+          if grep -Fxq "$TAG" <<< "$existing"; then
+            echo 'This tag already has a release or a draft. Inspect it before retrying.'
+            exit 1
+          fi
+          id=$(gh api -X POST "$repo/releases" -f tag_name="$TAG" -F draft=true -F prerelease=true \
+            -f name="VELOX 0.1.0-alpha.1 · Parked evaluation" -F body=@README.md --jq .id)
+          [[ "$id" =~ ^[1-9][0-9]*$ ]]
+          for name in velox-preview.apk velox-preview.apk.sha256; do
+            curl --fail-with-body --silent --show-error -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Content-Type: application/octet-stream' --data-binary "@$name" \
+              "https://uploads.github.com/$repo/releases/$id/assets?name=$name" \
+              | jq -e --arg name "$name" --arg digest "sha256:$(sha256sum "$name" | cut -d' ' -f1)" \
+                '.state == "uploaded" and .name == $name and .digest == $digest'
+          done
+          test "$(gh api "$repo/commits/$TAG" --jq .sha)" = "$SOURCE"
+          gh api "$repo/releases/$id" | jq -e --arg tag "$TAG" \
+            '.draft and .prerelease and .tag_name == $tag and (.assets | length) == 2'
+          gh api -X PATCH "$repo/releases/$id" -F draft=false -F prerelease=true -f make_latest=false \
+            | jq -e '.draft == false and .prerelease == true'
+      - name: Compare both public downloads without credentials
+        run: |
+          set -euo pipefail
+          for name in velox-preview.apk velox-preview.apk.sha256; do
+            curl -fsSL --retry 4 --retry-all-errors --proto '=https' \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$name" -o "$RUNNER_TEMP/$name"
+            cmp "$name" "$RUNNER_TEMP/$name"
+          done
