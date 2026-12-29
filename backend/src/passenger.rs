@@ -84,8 +84,7 @@ async fn start(
     {
         return Err(Failure::Invalid);
     }
-    let mut tx = app.db.begin().await?;
-    let (device, driver) = auth::device(&mut tx, &headers).await?;
+    let (mut tx, device, driver) = auth::device(&app, &headers).await?;
     usage::charge(&mut tx, driver, "passenger").await?;
     sqlx::query("DELETE FROM velox.sessions WHERE device=$1 AND expires_at<=clock_timestamp()")
         .bind(device)
@@ -109,8 +108,7 @@ async fn start(
 }
 // A host may have lost the response to start(). Keep closure possible during a pause.
 async fn current(State(app): State<App>, headers: HeaderMap) -> Result<Json<Value>> {
-    let mut tx = app.db.begin().await?;
-    let (device, _) = auth::device(&mut tx, &headers).await?;
+    let (mut tx, device, _) = auth::device(&app, &headers).await?;
     let (id, expires): (Uuid, DateTime<Utc>) = sqlx::query_as(
         "SELECT id,expires_at FROM velox.sessions
          WHERE device=$1 AND expires_at>clock_timestamp()",
@@ -121,17 +119,17 @@ async fn current(State(app): State<App>, headers: HeaderMap) -> Result<Json<Valu
     tx.commit().await?;
     Ok(Json(json!({"sessionId":id,"expiresAt":expires})))
 }
-async fn host(tx: &mut Tx<'_>, headers: &HeaderMap, id: Uuid) -> Result<DateTime<Utc>> {
-    let (device, _) = auth::device(tx, headers).await?;
+async fn host(app: &App, headers: &HeaderMap, id: Uuid) -> Result<(Tx<'static>, DateTime<Utc>)> {
+    let (mut tx, device, _) = auth::device(app, headers).await?;
     let expiry = sqlx::query_scalar(
         "SELECT expires_at FROM velox.sessions WHERE id=$1 AND device=$2
         AND expires_at>clock_timestamp() FOR SHARE",
     )
     .bind(id)
     .bind(device)
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await?;
-    Ok(expiry)
+    Ok((tx, expiry))
 }
 async fn active(tx: &mut Tx<'_>) -> Result<()> {
     let paused: bool = sqlx::query_scalar("SELECT paused FROM velox.host_policy")
@@ -147,8 +145,7 @@ async fn close(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
-    let (device, _) = auth::device(&mut tx, &headers).await?;
+    let (mut tx, device, _) = auth::device(&app, &headers).await?;
     sqlx::query("DELETE FROM velox.sessions WHERE id=$1 AND device=$2 RETURNING 1")
         .bind(id)
         .bind(device)
@@ -162,8 +159,7 @@ async fn invite(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse> {
-    let mut tx = app.db.begin().await?;
-    let expiry = host(&mut tx, &headers, id).await?;
+    let (mut tx, expiry) = host(&app, &headers, id).await?;
     active(&mut tx).await?;
     reserve(&mut tx, &format!("invite:{id}"), 12, false).await?;
     let invitation = secret();
@@ -191,6 +187,7 @@ async fn inspect(
     let (name, expires): (String, DateTime<Utc>) = sqlx::query_as(
         "SELECT s.name,i.expires_at FROM velox.invitations i
         JOIN velox.sessions s ON s.id=i.session JOIN velox.devices d ON d.id=s.device
+        JOIN velox.accounts a ON a.id=d.driver
         WHERE i.token=$1 AND LEAST(i.expires_at,s.expires_at,d.expires_at)>clock_timestamp()
         AND EXISTS(SELECT 1 FROM velox.host_policy WHERE NOT paused)",
     )
@@ -205,6 +202,7 @@ async fn join(
     headers: HeaderMap,
 ) -> Result<impl IntoResponse> {
     anonymous(&headers)?;
+    let invitation = token(&raw)?;
     let binding = secret();
     let mut tx = app.db.begin().await?;
     active(&mut tx).await?;
@@ -214,10 +212,10 @@ async fn join(
         RETURNING session,expires_at)
         INSERT INTO velox.guests(session,binding,admit_until)
         SELECT s.id,$2,c.expires_at FROM consumed c JOIN velox.sessions s ON s.id=c.session
-        JOIN velox.devices d ON d.id=s.device
+        JOIN velox.devices d ON d.id=s.device JOIN velox.accounts a ON a.id=d.driver
         WHERE LEAST(c.expires_at,s.expires_at,d.expires_at)>clock_timestamp() RETURNING id",
     )
-    .bind(token(&raw)?)
+    .bind(invitation)
     .bind(hash(&binding))
     .fetch_one(&mut *tx)
     .await?;
@@ -237,8 +235,7 @@ async fn admit(
     headers: HeaderMap,
     Json(decision): Json<Decision>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
-    host(&mut tx, &headers, id).await?;
+    let (mut tx, _) = host(&app, &headers, id).await?;
     let statement = match decision.status.as_str() {
         "approved" => {
             active(&mut tx).await?;
@@ -263,17 +260,35 @@ struct Guest {
     tracks: DbJson<Vec<Track>>,
     session: Uuid,
 }
-async fn guest(tx: &mut Tx<'_>, headers: &HeaderMap, id: Uuid) -> Result<Guest> {
+async fn guest(app: &App, headers: &HeaderMap, id: Uuid) -> Result<(Tx<'static>, Guest)> {
     let cookie = binding(headers)?;
-    active(tx).await?;
+    let mut tx = app.db.begin().await?;
+    active(&mut tx).await?;
+    // Lock each ancestor explicitly in cascade order. A guest poll must never
+    // hold a child row while waiting for its closing session or revoked device.
+    let session: Uuid = sqlx::query_scalar(
+        "SELECT s.id FROM velox.devices d JOIN velox.accounts a ON a.id=d.driver
+         JOIN velox.sessions s ON s.device=d.id JOIN velox.guests g ON g.session=s.id
+         WHERE g.id=$1 AND g.binding=$2 AND d.expires_at>clock_timestamp() FOR SHARE OF d",
+    )
+    .bind(id)
+    .bind(&cookie)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
+        "SELECT id FROM velox.sessions WHERE id=$1 AND expires_at>clock_timestamp() FOR SHARE",
+    )
+    .bind(session)
+    .fetch_one(&mut *tx)
+    .await?;
     let row=sqlx::query_as("SELECT g.approved,g.session,
         CASE WHEN g.approved THEN s.expires_at ELSE g.admit_until END AS expires,
         CASE WHEN g.approved THEN s.tracks ELSE '[]'::jsonb END AS tracks
-        FROM velox.guests g JOIN velox.sessions s ON s.id=g.session JOIN velox.devices d ON d.id=s.device
-        WHERE g.id=$1 AND g.binding=$2 AND (g.approved OR g.admit_until>clock_timestamp())
-        AND LEAST(s.expires_at,d.expires_at)>clock_timestamp() FOR SHARE OF g,s,d")
-        .bind(id).bind(cookie).fetch_one(&mut **tx).await?;
-    Ok(row)
+        FROM velox.guests g JOIN velox.sessions s ON s.id=g.session
+        WHERE g.id=$1 AND g.binding=$2 AND g.session=$3 AND (g.approved OR g.admit_until>clock_timestamp())
+        AND s.expires_at>clock_timestamp() FOR SHARE OF g")
+        .bind(id).bind(cookie).bind(session).fetch_one(&mut *tx).await?;
+    Ok((tx, row))
 }
 #[derive(Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
@@ -292,8 +307,7 @@ async fn review(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let mut tx = app.db.begin().await?;
-    let visitor = guest(&mut tx, &headers, id).await?;
+    let (mut tx, visitor) = guest(&app, &headers, id).await?;
     let requests = songs(&mut tx, visitor.session, Some(id)).await?;
     tx.commit().await?;
     Ok(Json(
@@ -306,8 +320,7 @@ async fn status(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let mut tx = app.db.begin().await?;
-    let expires = host(&mut tx, &headers, id).await?;
+    let (mut tx, expires) = host(&app, &headers, id).await?;
     active(&mut tx).await?;
     let rows: Vec<(Uuid, bool)> = sqlx::query_as(
         "SELECT id,approved FROM velox.guests
@@ -329,8 +342,7 @@ async fn request_song(
     headers: HeaderMap,
     Json(song): Json<Add>,
 ) -> Result<impl IntoResponse> {
-    let mut tx = app.db.begin().await?;
-    let visitor = guest(&mut tx, &headers, id).await?;
+    let (mut tx, visitor) = guest(&app, &headers, id).await?;
     if !visitor.approved {
         return Err(Failure::Forbidden);
     }
@@ -371,8 +383,7 @@ async fn receipt(
     if !matches!(decision.status.as_str(), "queued" | "unavailable") {
         return Err(Failure::Invalid);
     }
-    let mut tx = app.db.begin().await?;
-    host(&mut tx, &headers, id).await?;
+    let (mut tx, _) = host(&app, &headers, id).await?;
     active(&mut tx).await?;
     sqlx::query("UPDATE velox.songs r SET status=$3 FROM velox.guests g WHERE r.guest=g.id
         AND g.approved AND g.session=$1 AND r.id=$2 AND (r.status='pending' OR r.status=$3) RETURNING 1")

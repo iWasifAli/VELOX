@@ -66,6 +66,8 @@ fn public_url(raw: &str) -> bool {
                         && !d.ends_with('.')
                         && !d.ends_with(".localhost")
                         && !d.ends_with(".local")
+                        && !d.ends_with(".internal")
+                        && !d.ends_with(".arpa")
                 })
         })
 }
@@ -217,9 +219,7 @@ pub async fn lookup(
     {
         return Err(Failure::Invalid);
     }
-    let mut tx = app.db.begin().await?;
-    let (device, owner) = auth::device(&mut tx, &headers).await?;
-    auth::require_active(&mut tx, owner).await?;
+    let (mut tx, device, owner) = auth::device(&app, &headers).await?;
     let empty = |status: &str| {
         Ok(Json(
             json!({"service":query.service,"region":query.region,"editionDigest":query.edition_digest,"status":status}),
@@ -317,10 +317,63 @@ async fn fetch(client: &reqwest::Client, url: &str) -> Result<Value> {
     serde_json::from_slice(&bytes).map_err(|_| Failure::Invalid)
 }
 
-fn feed_client() -> std::result::Result<reqwest::Client, reqwest::Error> {
+// Be conservative with special-purpose prefixes, including transition
+// networks that could tunnel an IPv4 destination. Egress ACLs remain required.
+fn public_address(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            !ip.is_private()
+                && !ip.is_loopback()
+                && !ip.is_link_local()
+                && !ip.is_documentation()
+                && !matches!(
+                    ip.octets(),
+                    [0 | 224..=255, ..]
+                        | [100, 64..=127, ..]
+                        | [192, 0, 0, _]
+                        | [192, 88, 99, _]
+                        | [198, 18..=19, ..]
+                        | [168, 63, 129, 16]
+                )
+        }
+        IpAddr::V6(ip) => {
+            matches!(ip.segments()[0], 0x2000..=0x3fff)
+                && !matches!(
+                    ip.segments(),
+                    [0x2001, 0..=0x1ff | 0xdb8, ..] | [0x2002, ..] | [0x3fff, 0..=0x0fff, ..]
+                )
+        }
+    }
+}
+
+struct PublicDns;
+impl reqwest::dns::Resolve for PublicDns {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async move {
+            // Supply exactly the addresses checked here to the connector.
+            // Reject the entire answer if even one candidate is private.
+            let addresses = tokio::net::lookup_host((name.as_str(), 0))
+                .await?
+                .collect::<Vec<_>>();
+            if addresses.is_empty() || addresses.iter().any(|a| !public_address(a.ip())) {
+                return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
+            }
+            Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+fn feed_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
+        .no_proxy()
         .timeout(Duration::from_secs(5))
         .redirect(reqwest::redirect::Policy::none())
+}
+
+fn feed_client() -> std::result::Result<reqwest::Client, reqwest::Error> {
+    feed_builder()
+        .https_only(true)
+        .dns_resolver(Arc::new(PublicDns))
         .build()
 }
 
@@ -383,7 +436,14 @@ async fn condition_worker_accepts_bounded_json_without_following_redirects_or_se
         .route("/long", get(|| async { "a".repeat(BODY_LIMIT + 1) }))
         .route("/text", get(|| async { "invalid" }));
     tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
-    let client = feed_client().unwrap();
+    let restricted = feed_client().unwrap();
+    assert!(
+        fetch(&restricted, &format!("{origin}/valid"))
+            .await
+            .is_err()
+    );
+    // Only the loopback fixture uses cleartext transport.
+    let client = feed_builder().build().unwrap();
     assert_eq!(
         fetch(&client, &format!("{origin}/valid")).await.unwrap(),
         json!({"public":true})
@@ -395,4 +455,47 @@ async fn condition_worker_accepts_bounded_json_without_following_redirects_or_se
                 .is_err()
         )
     }
+}
+
+#[tokio::test]
+async fn refresh_resolver_refuses_special_use_and_local_answers() {
+    use reqwest::dns::Resolve;
+    for ip in [
+        "0.0.0.0",
+        "127.0.0.1",
+        "10.0.1.2",
+        "172.20.1.2",
+        "192.168.1.1",
+        "169.254.169.254",
+        "168.63.129.16",
+        "100.100.100.200",
+        "192.0.0.170",
+        "192.0.2.1",
+        "192.88.99.1",
+        "198.19.0.1",
+        "224.0.0.1",
+        "255.255.255.255",
+        "::",
+        "::1",
+        "fc00::1",
+        "fe80::10",
+        "ff00::1",
+        "::ffff:127.0.0.1",
+        "64:ff9b::1",
+        "2001:db8::1",
+        "2001:2::1",
+        "2002:7f00:1::1",
+        "3fff::1",
+    ] {
+        assert!(!public_address(ip.parse().unwrap()), "{ip}");
+    }
+    for ip in ["8.8.8.8", "2606:4700:4700::1111"] {
+        assert!(public_address(ip.parse().unwrap()));
+    }
+    assert!(
+        PublicDns
+            .resolve("localhost".parse().unwrap())
+            .await
+            .is_err()
+    );
 }

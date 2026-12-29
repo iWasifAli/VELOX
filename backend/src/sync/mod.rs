@@ -39,8 +39,7 @@ struct Account {
 }
 impl Account {
     async fn open(app: &App, headers: &HeaderMap) -> Result<Self> {
-        let mut tx = app.db.begin().await?;
-        let (device, owner) = auth::device(&mut tx, headers).await?;
+        let (mut tx, device, owner) = auth::device(app, headers).await?;
         sqlx::query("SELECT set_config('velox.sync_owner',$1,true)")
             .bind(owner.to_string())
             .execute(&mut *tx)
@@ -59,8 +58,8 @@ impl Account {
             "SELECT revision,used_bytes FROM velox.sync_accounts WHERE driver=$1 AND EXISTS (SELECT 1 FROM velox.accounts WHERE id=$1) FOR UPDATE",
         )
         .bind(owner)
-        .fetch_one(&mut *tx)
-        .await?;
+        .fetch_optional(&mut *tx)
+        .await?.ok_or(Failure::Unauthorized)?;
         let (limit,paused):(i32,bool)=sqlx::query_as(
             "SELECT coalesce(o.allowance,p.allowance),p.paused FROM velox.policies p
             LEFT JOIN velox.overrides o ON o.driver=$1 AND o.service=p.service AND o.expires_at>clock_timestamp()
@@ -286,6 +285,23 @@ fn result(revision: i64, conflict: bool) -> Json<Value> {
     Json(json!({"status":if conflict{"conflict"}else{"complete"},"revision":revision}))
 }
 
+// Only compare validated documents here. Their integers (including Unix
+// milliseconds) fit exactly in f64. Clients may spell a coordinate 31 or 31.0.
+fn same_document(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(key, v)| y.get(key).is_some_and(|w| same_document(v, w)))
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(v, w)| same_document(v, w))
+        }
+        _ => a == b,
+    }
+}
+
 impl Record {
     // A stale submission is retained beside the current value, including a
     // tombstone. Only an explicit choice at the latest revision clears variants.
@@ -293,14 +309,17 @@ impl Record {
         if edit.base_revision > self.revision || (self.revision == 0 && edit.value.is_null()) {
             return Err(Failure::Conflict);
         }
-        let known = edit.value == self.value || self.alternatives.contains(&edit.value);
+        let known = std::iter::once(&self.value)
+            .chain(self.alternatives.iter())
+            .find(|doc| same_document(doc, &edit.value));
         if edit.resolve {
-            if !known || edit.base_revision != self.revision || self.alternatives.is_empty() {
+            if edit.base_revision != self.revision || self.alternatives.is_empty() {
                 return Err(Failure::Conflict);
             }
-            self.value = edit.value.clone();
+            // Keep the stored representation so numeric spelling cannot change the quota.
+            self.value = known.ok_or(Failure::Conflict)?.clone();
             self.alternatives.clear();
-        } else if known {
+        } else if known.is_some() {
             return Ok(false);
         } else if edit.base_revision == self.revision && self.alternatives.is_empty() {
             self.value = edit.value.clone();
@@ -370,9 +389,9 @@ async fn change(
     if record.apply(&edit)? {
         let total = session.used - prior + record.bytes;
         // Enforce exact bytes even when both sizes round up to the same MiB.
-        if (session.paused || total > session.limit)
-            && (total >= session.used || !(edit.resolve || edit.value.is_null()))
-        {
+        let recovery = (edit.resolve && total <= session.used)
+            || (edit.value.is_null() && total < session.used);
+        if (session.paused || total > session.limit) && !recovery {
             return Err(Failure::Limited);
         }
         record.revision = session.advance(total).await?;
@@ -390,4 +409,21 @@ async fn change(
         .bind(fingerprint).bind(record.revision).bind(conflict).execute(&mut *session.tx).await?;
     session.tx.commit().await?;
     Ok(result(record.revision, conflict))
+}
+
+#[test]
+fn numeric_equivalence_includes_nested_points_but_preserves_variants() {
+    let a = json!({"points":[{"lat":31,"lon":74.0,"at":253402300799999_i64}]});
+    let mut b = json!({"points":[{"lat":31.0,"lon":74,"at":253402300799999_i64}]});
+    assert!(same_document(&a, &b));
+    b["points"][0]["at"] = json!(253402300799998_i64);
+    assert!(!same_document(&a, &b));
+    assert!(same_document(
+        &json!({"meters":24}),
+        &json!({"meters":24.0})
+    ));
+    assert!(!same_document(
+        &json!({"meters":24}),
+        &json!({"meters":"24"})
+    ));
 }

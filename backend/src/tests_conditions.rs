@@ -38,6 +38,8 @@ fn conditions_require_reviewed_fixed_https_sources_and_unique_regions() {
         ("editionDigest", json!("A".repeat(64))),
         ("url", json!("http://feeds.example.test/live")),
         ("url", json!("https://127.0.0.1/")),
+        ("url", json!("https://metadata.internal/feed")),
+        ("url", json!("https://home.arpa/feed")),
         ("url", json!("https://feeds.example.test/live?key=private")),
         ("terms", json!("https://token@license.example.test/terms")),
         ("rights", json!("paid")),

@@ -6,7 +6,7 @@
 
 On the [public website](../web/site/README.md), open **Your account** on a trusted device. **Sign out** clears the browser session. **Linked panels** lets the owner revoke one panel and its passenger session while preserving cloud backups. **Privacy and data** offers a JSON export and permanent account deletion. Neither operation can erase an offline panel. Remove its local profile separately before lending or selling it.
 
-The privacy endpoints require the configured site origin and a verified Supabase user bearer. The service checks the original OTP authentication timestamp in the verified token and the matching Supabase session's creation time in PostgreSQL. Both must be within ten minutes. Refreshing a token does not restart this window. A panel token, staff account, expired session, unsupported sign-in method or missing owner proof cannot authorize either operation. The request never selects an account by ID.
+The privacy endpoints require the configured site origin and a verified Supabase user bearer. The service checks the original OTP authentication timestamp in the verified token and the matching Supabase session's creation time in PostgreSQL. Both must be within ten minutes. Migration 0006 and the API permit at most five seconds of forward clock skew for session creation, OTP and email confirmation timestamps. The ten-minute lookback and expiration checks remain strict. Refreshing a token does not restart this window. A panel token, staff account, expired session, unsupported sign-in method or missing owner proof cannot authorize either operation. The request never selects an account by ID.
 
 ### Download
 

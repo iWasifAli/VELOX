@@ -106,7 +106,16 @@ async fn recent_session_and_exact_confirmation_required_even_with_valid_jwt(db: 
         .body(Body::from(r#"{"confirmation":"DELETE"}"#))
         .unwrap();
     assert_eq!(api.clone().oneshot(no_origin).await.unwrap().status(), 403);
+    sqlx::query("UPDATE auth.sessions SET created_at=now()+interval '4 seconds'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        request(&api, "POST", EXPORT, &jwt, json!({})).await.status,
+        200
+    );
     for change in [
+        "UPDATE auth.sessions SET created_at=now()+interval '30 seconds'",
         "UPDATE auth.sessions SET created_at=now()-interval '11 minutes'",
         "UPDATE auth.sessions SET created_at=now(),not_after=now()-interval '1 minute'",
         "UPDATE auth.sessions SET not_after=NULL,id=gen_random_uuid()",

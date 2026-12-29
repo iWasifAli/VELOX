@@ -42,7 +42,7 @@ The reply contains the current `enabled` and `version`. Persist it before transf
 
 The response contains `status` (`complete` or `conflict`) and `revision`. Retries with identical input, registration and valid consent receive the original result even if the record later changed. A reused operation ID with different content returns 409. Mutation receipts retain a fingerprint, identifiers and the result only. They expire with the panel registration or category erasure.
 
-To remove an existing record send explicit `value:null`. A tombstone keeps its ID and revision so older panels see the deletion. A stale edit retains the current value and up to four distinct alternatives. A deletion can itself be a competing choice. Pull the current record, show every option while parked and submit the chosen value unchanged with `resolve:true`, a fresh mutation ID and the latest record revision. A further race or fifth alternative returns 409. Keep the pending local change, refresh and ask again. No client should silently choose a winner.
+To remove an existing record send explicit `value:null`. A tombstone keeps its ID and revision so older panels see the deletion. A stale edit retains the current value and up to four distinct alternatives. A deletion can itself be a competing choice. During a pause or quota reduction, an explicit resolution may keep or reduce the stored byte count. A new tombstone must free bytes. Equivalent JSON numbers such as `31` and `31.0` match an existing choice and preserve its stored representation. Pull the current record, show every option while parked and submit the chosen value unchanged with `resolve:true`, a fresh mutation ID and the latest record revision. A further race or fifth alternative returns 409. Keep the pending local change, refresh and ask again. No client should silently choose a winner.
 
 ### Restore and reconcile
 
@@ -71,7 +71,7 @@ A value is a complete object of at most 24 KiB, or a tombstone. All listed field
 | `summaries` | `startedAt`, `elapsed` in milliseconds (up to 366 days), `meters` from 0 to 1 billion, boolean `partial` and `favorite` |
 | `tracks` | `points` with 1–256 samples of `lat`, `lon` and `at`, ordered by non-decreasing time. Use one UUID per chunk and separate explicit exact-track consent |
 
-Timestamps are Unix milliseconds. Latitude ranges from −90 to 90 and longitude from −180 to 180. Labels use letters, numbers, spaces and limited punctuation. Validation rejects unfamiliar fields, URLs and common credential patterns. A label can still contain private words. Preview names before sharing. Exclude access tokens, PINs, phone pairings, local app identifiers, credentials, contact records, media paths and permissions from all client projections. Restoring a scene never authorizes executing it.
+Timestamps are Unix milliseconds. Latitude ranges from −90 to 90 and longitude from −180 to 180. Labels must be trimmed, contain at least one letter and use letters, numbers, spaces or `-'(),.#`. Scene names can also use `&/%_`. Credential markers are checked at the start of a word, so ordinary names such as `Spin Class` and `Task-1` remain available. Validation rejects unfamiliar fields, URLs and common credential patterns. A label can still contain private words. Preview names before sharing. Exclude access tokens, PINs, phone pairings, local app identifiers, credentials, contact records, media paths and permissions from all client projections. Restoring a scene never authorizes executing it.
 
 ## Recovery and verification
 

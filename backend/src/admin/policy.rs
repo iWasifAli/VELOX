@@ -36,7 +36,7 @@ pub(super) struct Limit {
     value: i32,
     period: String,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq, Clone)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Allowance {
     value: i32,
@@ -147,7 +147,19 @@ pub(super) async fn scope(tx: &mut Tx<'_>, user: &Staff, proposal: &Proposal) ->
             account(tx, *id).await?;
             target = Some(*id);
             let current = usage::usage(tx, *id, now).await?;
-            (current[key]["override"].clone(), json!(next), 1)
+            let prior: Option<Allowance> = serde_json::from_value(current[key]["override"].clone())
+                .map_err(|_| Failure::Unavailable)?;
+            // PostgreSQL stores microseconds, regardless of RFC 3339 spelling.
+            let mut proposed = next.clone();
+            if let Some(value) = &mut proposed {
+                value.expires_at =
+                    DateTime::from_timestamp_micros(value.expires_at.timestamp_micros())
+                        .ok_or(Failure::Invalid)?;
+            }
+            if prior == proposed {
+                return Err(Failure::Invalid);
+            }
+            (current[key]["override"].clone(), json!(proposed), 1)
         }
         Release { next } => {
             if !matches!(next.channel.as_str(), "managed" | "private")

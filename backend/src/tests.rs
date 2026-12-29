@@ -159,6 +159,44 @@ async fn bad_origins_and_invalid_bearers_fail_before_storage() {
     assert!(!invalid.body.to_string().contains("redact-me"));
 }
 
+#[tokio::test]
+async fn malformed_credentials_and_rejected_jwts_do_not_require_a_pool() {
+    let db = PgPool::connect_lazy("postgres://127.0.0.1/unused").unwrap();
+    db.close().await;
+    let (api, valid) = fixture(db, Uuid::new_v4()).await;
+    for invalid in ["", "broken", "vpx_bad", &valid.replace("fixture", "forged")] {
+        assert_eq!(
+            request(&api, "GET", "/v1/usage", invalid, Value::Null)
+                .await
+                .status,
+            401
+        );
+    }
+    for path in ["/v1/sync", "/v1/passenger/sessions/current"] {
+        assert_eq!(
+            request(&api, "GET", path, "vpx_bad", Value::Null)
+                .await
+                .status,
+            401
+        );
+    }
+    let path = format!("/v1/passenger/requests/{}", Uuid::new_v4());
+    assert_eq!(
+        request(&api, "GET", &path, "__Host-velox_guest=bad", Value::Null)
+            .await
+            .status,
+        410
+    );
+    let lookup = json!({"service":"weather","region":"test","editionDigest":"0".repeat(64),
+        "requestId":Uuid::new_v4(),"consent":true});
+    assert_eq!(
+        request(&api, "POST", "/v1/conditions", "vpx_bad", lookup)
+            .await
+            .status,
+        401
+    );
+}
+
 #[cfg(feature = "postgres-tests")]
 mod postgres {
     use super::*;
@@ -341,6 +379,122 @@ mod postgres {
             "/v1/passenger/invitations/{}",
             issue.body["token"].as_str().unwrap()
         )
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn panel_revocation_and_inactive_driver_scoping(db: PgPool) {
+        let (api, jwt) = setup(&db).await;
+        let bearer = panel(&api, &jwt).await;
+        let id: Uuid = sqlx::query_scalar("SELECT id FROM velox.devices")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let path = format!("/v1/devices/{id}");
+        let revoke = axum::http::Request::builder()
+            .method("DELETE")
+            .uri(&path)
+            .header(header::ORIGIN, SITE)
+            .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(api.clone().oneshot(revoke).await.unwrap().status(), 403);
+        assert_eq!(
+            request(
+                &api,
+                "DELETE",
+                &path,
+                &format!("vpx_{}", secret()),
+                Value::Null
+            )
+            .await
+            .status,
+            401
+        );
+        assert_eq!(
+            request(&api, "DELETE", &path, &bearer, Value::Null)
+                .await
+                .status,
+            204
+        );
+        assert_eq!(
+            request(&api, "DELETE", &path, &bearer, Value::Null)
+                .await
+                .status,
+            401
+        );
+        let key = panel(&api, &jwt).await;
+        let session = host(&api, &key).await;
+        let invite = invitation(&api, &session, &key).await;
+        sqlx::query("INSERT INTO velox.staff(id,services) SELECT id,true FROM auth.users")
+            .execute(&db)
+            .await
+            .unwrap();
+        for path in [
+            "/v1/sync",
+            "/v1/usage",
+            "/v1/passenger/sessions/current",
+            &session,
+        ] {
+            assert_eq!(
+                request(&api, "GET", path, &key, Value::Null).await.status,
+                401
+            );
+        }
+        assert_eq!(
+            request(&api, "GET", &invite, "", Value::Null).await.status,
+            410
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn polling_guest_does_not_block_the_revocation_it_waits_for(db: PgPool) {
+        let (api, jwt) = setup(&db).await;
+        let panel = panel(&api, &jwt).await;
+        let session = host(&api, &panel).await;
+        let invite = invitation(&api, &session, &panel).await;
+        let admitted = request(&api, "POST", &format!("{invite}/join"), "", Value::Null).await;
+        let cookie = admitted.headers[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+        let path = format!(
+            "/v1/passenger/requests/{}",
+            admitted.body["requestId"].as_str().unwrap()
+        );
+        let mut revoke = db.begin().await.unwrap();
+        sqlx::query("SELECT id FROM velox.devices FOR UPDATE")
+            .fetch_one(&mut *revoke)
+            .await
+            .unwrap();
+        let pending = tokio::spawn(async move {
+            request(&api, "GET", &path, &cookie, Value::Null)
+                .await
+                .status
+        });
+        // Wait for the real PostgreSQL lock conflict instead of assuming a schedule.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted
+                 AND pg_backend_pid()=ANY(pg_blocking_pids(pid)))",
+            )
+            .fetch_one(&mut *revoke)
+            .await
+            .unwrap()
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        sqlx::query("DELETE FROM velox.devices")
+            .execute(&mut *revoke)
+            .await
+            .unwrap();
+        revoke.commit().await.unwrap();
+        assert_eq!(pending.await.unwrap(), 410);
     }
 
     #[sqlx::test(migrations = false)]

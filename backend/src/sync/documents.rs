@@ -25,15 +25,16 @@ fn light(v: &Value) -> bool {
 fn brightness(v: &Value) -> bool {
     matches!(v.as_u64(), Some(50 | 70 | 85 | 100))
 }
-fn name(v: &Value, max: usize) -> bool {
+fn name(v: &Value, max: usize, punctuation: &str) -> bool {
     v.as_str().is_some_and(|s| {
         let lower = s.to_ascii_lowercase();
         clean(s, max)
             && s.chars().any(char::is_alphabetic)
             && s.chars()
-                .all(|c| c.is_alphanumeric() || " -'(),.#".contains(c))
+                .all(|c| c.is_alphanumeric() || punctuation.contains(c))
             && ![
                 "sk-",
+                "vpx_",
                 "bearer ",
                 "eyj",
                 "api key",
@@ -42,7 +43,14 @@ fn name(v: &Value, max: usize) -> bool {
                 "pin ",
             ]
             .iter()
-            .any(|p| lower.contains(p))
+            .any(|p| {
+                lower.match_indices(p).any(|(at, _)| {
+                    !lower[..at]
+                        .chars()
+                        .next_back()
+                        .is_some_and(char::is_alphanumeric)
+                })
+            })
             && !s
                 .split(|c: char| !c.is_ascii_digit())
                 .any(|word| word.len() >= 7)
@@ -98,7 +106,7 @@ fn portable(category: &str, v: &Value) -> bool {
                     "startTrip",
                     "suggestHour",
                 ],
-            ) && name(&v["name"], 36)
+            ) && name(&v["name"], 36, " -'(),.#&/%_")
                 && v["startTrip"].is_boolean()
                 && optional(v, "theme", theme)
                 && optional(v, "light", light)
@@ -109,7 +117,11 @@ fn portable(category: &str, v: &Value) -> bool {
                         .iter()
                         .any(|k| v.get(k).is_some()))
         }
-        "places" => fields(v, &["name", "lat", "lon", "at"]) && position(v) && name(&v["name"], 80),
+        "places" => {
+            fields(v, &["name", "lat", "lon", "at"])
+                && position(v)
+                && name(&v["name"], 80, " -'(),.#")
+        }
         "summaries" => {
             fields(
                 v,
@@ -206,6 +218,38 @@ mod tests {
             validate("places", "default", &Value::Null),
             Err(Failure::Invalid)
         );
+    }
+
+    #[test]
+    fn sensitive_label_markers_only_match_at_word_starts() {
+        for label in ["Spin Class", "Aspin Hill", "Task-1", "Heyjude", "Tokeniser"] {
+            assert!(
+                portable("scenes", &json!({"name":label,"startTrip":true})),
+                "{label}"
+            );
+        }
+        for label in ["Rain & Fog", "City/Highway", "Charge 80%", "Trip_2"] {
+            assert!(portable("scenes", &json!({"name":label,"startTrip":true})));
+            assert!(!portable(
+                "places",
+                &json!({"name":label,"lat":0,"lon":0,"at":1})
+            ));
+        }
+        for label in [
+            "vpx_secret",
+            "My PIN 1234",
+            "Drive-sk-test",
+            "East,(eyJhbGci",
+            "Bearer demo",
+            "Test.password 1",
+            "Api key 123",
+            "a token xyz",
+        ] {
+            assert!(
+                !portable("scenes", &json!({"name":label,"startTrip":true})),
+                "{label}"
+            );
+        }
     }
 
     #[test]

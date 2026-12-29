@@ -17,7 +17,7 @@ pub struct Supabase {
     key: String,
 }
 
-fn bearer(headers: &HeaderMap) -> Result<&str> {
+pub fn bearer(headers: &HeaderMap) -> Result<&str> {
     if headers.get_all(header::AUTHORIZATION).iter().count() != 1 {
         return Err(Failure::Unauthorized);
     }
@@ -50,12 +50,14 @@ struct User {
     is_anonymous: bool,
 }
 
+const FORWARD_SKEW_SECONDS: i64 = 5;
+
 fn recent_otp(methods: &[Value], now: i64) -> bool {
     methods.iter().any(|method| {
         method["method"] == "otp"
             && method["timestamp"]
                 .as_i64()
-                .is_some_and(|at| (now - 600..=now).contains(&at))
+                .is_some_and(|at| (now - 600..=now + FORWARD_SKEW_SECONDS).contains(&at))
     })
 }
 
@@ -65,7 +67,8 @@ fn owner_actions_require_recent_otp_proof() {
     let refresh = json!({"method":"token_refresh","timestamp":1100});
     assert!(recent_otp(&[valid.clone(), refresh.clone()], 1100));
     assert!(!recent_otp(&[valid.clone(), refresh], 1101));
-    assert!(!recent_otp(&[valid], 499));
+    assert!(recent_otp(std::slice::from_ref(&valid), 495));
+    assert!(!recent_otp(&[valid], 494));
     assert!(!recent_otp(&[], 1000));
 }
 
@@ -150,7 +153,8 @@ impl Supabase {
             || user.is_anonymous
             || user.role != claims.role
             || user.aud != claims.aud
-            || user.email_confirmed_at > Utc::now()
+            || user.email_confirmed_at
+                > Utc::now() + chrono::TimeDelta::seconds(FORWARD_SKEW_SECONDS)
             || claims.exp <= Utc::now().timestamp()
         {
             return Err(Failure::Unauthorized);
@@ -178,16 +182,34 @@ async fn active(app: &App, headers: &HeaderMap) -> Result<Uuid> {
     Ok(id)
 }
 
-pub async fn device(tx: &mut Tx<'_>, headers: &HeaderMap) -> Result<(Uuid, Uuid)> {
+fn panel_credential(headers: &HeaderMap) -> Result<Vec<u8>> {
     if headers.contains_key(header::ORIGIN) {
         return Err(Failure::Forbidden);
     }
     let access = bearer(headers)?;
-    if !access.starts_with("vpx_") {
+    if !access
+        .strip_prefix("vpx_")
+        .is_some_and(|id| id.len() == 43 && safe_id(id))
+    {
         return Err(Failure::Unauthorized);
     }
-    sqlx::query_as("SELECT id,driver FROM velox.devices WHERE credential=$1 AND expires_at>clock_timestamp() FOR SHARE")
-        .bind(hash(access)).fetch_optional(&mut **tx).await?.ok_or(Failure::Unauthorized)
+    Ok(hash(access))
+}
+
+// Parse transport credentials before borrowing a connection. Keep the device
+// lock until the caller commits so that revocation orders all panel operations.
+pub async fn device(app: &App, headers: &HeaderMap) -> Result<(Tx<'static>, Uuid, Uuid)> {
+    let digest = panel_credential(headers)?;
+    let mut tx = app.db.begin().await?;
+    let (id, driver) = sqlx::query_as(
+        "SELECT d.id,d.driver FROM velox.devices d JOIN velox.accounts a ON a.id=d.driver
+         WHERE d.credential=$1 AND d.expires_at>clock_timestamp() FOR SHARE OF d",
+    )
+    .bind(digest)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Failure::Unauthorized)?;
+    Ok((tx, id, driver))
 }
 
 #[derive(Deserialize)]
@@ -255,6 +277,7 @@ async fn approve(
 }
 
 async fn new_device(tx: &mut Tx<'_>, driver: Uuid, name: String) -> Result<Json<Value>> {
+    require_active(tx, driver).await?;
     reserve(tx, &format!("device:{driver}"), 10, false).await?;
     let access = format!("vpx_{}", secret());
     let (id, expiry): (Uuid, DateTime<Utc>) = sqlx::query_as(
@@ -275,13 +298,15 @@ async fn exchange(
     Path(raw): Path<String>,
     Json(input): Json<Proof>,
 ) -> Result<(StatusCode, Json<Value>)> {
+    let pairing = token(&raw)?;
+    let proof = token(&input.proof)?;
     let mut tx = app.db.begin().await?;
     let (driver, name): (Option<Uuid>, String) = sqlx::query_as(
         "SELECT driver,name FROM velox.pairings
         WHERE token=$1 AND proof=$2 AND expires_at>clock_timestamp() FOR UPDATE",
     )
-    .bind(token(&raw)?)
-    .bind(token(&input.proof)?)
+    .bind(pairing)
+    .bind(proof)
     .fetch_one(&mut *tx)
     .await?;
     let Some(driver) = driver else {
@@ -332,20 +357,23 @@ async fn revoke(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> Result<StatusCode> {
-    let access = bearer(&headers)?;
-    let driver = if access.starts_with("vpx_") {
-        None
+    if bearer(&headers)?.starts_with("vpx_") {
+        let digest = panel_credential(&headers)?;
+        let removed = sqlx::query(
+            "DELETE FROM velox.devices d USING velox.accounts a
+             WHERE a.id=d.driver AND d.id=$1 AND d.credential=$2 AND d.expires_at>clock_timestamp()",
+        ).bind(id).bind(digest).execute(&app.db).await?;
+        if removed.rows_affected() != 1 {
+            return Err(Failure::Unauthorized);
+        }
     } else {
-        Some(active(&app, &headers).await?)
-    };
-    sqlx::query(
-        "DELETE FROM velox.devices WHERE id=$1 AND (driver=$2 OR credential=$3) RETURNING 1",
-    )
-    .bind(id)
-    .bind(driver)
-    .bind(hash(access))
-    .fetch_one(&app.db)
-    .await?;
+        let driver = active(&app, &headers).await?;
+        sqlx::query("DELETE FROM velox.devices WHERE id=$1 AND driver=$2 RETURNING 1")
+            .bind(id)
+            .bind(driver)
+            .fetch_one(&app.db)
+            .await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -370,7 +398,13 @@ impl Supabase {
         }
     }
 
-    pub async fn staff(&self, email: &str, password: &str, code: &str) -> Result<(Uuid, i64)> {
+    pub async fn staff(
+        &self,
+        db: &PgPool,
+        email: &str,
+        password: &str,
+        code: &str,
+    ) -> Result<(Uuid, i64, Uuid)> {
         let first = self
             .staff_post(
                 "token?grant_type=password",
@@ -378,6 +412,17 @@ impl Supabase {
                 json!({"email":email, "password":password}),
             )
             .await?;
+        let actor: Uuid = first["user"]["id"]
+            .as_str()
+            .and_then(|value| value.parse().ok())
+            .ok_or(Failure::Unauthorized)?;
+        // Do not challenge or reveal factor enrollment for an ordinary driver.
+        // This query releases its connection before any further provider calls.
+        let grant: Uuid = sqlx::query_scalar("SELECT grant_id FROM velox.staff WHERE id=$1")
+            .bind(actor)
+            .fetch_optional(db)
+            .await?
+            .ok_or(Failure::Unauthorized)?;
         let initial = first["access_token"]
             .as_str()
             .ok_or(Failure::Unauthorized)?;
@@ -390,7 +435,7 @@ impl Supabase {
             })
             .and_then(|f| f["id"].as_str())
             .and_then(|id| id.parse().ok())
-            .ok_or(Failure::SecondFactor)?;
+            .ok_or(Failure::Unauthorized)?;
         let challenge = self
             .staff_post(
                 &format!("factors/{factor}/challenge"),
@@ -399,7 +444,7 @@ impl Supabase {
             )
             .await?;
         let response = self.staff_post(&format!("factors/{factor}/verify"),Some(initial),
-            json!({"challenge_id":challenge["id"].as_str().ok_or(Failure::SecondFactor)?, "code":code})).await?;
+            json!({"challenge_id":challenge["id"].as_str().ok_or(Failure::Unauthorized)?, "code":code})).await?;
         let (claims, _) = self
             .verify(
                 response["access_token"]
@@ -407,9 +452,9 @@ impl Supabase {
                     .ok_or(Failure::Unauthorized)?,
             )
             .await?;
-        if claims.aal.as_deref() != Some("aal2") || first["user"]["id"] != claims.sub.to_string() {
-            return Err(Failure::SecondFactor);
+        if claims.aal.as_deref() != Some("aal2") || actor != claims.sub {
+            return Err(Failure::Unauthorized);
         }
-        Ok((claims.sub, claims.exp))
+        Ok((actor, claims.exp, grant))
     }
 }

@@ -71,28 +71,48 @@ pub(super) async fn sign_in(
     {
         return Err(Failure::Invalid);
     }
-    let (actor, exp) = app
+    let (actor, exp, grant) = app
         .auth
-        .staff(&form.email, &form.password, &form.code)
+        .staff(&app.db, &form.email, &form.password, &form.code)
         .await?;
     let ttl = 600.min(exp - Utc::now().timestamp());
     if ttl < 1 {
         return Err(Failure::Unauthorized);
     }
     let token = secret();
+    let mut tx = app.db.begin().await?;
+    // Insert provisionally so the foreign key acquires its staff lock before the
+    // policy lock, in the same order as changed_staff. No cookie leaves this
+    // transaction until the original grant has been checked under that lock.
     let result = sqlx::query(
         "INSERT INTO velox.staff_sessions(token,actor,csrf,expires_at)
-        SELECT $1,id,$2,to_timestamp($3) FROM velox.staff WHERE id=$4",
+        SELECT $1,id,$2,to_timestamp($3) FROM velox.staff WHERE id=$4 AND grant_id=$5",
     )
     .bind(hash(&token))
     .bind(secret())
     .bind((Utc::now().timestamp() + ttl).min(exp) as f64)
     .bind(actor)
-    .execute(&app.db)
-    .await?;
+    .bind(grant)
+    .execute(&mut *tx)
+    .await
+    .map_err(|err| match Failure::from(err) {
+        Failure::Gone => Failure::Unauthorized,
+        failure => failure,
+    })?;
     if result.rows_affected() != 1 {
-        return Err(Failure::Forbidden);
+        return Err(Failure::Unauthorized);
     }
+    sqlx::query("SELECT revision FROM velox.policy_version FOR SHARE")
+        .fetch_one(&mut *tx)
+        .await?;
+    let current: Option<Uuid> = sqlx::query_scalar("SELECT grant_id FROM velox.staff WHERE id=$1")
+        .bind(actor)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if current != Some(grant) || exp <= Utc::now().timestamp() {
+        return Err(Failure::Unauthorized);
+    }
+    tx.commit().await?;
     let mut response = Redirect::to("/admin/").into_response();
     response
         .headers_mut()

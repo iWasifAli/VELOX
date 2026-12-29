@@ -21,12 +21,12 @@ pub async fn charge(tx: &mut Tx<'_>, driver: Uuid, service: &str) -> Result<()> 
         "INSERT INTO velox.usage AS u(driver,service,day_utc,daily,monthly)
          SELECT $1,$2,(clock_timestamp() AT TIME ZONE 'UTC')::date,1,1 WHERE $3>0
          ON CONFLICT (driver,service) DO UPDATE SET
-            day_utc=excluded.day_utc,
-            daily=CASE WHEN u.day_utc=excluded.day_utc THEN u.daily+1 ELSE 1 END,
-            monthly=CASE WHEN date_trunc('month',u.day_utc)=date_trunc('month',excluded.day_utc)
+            day_utc=GREATEST(u.day_utc,excluded.day_utc),
+            daily=CASE WHEN u.day_utc>=excluded.day_utc THEN u.daily+1 ELSE 1 END,
+            monthly=CASE WHEN date_trunc('month',u.day_utc)>=date_trunc('month',excluded.day_utc)
                          THEN u.monthly+1 ELSE 1 END
-         WHERE CASE WHEN $4='daily' THEN u.day_utc<>excluded.day_utc OR u.daily<$3
-             ELSE date_trunc('month',u.day_utc)<>date_trunc('month',excluded.day_utc) OR u.monthly<$3 END")
+         WHERE CASE WHEN $4='daily' THEN u.day_utc<excluded.day_utc OR u.daily<$3
+             ELSE date_trunc('month',u.day_utc)<date_trunc('month',excluded.day_utc) OR u.monthly<$3 END")
         .bind(driver).bind(service).bind(max).bind(period).execute(&mut **tx).await?;
     if changed.rows_affected() != 1 {
         return Err(Failure::Limited);
@@ -55,8 +55,8 @@ pub async fn policies(tx: &mut Tx<'_>) -> Result<Value> {
 pub async fn usage(tx: &mut Tx<'_>, id: Uuid, now: DateTime<Utc>) -> Result<Value> {
     Ok(sqlx::query_scalar(
         r#"SELECT jsonb_object_agg(p.service,jsonb_build_object(
-        'daily',CASE WHEN u.day_utc=$2 THEN u.daily ELSE 0 END,
-        'monthly',CASE WHEN date_trunc('month',u.day_utc)=date_trunc('month',$2::date)
+        'daily',CASE WHEN u.day_utc>=$2 THEN u.daily ELSE 0 END,
+        'monthly',CASE WHEN date_trunc('month',u.day_utc)>=date_trunc('month',$2::date)
                     THEN u.monthly ELSE 0 END,
         'storage',coalesce(u.storage,0),
         'override',CASE WHEN o.driver IS NOT NULL THEN jsonb_build_object(
@@ -73,16 +73,15 @@ pub async fn usage(tx: &mut Tx<'_>, id: Uuid, now: DateTime<Utc>) -> Result<Valu
 }
 
 pub async fn own(State(app): State<App>, headers: HeaderMap) -> Result<Json<Value>> {
-    let mut tx = app.db.begin().await?;
-    let id = if headers
-        .get(header::AUTHORIZATION)
-        .is_some_and(|h| h.as_bytes().starts_with(b"Bearer vpx_"))
-    {
-        auth::device(&mut tx, &headers).await?.1
+    // Online identity verification must never hold a database connection.
+    let (mut tx, id) = if auth::bearer(&headers)?.starts_with("vpx_") {
+        let (tx, _, driver) = auth::device(&app, &headers).await?;
+        (tx, driver)
     } else {
         let driver = app.auth.driver(&headers).await?;
+        let mut tx = app.db.begin().await?;
         auth::require_active(&mut tx, driver).await?;
-        driver
+        (tx, driver)
     };
     sqlx::query("SELECT revision FROM velox.policy_version FOR SHARE")
         .fetch_one(&mut *tx)

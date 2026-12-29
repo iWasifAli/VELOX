@@ -331,3 +331,46 @@ async fn concurrent_last_bytes_on_two_panels_use_one_shared_quota(db: PgPool) {
     assert_eq!(page.body["more"], true);
     assert!(page.body.to_string().len() <= 256 * 1024);
 }
+
+#[sqlx::test(migrations = false)]
+async fn resolving_to_the_stored_value_adds_no_bytes_even_with_a_tombstone(db: PgPool) {
+    let (api, _, a, _) = setup(&db).await;
+    budget(&db).await;
+    let grant = allow(&api, &a, "places").await;
+    let id = Uuid::new_v4();
+    let edit = |base: i64, value: Value, resolve: bool| {
+        json!({
+            "category":"places","version":grant,"recordId":id,"mutationId":Uuid::new_v4(),
+            "baseRevision":base,"resolve":resolve,"value":value
+        })
+    };
+    let place = json!({"name":"Lahore","lat":31,"lon":74,"at":0});
+    let typed = json!({"name":"Lahore","lat":31.0,"lon":74.0,"at":0});
+    let saved = write(&api, &a, edit(0, place, false)).await.body;
+    let bytes = info(&api, &a).await["usedBytes"].clone();
+    assert_eq!(
+        write(&api, &a, edit(0, typed.clone(), false)).await.body,
+        saved
+    );
+    for paused in [true, false] {
+        budget(&db).await;
+        let conflict = write(&api, &a, edit(0, Value::Null, false)).await.body;
+        assert_eq!(conflict["status"], "conflict");
+        let revision = conflict["revision"].as_i64().unwrap();
+        sqlx::query("UPDATE velox.policies SET paused=$1,allowance=0 WHERE service='storage'")
+            .bind(paused)
+            .execute(&db)
+            .await
+            .unwrap();
+        let repair = edit(revision, typed.clone(), true);
+        let result = write(&api, &a, repair.clone()).await;
+        assert_eq!(result.status, 200);
+        assert_eq!(result.body["status"], "complete");
+        assert_eq!(write(&api, &a, repair).await.body, result.body);
+        assert_eq!(info(&api, &a).await["usedBytes"], bytes);
+        assert_eq!(
+            write(&api, &a, edit(0, Value::Null, false)).await.status,
+            429
+        );
+    }
+}

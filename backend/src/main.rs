@@ -41,7 +41,6 @@ struct App {
 enum Failure {
     Invalid,
     Unauthorized,
-    SecondFactor,
     Forbidden,
     Gone,
     Conflict,
@@ -67,7 +66,6 @@ impl IntoResponse for Failure {
         match self {
             Invalid => StatusCode::BAD_REQUEST,
             Unauthorized => StatusCode::UNAUTHORIZED,
-            SecondFactor => StatusCode::PRECONDITION_REQUIRED,
             Forbidden => StatusCode::FORBIDDEN,
             Gone => StatusCode::GONE,
             Conflict => StatusCode::CONFLICT,
@@ -202,7 +200,6 @@ async fn respond(req: Request, next: Next) -> Response {
             409 => "conflict",
             410 => "expired_or_used",
             413 => "payload_too_large",
-            428 => "mfa_required",
             429 => "rate_limited",
             500..=599 => "service_unavailable",
             _ => "invalid_request",

@@ -61,7 +61,7 @@ All paths below start with `/v1`. Use JSON for nonempty bodies. Never log QR lin
 
 Only the opaque token appears in the displayed `/scan#pair=TOKEN` URL. Keep the proof on the initiating panel. Confirm the panel label before approving. Redeem only while parked and unlocked. Stop polling on interruption or expiration. Generate a new challenge after two minutes, cancellation or a lost redemption response. Store persistent panel credentials only behind device lock or VELOX PIN protection.
 
-The phone uses a Supabase bearer token. The API checks project issuer, audience, role and expiry, verifies the exact bearer online through the project's `/auth/v1/user` endpoint and requires the same verified, non-anonymous user. Device tokens are separately scoped opaque values with a `vpx_` prefix, a 30-day default lifetime and server-side revocation. Store only digests of opaque credentials in the handoff tables. Explicitly revoke the panel token on sign-out. Removing an account from `auth.users` cascades to its devices and sessions.
+The phone uses a Supabase bearer token. The API checks project issuer, audience, role and expiry, verifies the exact bearer online through the project's `/auth/v1/user` endpoint and requires the same verified, non-anonymous user. Device tokens consist of `vpx_` and 43 unpadded base64url characters. They have a 30-day default lifetime and server-side revocation. Calls authenticated with panel tokens, including self-revocation, require an active driver and omit browser `Origin`. Invalid or expired panel credentials return 401. A driver trying to revoke an absent or unrelated device receives 410. Driver identity verification finishes before the usage handler borrows a database connection. Store only digests of opaque credentials in the handoff tables. Explicitly revoke the panel token on sign-out. Removing an account from `auth.users` cascades to its devices and sessions.
 
 ## Music invitations and queue receipts
 
@@ -96,7 +96,7 @@ Use the [admin frontend](../web/admin/README.md) on its own HTTPS origin. Set `A
 
 Apply all migrations and refresh [runtime grants](maintenance/grants.sql) before accepting traffic. As migration owner, provision a dedicated, verified Supabase staff user through an authorized identity workflow. Enroll and verify an authenticator TOTP factor before granting access. The login form uses that account's password and first verified TOTP factor. The ordinary driver OTP flow does not grant staff access.
 
-Grant the minimum scopes on the server, substituting the actual Supabase UUID. A services operator cannot see rollout history. A releases operator cannot inspect account usage. Updating or deleting a staff row invalidates its sessions and pending reviews.
+Grant the minimum scopes on the server, substituting the actual Supabase UUID. A services operator cannot see rollout history. A releases operator cannot inspect account usage. Updating or deleting a staff row invalidates its sessions and pending reviews. Apply migration 0006 before deploying the API. It binds each MFA challenge to the original staff grant. Changes during sign-in require a new challenge. Invalid credentials, missing or failed MFA, and non-staff identities all return 401. The server checks staff membership before issuing an MFA challenge.
 
 ```sql
 INSERT INTO velox.staff(id, services, releases)
