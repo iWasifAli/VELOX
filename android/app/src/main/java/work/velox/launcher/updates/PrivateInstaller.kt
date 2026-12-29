@@ -14,8 +14,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 
-internal fun canSubmit(approved: Boolean, focused: Boolean, parked: Boolean, permitted: Boolean) =
-    approved && focused && parked && permitted
+internal fun canSubmit(approved: Boolean, focused: Boolean, parked: Boolean, permitted: Boolean, guiding: Boolean) =
+    approved && focused && parked && permitted && !guiding
 
 internal class PrivateInstaller(
     private val app: Context,

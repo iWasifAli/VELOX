@@ -93,6 +93,7 @@ class Cockpit internal constructor(
     private var request = 0
     private var launch: ((Intent) -> Unit)? = null
 
+    internal val navigation = work.velox.launcher.navigation.Navigation(app, this, viewModelScope)
     val assistant = OpenAiVoice(app, this, viewModelScope)
     val scenes = SceneControls(this, preferences, viewModelScope)
 
@@ -127,6 +128,11 @@ class Cockpit internal constructor(
             val sample = fix?.sample(origin?.distanceTo(fix) ?: 0f)
             val at = nowMs()
             if (sample == null || !panel.locationGranted) window.reset() else window.accept(sample, at)
+            if (navigation.active != null || now.page == Page.Route) {
+                val point = if (sample != null && window.current(at).speedMps != null && unlocked())
+                    work.velox.launcher.navigation.GeoPoint(fix.latitude, fix.longitude) else null
+                navigation.fix(point, sample?.elapsedMs ?: at, sample?.accuracyMeters ?: 0f, at)
+            }
             val position = if (sample != null && journalAllowed())
                 Position(fix.latitude, fix.longitude, sample.elapsedMs) else null
             trips.fix(sample?.elapsedMs ?: at, window.current(at).speedMps, at, position)
@@ -153,6 +159,7 @@ class Cockpit internal constructor(
         stopGps = null
         window.reset()
         origin = null
+        navigation.pause()
         trips.lost(nowMs())
         message?.cancel()
         drive()
@@ -165,11 +172,18 @@ class Cockpit internal constructor(
             window.reset()
             trips.fix(nowMs(), null, nowMs())
         }
-        trips.tick(nowMs())
-        if ((now.page == Page.Trips || now.page == Page.Scenes) && keyguard?.isKeyguardLocked != false) drive()
         val phone = calls.sample(panel.audioMode, phoneAccess())
         panel.managedCall = phone.managed
+        trips.tick(nowMs())
+        if (navigation.active != null || now.page == Page.Route) {
+            if (!panel.locationGranted || !unlocked()) {
+                navigation.pause()
+                if (now.page == Page.Route) drive()
+            } else navigation.tick(nowMs())
+        }
+        if ((now.page == Page.Trips || now.page == Page.Scenes) && keyguard?.isKeyguardLocked != false) drive()
         if (phone.startsAfter(now.phone)) {
+            navigation.silence()
             stopListening()
             music.cancelPendingPlay()
             message?.cancel()
@@ -203,6 +217,7 @@ class Cockpit internal constructor(
     }
 
     fun drive() {
+        if (navigation.active == null) navigation.pause()
         scenes.cancelRequests()
         if (now.page == Page.Sound) tuning.cancelPreview()
         confirmed = false
@@ -216,6 +231,13 @@ class Cockpit internal constructor(
 
     internal fun driversAllowed() = now.page == Page.Profiles && confirmed && canEdit() &&
         !now.listening && keyguard?.isKeyguardLocked == false
+
+    internal fun routeEditorAllowed() = now.page == Page.Route && confirmed && canEdit() &&
+        unlocked() && !now.listening && drivers.cockpit === this
+
+    internal fun routeVoiceAllowed() = now.page == Page.Drive && foreground && !panel.busy &&
+        !now.listening && !assistant.state.value.active && panel.locationGranted &&
+        unlocked() && !calls.sample(panel.audioMode, phoneAccess()).busy
 
     fun musicAllowed() = now.page == Page.Library && confirmed && canEdit() && !now.listening
 
@@ -280,6 +302,7 @@ class Cockpit internal constructor(
         }
         if (page == Page.Drive) return drive()
         if (!foreground) return
+        navigation.silence()
         stopListening()
         val next = when {
             !panel.locationGranted -> Page.Location
@@ -431,6 +454,10 @@ class Cockpit internal constructor(
         }
         if (key == Dock.Home) return drive()
         if (key == Dock.Maps) {
+            if (navigation.active != null) {
+                drive()
+                return notify("Offline guidance active. End it before opening another navigator")
+            }
             if (now.layout.navigator == null) launch?.invoke(panel.maps())
             else {
                 val selected = now.preferredMaps
@@ -507,6 +534,7 @@ class Cockpit internal constructor(
     }
 
     private fun listen() {
+        navigation.silence()
         if (!unlocked()) return notify("Unlock this panel to use voice")
         val profile = voiceProfile()
         if (Build.VERSION.SDK_INT < 31 || !panel.voiceAvailable) {

@@ -30,6 +30,13 @@ internal fun RegionPage(cockpit: Cockpit) {
         catch (_: Exception) { error = true }
     }
     val store = maps
+    var showTerms by remember { mutableStateOf(false) }
+    val notices by produceState("", showTerms) {
+        if (showTerms) value = withContext(Dispatchers.IO) {
+            try { app.assets.open("navigation/NOTICE.txt").bufferedReader().use { it.readText() } }
+            catch (_: java.io.IOException) { "License information unavailable." }
+        }
+    }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text("Offline maps", style = MaterialTheme.typography.headlineSmall)
@@ -43,6 +50,12 @@ internal fun RegionPage(cockpit: Cockpit) {
         }
         if (store != null) items(store.offers, key = { it.id }) { offer ->
             RegionControls(offer, cockpit, store)
+        }
+        item {
+            TextButton(onClick = { showTerms = !showTerms }) {
+                Text(if (showTerms) "Hide map licenses" else "Map software licenses")
+            }
+            if (showTerms) Text(notices, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -58,6 +71,7 @@ private fun RegionControls(offer: MapOffer, cockpit: Cockpit, maps: MapStore) {
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val task = tasks.firstOrNull { !it.state.isFinished }
     var installed by remember { mutableStateOf<MapOffer?>(null) }
+    var files by remember { mutableStateOf(false) }
     var read by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
@@ -65,7 +79,11 @@ private fun RegionControls(offer: MapOffer, cockpit: Cockpit, maps: MapStore) {
     val pack = offer.region
     LaunchedEffect(tasks, removing) {
         if (!removing) {
-            installed = withContext(Dispatchers.IO) { maps.installed(offer.id) }
+            val snapshot = withContext(Dispatchers.IO) {
+                maps.installed(offer.id) to maps.storage.hasFiles(offer.id)
+            }
+            installed = snapshot.first
+            files = snapshot.second
             read = true
         }
     }
@@ -113,7 +131,7 @@ private fun RegionControls(offer: MapOffer, cockpit: Cockpit, maps: MapStore) {
             message = ""
             maps.download(work, offer)
         } }) { Text(if (installed == null) "Download or resume" else "Update region") }
-        if (installed != null || tasks.isNotEmpty())
+        if (files)
             OutlinedButton(onClick = { confirm = true }) { Text("Remove files") }
     }
 }

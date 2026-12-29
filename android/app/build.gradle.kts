@@ -96,6 +96,8 @@ tasks.named("preBuild") { dependsOn(bundleGarage) }
 kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
 
 dependencies {
+    implementation("org.maplibre.gl:android-sdk:12.3.1")
+    implementation("io.github.rallista:valhalla-mobile:0.3.1")
     implementation("androidx.room:room-runtime:2.7.2")
     implementation("androidx.room:room-ktx:2.7.2")
     ksp("androidx.room:room-compiler:2.7.2")

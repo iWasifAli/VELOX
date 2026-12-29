@@ -51,6 +51,7 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
 
     private fun release(old: Cockpit) {
         old.pause()
+        old.navigation.end()
         old.endPassengers()
         old.music.leave()
         old.tuning.leave()

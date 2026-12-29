@@ -9,6 +9,18 @@ Open **Settings → Offline maps** while parked. Maps are shared by drivers on t
 - Each edition includes a map, style, searchable places and a route graph. The current edition changes only after every file passes verification. The panel retains the files of any edition in use during an update. Stop guidance before removing a region. Removal also deletes unfinished transfers for that region.
 - An interrupted update leaves the previous edition selected. On a damaged installation, remove its files and download the region again. An unavailable or unsupported edition must never be treated as working coverage.
 
+## Route planning and guidance
+
+1. Open **Settings → Plan an offline route** while parked and unlocked. Choose an installed region. The panel checks the edition before opening the read-only address index or the route graph. Wait for a reliable GPS position.
+2. Search for a place or address. Review its locality, choose a destination and optionally add up to eight stops. Use **Earlier** and **Later** to put them in order. Select any toll, highway and ferry avoidances before comparing routes.
+3. Compare local time and distance estimates. The router can offer an alternative for a direct route. Multi-stop routes use one continuous itinerary. Preview the selected route before choosing **Start guidance**. A new plan requires confirmation to replace active guidance.
+4. During guidance the map replaces the vehicle view. Follow the next turn, lane hints where supported, distance, speed and estimated arrival. **Quiet** silences spoken turns. The audio dock remains available. A stale GPS fix hides the position and turn estimate. Sustained deviations trigger a local recalculation through the remaining stops.
+5. **End** returns to the car view. Arrival also ends guidance. This leaves trip recording independent. The Maps dock control keeps active offline guidance in front. End it before opening an external navigator. Call interruptions, hidden activities and microphone use silence spoken cues.
+
+All displayed route times are offline estimates. The current implementation uses Android SQLite FTS4, MapLibre Native 12.3.1 with local PMTiles, Valhalla Mobile 0.3.1 and a Kotlin progress tracker. A fixed vocabulary of English directions uses an installed offline Android voice or [locally synthesized fallback clips](../tools/navigation/voices.py). VELOX sends no coordinates or destination strings to speech engines. View [software notices](app/src/main/assets/navigation/NOTICE.txt) from **Offline maps → Map software licenses**.
+
+The route editor and its search history are temporary. While in use, the planner and map share an immutable region edition. The routing and display code needs real ARM64 device qualification, especially for low-memory panels. Verify the loaded style, 16 KB memory-page compatibility, private map file access, built-in audio focus and native route outputs on every supported build.
+
 ## Prepare an approved catalog
 
 The signed application bundles the catalog at [app/src/main/assets/navigation/catalog.json](app/src/main/assets/navigation/catalog.json). An empty JSON array is valid. Each approved row needs the following fields.

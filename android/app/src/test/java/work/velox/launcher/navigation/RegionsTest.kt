@@ -161,6 +161,18 @@ class RegionsTest {
         assertFalse(oldTiles.exists())
     }
 
+    @Test fun partialDataRemainsRemovableWhenWorkHistoryIsPruned() {
+        val store = Regions(temp.newFolder(), setOf(region().entry), 1, testData = true)
+        assertFalse(store.hasFiles("demo"))
+        assertThrows(IOException::class.java) {
+            store.install(region()) { name, _ -> data.getValue(name).copyOf(4).inputStream() }
+        }
+        assertNull(store.active("demo"))
+        assertTrue(store.hasFiles("demo"))
+        assertTrue(store.remove("demo"))
+        assertFalse(store.hasFiles("demo"))
+    }
+
     @Test fun fullVolumeAndTruncatedActiveFilesFailClosed() {
         val store = Regions(temp.root, setOf(region().entry, region(2).entry), 1, usableBytes = { 0L }, testData = true)
         assertThrows(IOException::class.java) { store.install(region(), source) }

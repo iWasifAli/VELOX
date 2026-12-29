@@ -91,15 +91,18 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
             Column(
                 Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
+                val route = cockpit.navigation.active
                 Header(s, cockpit)
-                if (s.page == Page.Drive) TripProgress(cockpit, s.layout.miles)
-                if (s.page == Page.Drive) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (s.page == Page.Drive && route == null) TripProgress(cockpit, s.layout.miles)
+                if (s.page == Page.Drive && route == null) BoxWithConstraints(Modifier.fillMaxWidth()) {
                     // Leave the dock and speed readout room on shallow displays.
                     if (maxHeight >= (if (maxWidth < 440.dp) 280.dp else 216.dp)) DriveActions(cockpit)
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (s.page) {
-                        Page.Drive -> Instruments(s, cockpit)
+                        Page.Drive -> if (route == null) Instruments(s, cockpit)
+                            else work.velox.launcher.navigation.GuidanceView(s, cockpit, route)
+                        Page.Route -> work.velox.launcher.navigation.RoutePage(cockpit, s.layout.miles)
                         Page.Regions -> work.velox.launcher.navigation.RegionPage(cockpit)
                         Page.Phone -> work.velox.launcher.calls.PhonePage(cockpit)
                         Page.PanelCheck -> work.velox.launcher.compatibility.PanelCheck(s, cockpit)

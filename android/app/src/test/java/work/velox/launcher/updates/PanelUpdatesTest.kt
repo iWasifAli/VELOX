@@ -137,11 +137,12 @@ class PanelUpdatesTest {
     }
 
     @Test fun losingAnyHandoffConditionBlocksInstallation() {
-        assertTrue(canSubmit(true, true, true, true))
-        assertFalse(canSubmit(false, true, true, true))
-        assertFalse(canSubmit(true, false, true, true))
-        assertFalse(canSubmit(true, true, false, true))
-        assertFalse(canSubmit(true, true, true, false))
+        assertFalse(canSubmit(true, true, true, true, guiding = true))
+        assertTrue(canSubmit(true, true, true, true, guiding = false))
+        assertFalse(canSubmit(false, true, true, true, guiding = false))
+        assertFalse(canSubmit(true, false, true, true, guiding = false))
+        assertFalse(canSubmit(true, true, false, true, guiding = false))
+        assertFalse(canSubmit(true, true, true, false, guiding = false))
     }
 
     @Test fun retriesMixedLatestPairOnceAndRejectsPersistentMismatch() = runBlocking {

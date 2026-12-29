@@ -9,12 +9,16 @@ A signed-out driver can download maps, search, calculate a route, miss a turn an
 | Map | MapLibre Native Android and a regional PMTiles archive | Package vector styles, glyphs, sprites and fonts locally. Link attribution and verify offline rendering. |
 | Search | SQLite FTS plus a spatial index of addresses and points of interest | Search in-region and near the current viewport locally. Include region and locality to disambiguate names. |
 | Routing | Valhalla Mobile embedded on the panel | Match route graph tiles and indexes to the installed edition. Offload calculation to a bounded background dispatcher. |
-| Guidance | Ferrostar with a custom route provider | Convert the local Valhalla route into supported OSRM-compatible guidance. Reuse the local provider on a missed turn. Verify lane and maneuver metadata. |
+| Guidance | Kotlin progress tracker over local Valhalla OSRM responses | Keep one confirmed itinerary, suppress stale guidance and reuse the local provider on a sustained missed turn. Verify lane and maneuver metadata. |
 | Position | Android LocationManager | Accept current permitted measurements. Mark poor or stale fixes and suppress invalid speed. |
 | Speech | Installed offline Android text-to-speech voice | Supply bundled original maneuver prompts when no offline voice is available. Keep visual directions usable throughout. |
 | External option | Supported Android navigation intent, including installed Google Maps | Confirm destination handoff, designate a single source of guidance and restore the dashboard on return. |
 
 See the [MapLibre PMTiles implementation](https://github.com/maplibre/maplibre-native/blob/main/platform/android/docs/data/PMTiles.md), [Valhalla Mobile](https://github.com/Rallista/valhalla-mobile), [route options](https://github.com/valhalla/valhalla/blob/master/docs/docs/api/route/api-reference.md) and [Ferrostar provider interface](https://github.com/stadiamaps/ferrostar/blob/main/guide/src/route-providers.md). Package availability does not establish low-memory suitability. Verify native library size, ARM64 page alignment, 16 KB page compatibility, supported data versions and offline speech on real panels.
+
+## Android implementation and qualification
+
+The [Android route planner](../../android/MAPS.md) uses the local Valhalla response directly. The original Ferrostar proposal remains an option to evaluate on the target hardware. The compatible native library candidate requires a newer Android Gradle Plugin and Kotlin toolchain, as recorded in the [dependency checks](../../tools/navigation/README.md). The current progress tracker is tested on synthetic itineraries. Confirm route matching, lane information, rerouting quality, memory use and audio timing on real streets before using it for driving.
 
 ## Build, publish and update
 

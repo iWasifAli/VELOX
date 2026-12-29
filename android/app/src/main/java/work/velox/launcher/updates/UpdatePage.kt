@@ -59,7 +59,7 @@ fun UpdatePage(cockpit: Cockpit) {
     }
     fun safe(requirePermission: Boolean = true) = canSubmit(
         approved, activity.hasWindowFocus() && !activity.isFinishing,
-        cockpit.updateAllowed(), !requirePermission || permitted()
+        cockpit.updateAllowed(), !requirePermission || permitted(), guiding = cockpit.navigation.active != null
     )
     fun open(intent: Intent) = try {
         activity.startActivity(intent)
@@ -97,7 +97,9 @@ fun UpdatePage(cockpit: Cockpit) {
                 cockpit.parked { open(Intent(Intent.ACTION_VIEW, Uri.parse(offer.releaseNotesUrl))) }
             }) { Text("Release notes") }
         }
-        if (result is UpdateStatus.Downloaded && !state.busy) {
+        if (result is UpdateStatus.Downloaded && cockpit.navigation.active != null) {
+            Text("End route guidance before approving or installing this update.")
+        } else if (result is UpdateStatus.Downloaded && !state.busy) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(approved, { value -> cockpit.parked { approved = value } }, enabled = !submitting)
                 Text("I am parked. No route guidance, calls or factory warnings are active.")

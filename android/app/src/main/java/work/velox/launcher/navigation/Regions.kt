@@ -132,6 +132,8 @@ class Regions(
         return approved.firstOrNull { it.region == id && it.edition == edition && it.digest == parts[1] }
     }
 
+    fun hasFiles(id: String) = folder(id).isDirectory
+
     @Synchronized fun active(id: String): CatalogEntry? = pointer(id)
 
     fun install(candidate: Region, source: ChunkSource) = install(candidate, source) { true }

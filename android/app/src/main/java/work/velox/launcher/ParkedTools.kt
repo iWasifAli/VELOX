@@ -70,6 +70,7 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                 if (cockpit.owner != null) item { Choice("Passenger requests") { cockpit.open(Page.Passengers) } }
                 if (cockpit.owner != null) item { Choice("Music library") { cockpit.open(Page.Library) } }
                 if (cockpit.owner != null) item { Choice("OpenAI voice settings") { cockpit.open(Page.Assistant) } }
+                item { Choice("Plan an offline route") { cockpit.open(Page.Route) } }
                 item { Choice("Offline maps") { cockpit.open(Page.Regions) } }
                 item { Choice("Trips and parking") { cockpit.open(Page.Trips) } }
                 if (cockpit.owner != null) item { Choice("Sound presets") { cockpit.open(Page.Sound) } }
@@ -107,7 +108,7 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                 item {
                     Text("Choose an external map app", style = MaterialTheme.typography.titleLarge)
                     Text("Maps and the “open maps” voice command open that app without sending a destination. " +
-                        "It handles directions and audio. Use Home to return to your launcher.")
+                        "During offline guidance, end the active route before starting external directions.")
                     if (layout.navigator != null && s.preferredMaps == null)
                         Text("The previous selection is unavailable. Choose a replacement or Android default.")
                 }
