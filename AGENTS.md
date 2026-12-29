@@ -1,5 +1,13 @@
 # VELOX project rules
 
+## Resume and update the checkpoint
+
+Read [handoff.md](handoff.md) before implementing changes. Compare its latest checkpoint with `git status -sb` and `git log -5 --oneline`. Follow the linked feature specification and the [constitution](.specify/memory/constitution.md).
+
+Update and stage `handoff.md` **with every implementation**, before running Graphify. Record what changed and where, relevant requirement IDs and status changes, tests actually run and results, gaps, decisions, blockers and the exact next action. Replace obsolete instructions. Use Git history for older checkpoints. Keep secrets, personal data and machine-specific paths out of the file.
+
+Run `python3 tools/check_specs.py` to check requirement coverage. The local review hook checks that implementation changes include a staged checkpoint. Reviewers must still verify its accuracy and distinguish simulations from live and hardware evidence.
+
 ## Required before every commit
 
 Use the repository skills [Graphify](.agents/skills/graphify/SKILL.md), [Ponytail](.agents/skills/ponytail/SKILL.md) and [Ponytail Review](.agents/skills/ponytail-review/SKILL.md) for every change, including specs, assets and configuration. Follow the [constitution](.specify/memory/constitution.md). Keep changes small and complete. Preserve safety, accessibility, privacy and tests.

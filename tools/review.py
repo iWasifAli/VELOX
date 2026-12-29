@@ -15,6 +15,23 @@ def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
 
 
+def check_handoff(parent, tree):
+    """Check the frozen snapshot, including removed files and both sides of a rename."""
+    def checkpoint(ref):
+        entry = git('ls-tree', ref, '--', 'handoff.md').split()
+        if entry and entry[0] in ('100644', '100755'):
+            return entry[2]
+
+    paths = (git('ls-tree', '-rz', '--name-only', tree) if parent == 'initial' else
+             git('diff', '--no-renames', '--name-only', '-z', parent, tree, '--')).split('\0')
+    roots = ('android/', 'web/', 'backend/', 'assets/', 'contracts/', 'tools/', '.github/workflows/', '.githooks/')
+    if not any(p.startswith(roots) and not p.endswith('.md') for p in paths):
+        return
+    blob = checkpoint(tree)
+    if not blob or (parent != 'initial' and blob == checkpoint(parent)) or not git('cat-file', 'blob', blob):
+        raise SystemExit('Update and stage handoff.md with the implementation, test results and next step.')
+
+
 def matches(path, value):
     if path.is_symlink() or path.parent.is_symlink() or OUT.is_symlink() or not path.is_file():
         return False
@@ -62,6 +79,7 @@ def main():
     parent = git('rev-list', '-1', 'HEAD') if subprocess.call(
         ['git', 'rev-parse', '--verify', '--quiet', 'HEAD'], cwd=ROOT, stdout=subprocess.DEVNULL
     ) == 0 else 'initial'
+    check_handoff(parent, tree)
     stamp = parent + ' ' + tree
     mapped, reviewed = OUT / 'mapped', OUT / 'reviewed'
     if args.check or args.approve:

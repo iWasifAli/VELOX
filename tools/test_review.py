@@ -97,6 +97,36 @@ if test -n "${REINDEX:-}"; then git -C "$REINDEX" add input; fi
         self.assertIn(b"status 8", run.stderr)
         self.assertNotIn(b"Traceback", run.stderr)
 
+    def test_implementation_needs_a_staged_checkpoint_even_when_only_deleting_code(self):
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=self.repo, env=self.env, text=True).strip()
+
+        (self.repo / "android").mkdir()
+        source = self.repo / "android/Panel.kt"
+        source.write_text("original")
+        checkpoint = self.repo / "handoff.md"
+        checkpoint.write_text("baseline")
+        git("add", ".")
+        base = git("write-tree")
+        with patch.object(review, "ROOT", self.repo), patch.dict(os.environ, self.env, clear=True):
+            (self.repo / "android/README.md").write_text("docs only")
+            git("add", ".")
+            review.check_handoff(base, git("write-tree"))
+            source.unlink()
+            git("add", "-u")
+            checkpoint.write_text("new test result")
+            with self.assertRaisesRegex(SystemExit, "handoff.md"):
+                review.check_handoff(base, git("write-tree"))
+            git("update-index", "--cacheinfo", "100755", git("rev-parse", base + ":handoff.md"), "handoff.md")
+            with self.assertRaisesRegex(SystemExit, "handoff.md"):
+                review.check_handoff(base, git("write-tree"))
+            git("add", "handoff.md")
+            review.check_handoff(base, git("write-tree"))
+            checkpoint.unlink()
+            git("add", "-u")
+            with self.assertRaisesRegex(SystemExit, "handoff.md"):
+                review.check_handoff(base, git("write-tree"))
+
     def test_copy_failure_keeps_previous_file_and_removes_staging_file(self):
         source = self.repo / "new"
         target = self.repo / "old"

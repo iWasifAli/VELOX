@@ -61,6 +61,28 @@ def check_feature(path):
     COUNTS['features'] += 1
 
 
+def check_handoff(doc, expected):
+    rows = [line for line in doc.splitlines() if re.match(r'^\| (?:\d{3} FR|NFR)-', line)]
+    ids = []
+    statuses = ('Complete', 'In progress', 'Pending')
+    groups = {'Functional': Counter(), 'Non-functional': Counter()}
+    for row in rows:
+        cells = [s.strip() for s in row.split('|')[1:-1]]
+        require(row.endswith('|') and len(cells) == 4 and all(cells) and cells[2] in statuses,
+                f'Invalid handoff status row: {row}')
+        ids.append(cells[0])
+        groups['Non-functional' if cells[0].startswith('NFR-') else 'Functional'][cells[2]] += 1
+    wanted, found = Counter(expected), Counter(ids)
+    missing, extra = wanted - found, found - wanted
+    require(not missing and not extra, f'handoff.md missing {list(missing)} or unexpected/duplicate {list(extra)}')
+    for group, counts in groups.items():
+        values = ' | '.join(str(counts[s]) for s in statuses)
+        summary = f'| {group} | {values} | {sum(counts.values())} |'
+        require([s for s in doc.splitlines() if s.startswith(f'| {group} |')] == [summary],
+                f'Stale handoff.md totals, expected {summary}')
+    COUNTS['tracked requirements'] = len(ids)
+
+
 def main():
     for template in ['constitution-template', 'spec-template', 'checklist-template']:
         require(run('resolve-template.sh', template)['TEMPLATE_CONTENT'], template)
@@ -82,7 +104,14 @@ def main():
         ids = re.findall(pattern, read(ROOT / 'docs' / file), re.M)
         require([int(i) for i in ids] == list(range(1, total+1)), f'Gap in {file}')
         COUNTS[label] = len(ids)
-    documents = [ROOT / 'README.md', ROOT / 'third-party/README.md', ROOT / '.specify/memory/constitution.md',
+    handoff = ROOT / 'handoff.md'
+    require('](handoff.md)' in read(ROOT / 'README.md'), 'Link README.md to handoff.md')
+    expected = [f'{p.parent.name[:3]} {fr}' for p in specs
+                for fr in re.findall(r'^- \*\*(FR-\d+)\*\*', read(p), re.M)]
+    expected.extend(re.findall(r'^\| (NFR-\d+) \|', read(ROOT / 'docs/quality/non-functional-requirements.md'), re.M))
+    check_handoff(read(handoff), expected)
+    documents = [ROOT / 'README.md', handoff, ROOT / 'AGENTS.md', ROOT / 'third-party/README.md',
+                 ROOT / '.specify/memory/constitution.md',
                  *ROOT.glob('docs/**/*.md'), *ROOT.glob('specs/**/*.md')]
     for path in documents:
         doc = read(path)

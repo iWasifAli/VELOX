@@ -13,6 +13,8 @@
 
 [Try the live preview](https://iwasifali.github.io/VELOX/) · [Watch the demos](#video-demos) · [Run locally](#quick-start) · [Compare themes](#six-dashboard-themes-day-and-night) · [Explore the garage](#pakistan-vehicle-catalog) · [Read the specs](#product-specifications) · [Releases](https://github.com/iWasifAli/VELOX/releases)
 
+[**Resume development from handoff.md**](handoff.md) · Latest changes, requirement status, tests, blockers and next step
+
 <img src="docs/media/overview.jpg" alt="VELOX car dashboard website with a blue sports coupe on a mountain highway, paint choices and feature shortcuts" width="100%">
 
 </div>
@@ -208,6 +210,8 @@ The [release guide](tools/release/README.md) includes a local signing rehearsal 
 - Keep QR invitations, session tokens, addresses and private keys out of logs and issue reports. Review [privacy boundaries](docs/security/privacy-and-security.md) and [service operations](docs/operations/service-operations.md) before enabling connected features.
 
 ## Contributing and license
+
+Read [the project handoff](handoff.md) first and update it in the same commit as each implementation. Record the changed files, test results, remaining work and next action.
 
 Follow [AGENTS.md](AGENTS.md) for Graphify, Ponytail, tests, detailed Conventional Commits and two independent review passes before pushing. Link changes to the relevant feature and journey. For hardware reports, include a redacted device model, firmware, Android version, RAM, resolution, steps and observed behavior.
 
