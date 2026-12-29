@@ -1,6 +1,6 @@
 # VELOX Android launcher
 
-This is a private development build of the cockpit. It runs as a regular Android application and advertises an optional Home activity. No firmware changes, privileged access or overlay permissions are required. The app ID is `work.velox.launcher`.
+The default build runs as a regular Android application and advertises an optional Home activity. The [parked evaluation package](#parked-evaluation-package) has its own identity and keeps the existing Home app. No firmware changes, privileged access or overlay permissions are required. The app ID is `work.velox.launcher`.
 
 ## Build locally
 
@@ -14,7 +14,7 @@ Run these commands in `android/` from a checkout with the Gradle wrapper. The bu
 ./gradlew --max-workers=2 -PversionName=1.2.3 -PversionCode=1002003 :app:assembleRelease
 ```
 
-The sample release version exercises the [versioned distribution contract](../tools/release/README.md). A normal development build defaults to version 0.0.1, code 1. The release output is one unsigned file at `app/build/outputs/apk/release/app-release-unsigned.apk`. Signing and publication belong to the protected pipeline. Never install an unsigned or unreviewed release in a vehicle.
+The sample release version exercises the [versioned distribution contract](../tools/release/README.md). A normal development build defaults to version 0.0.1, code 1. The release output is one unsigned file at `app/build/outputs/apk/release/app-release-unsigned.apk`. Stable signing and publication belong to the protected pipeline. Never install an unsigned or unreviewed release in a vehicle.
 
 For a stationary test fixture, use a debug build and a device authorized for Android debugging. Verify regular launch first. Confirm access to the factory launcher, Android settings, camera and controls before choosing VELOX as Home. Keep an independent way to restore the previous Home app. Some head units lock this preference.
 
@@ -22,6 +22,22 @@ For a stationary test fixture, use a debug build and a device authorized for And
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n work.velox.launcher/.MainActivity
 ```
+
+## Parked evaluation package
+
+**Keep the vehicle stationary throughout testing.** Use the separate **VELOX · Parked Test** app on Android 10 or newer with a 64-bit ARM operating system, 2 GB or more of RAM and OpenGL ES 3.0. These are minimum targets. No aftermarket panel is qualified for driving.
+
+The evaluation package uses `work.velox.launcher.preview` and a separate signing certificate. It launches from Apps and leaves Home selection unchanged. Stable updates and account linking are disabled. The [preview manifest](app/src/parked/AndroidManifest.xml) removes installer permissions. Local settings and profiles stay separate. Uninstalling the preview removes its app data.
+
+From `android/` with production settings unset, build an unsigned test package using the following command.
+
+```sh
+./gradlew --dependency-verification strict -PparkedPreview=true \
+  -PversionName=0.1.0-alpha.1 -PversionCode=1 \
+  :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+```
+
+Use [the parked release instructions](../tools/release/README.md#parked-evaluation) before distribution. The explicit component for a signed test installation is `work.velox.launcher.preview/work.velox.launcher.MainActivity`.
 
 ## First drive through the interface
 

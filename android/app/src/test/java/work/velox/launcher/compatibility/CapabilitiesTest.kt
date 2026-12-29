@@ -25,6 +25,13 @@ class CapabilitiesTest {
         assertEquals(Access.Unknown, panel.copy(installer = null).access("Update installation"))
     }
 
+    @Test fun parkedPreviewNeverOffersHomeOrStableUpdatesEvenWithAndroidPermission() {
+        val preview = panel.copy(parkedPreview = true, installer = true)
+        assertEquals(Access.Unsupported, preview.access("Home selection"))
+        assertEquals(Access.Unsupported, preview.access("Update installation"))
+        assertEquals(Access.Handoff, preview.access("Navigation"))
+    }
+
     @Test fun lostFixOrPermissionNeverKeepsParkingAvailable() {
         assertEquals(Access.ReadOnly, panel.access("Parking"))
         assertEquals(Access.Offline, panel.access("Parking", fresh = false))

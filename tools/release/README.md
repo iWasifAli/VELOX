@@ -2,7 +2,7 @@
 
 A push creating a tag such as `v1.2.3` runs `.github/workflows/release.yml`. A successful run publishes a signed APK and an independently signed update notice. All compatible panels with a working update client can discover that notice on their next check. A tag cannot contact installed panels directly.
 
-**Readiness** The [Android client](../../android/README.md) requires two public verification pins. The signing identities, protected environment and public distribution repository must be configured before shipping. The release gate checks Spec Kit integrity, complete generic vehicle coverage and approval of every included dedicated study. Run `python3 tools/check_art.py --list` to see outstanding reviews. The workflow fails without the build or required configuration. Keep development and pre-release builds private.
+**Readiness** The [Android client](../../android/README.md) requires two public verification pins. The signing identities, protected environment and public distribution repository must be configured before shipping. The release gate checks Spec Kit integrity, complete generic vehicle coverage and approval of every included dedicated study. Run `python3 tools/check_art.py --list` to see outstanding reviews. The workflow fails without the build or required configuration. Keep development builds private. The separately approved [parked evaluation](#parked-evaluation) has its own package and distribution path.
 
 ## Configure once
 
@@ -55,3 +55,13 @@ With Python 3.11+ and OpenSSL, run `python3 -m unittest discover -s tools/releas
 ## Local signing rehearsal
 
 On Linux with the [Android build prerequisites](../../android/README.md), set `ANDROID_HOME` and add `$ANDROID_HOME/build-tools/35.0.0` and the JDK to `PATH`. Run `python3 tools/release/smoke.py` from the repository root. The script copies build inputs to a temporary directory and generates two disposable keys. It runs release unit tests, builds an ARM64 APK with the public pins, checks the compiled settings, signs the APK and verifies the package, certificate, alignment, manifest signature and digest. It deletes the temporary directory at exit. Initial Gradle downloads may require internet access. It never creates a GitHub release. This rehearsal cannot establish production identity, approval, delivery or installation on hardware.
+
+## Parked evaluation
+
+The owner approved public distribution of version `0.1.0-alpha.1` for stationary evaluation only. Use the [separate Android build](../../android/README.md#parked-evaluation-package). Reserve `work.velox.launcher`, its keys, the stable tag pattern, the Latest marker and both update notice files for qualified releases. The evaluation package has no automatic update channel.
+
+1. Run the strict Android checks on the exact reviewed source. Inspect the unsigned APK with `aapt dump badging` and `aapt dump xmltree`. Expect `work.velox.launcher.preview`, code 1, minimum SDK 29, ARM64, the Parked Test label and no debuggable flag. Only package queries may refer to the Home category. Reject installer permissions, active production pins or connected origins.
+2. Check `zipalign -c -P 16 4` and `python3 tools/release/native.py` on the APK. Sign with `apksigner` and the dedicated preview keystore outside the checkout. Supply passwords with file or protected input. Keep separate protected backups of both signing identities and the stable update key.
+3. Repeat inspection on `velox-preview.apk`. Check `apksigner verify --verbose --print-certs` against the independently stored preview certificate, then generate `velox-preview.apk.sha256` using `sha256sum velox-preview.apk`.
+4. Tag the reviewed main commit `v0.1.0-alpha.1` and attach only the APK and checksum to a GitHub **prerelease**. Keep Latest disabled. Include the parked-only restriction, minimum requirements, package, certificate and SHA-256 in the notes.
+5. Download both assets anonymously. Verify the published bytes against the signed original before enabling the site. Remove the website offer if the release is withdrawn. A new preview needs an increased version code and the same preview signer to preserve its local data.

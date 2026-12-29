@@ -25,7 +25,8 @@ data class PanelFacts(
     val microphone: Boolean,
     val installer: Boolean?,
     val phones: PhoneStatus,
-    val pairedAccess: Access = Access.Unknown
+    val pairedAccess: Access = Access.Unknown,
+    val parkedPreview: Boolean = false
 ) {
     fun report(
         precise: Boolean, fresh: Boolean, stationary: Boolean,
@@ -39,7 +40,9 @@ data class PanelFacts(
         }
         fun handoff(found: Boolean) = if (found) Access.Handoff else Access.Unknown
         return listOf(
-            Capability("Home selection", handoff(home),
+            if (parkedPreview) Capability("Home selection", Access.Unsupported,
+                "Open the parked test from Apps. Your current Home app stays in place.")
+            else Capability("Home selection", handoff(home),
                 "While parked, open Android Home settings to select VELOX or restore the original launcher."),
             Capability("Position and speed", position,
                 "Precise GPS is required. A missing reading never counts as zero speed."),
@@ -76,7 +79,9 @@ data class PanelFacts(
                 false -> Access.Unsupported
                 true -> if (microphone) Access.Direct else Access.Permission
             }, "Requires a microphone and Android on-device speech or the optional English fallback in Settings. Availability depends on memory."),
-            Capability("Update installation", when (installer) {
+            if (parkedPreview) Capability("Update installation", Access.Unsupported,
+                "The parked test does not receive stable updates.")
+            else Capability("Update installation", when (installer) {
                 null -> Access.Unknown
                 false -> Access.Permission
                 true -> Access.Handoff
@@ -85,7 +90,7 @@ data class PanelFacts(
             Capability("Phone projection", Access.Unknown,
                 "Look in Apps for an existing Android Auto or CarPlay connection app."),
             Capability("Doors, lights and camera", Access.Unknown,
-                "No verified vehicle signals. Test factory warnings and reversing camera before changing Home.")
+                "No verified vehicle signals. Test factory warnings and the reversing camera while parked.")
         )
     }
 }

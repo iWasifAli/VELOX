@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import work.velox.launcher.BuildConfig
 import work.velox.launcher.Cockpit
 import work.velox.launcher.Screen
 import work.velox.launcher.Page
@@ -62,7 +63,8 @@ private fun inspect(context: Context): Inspection {
         memoryText, display, "OpenGL ES $gl"
     ).joinToString("  ·  ")
     return Inspection(PanelFacts(
-        home = resolves(Intent(Settings.ACTION_HOME_SETTINGS)),
+        parkedPreview = BuildConfig.PARKED_PREVIEW,
+        home = !BuildConfig.PARKED_PREVIEW && resolves(Intent(Settings.ACTION_HOME_SETTINGS)),
         mapApp = resolves(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MAPS)),
         bluetoothSettings = resolves(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)),
         dialer = resolves(Intent(Intent.ACTION_DIAL)),
@@ -73,7 +75,7 @@ private fun inspect(context: Context): Inspection {
             Build.VERSION.SDK_INT >= 31 &&
             SpeechRecognizer.isOnDeviceRecognitionAvailable(context) },
         microphone = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
-        installer = probe { pm.canRequestPackageInstalls() },
+        installer = if (BuildConfig.PARKED_PREVIEW) null else probe { pm.canRequestPackageInstalls() },
         pairedAccess = pairedAccess(context),
         phones = PhoneStatus(when {
             !PhoneBridge(context).supported -> Access.Unknown
@@ -153,7 +155,8 @@ fun PanelCheck(screen: Screen, cockpit: Cockpit) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Panel check", style = MaterialTheme.typography.headlineSmall)
-                        Text("Unverified panel. Before changing Home, check the factory camera and warnings while parked.")
+                        Text(if (BuildConfig.PARKED_PREVIEW) "Parked test only. Keep the factory launcher and safety controls available."
+                            else "Unverified panel. Before changing Home, check the factory camera and warnings while parked.")
                         Text(when {
                             busy -> "Checking this panel…"
                             snapshot != null -> snapshot.system

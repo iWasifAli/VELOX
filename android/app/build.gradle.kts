@@ -48,6 +48,14 @@ require(provider.isEmpty() && publicKey.isEmpty() ||
     "Email login needs the panel origins, a Supabase HTTPS origin and a publishable key"
 }
 
+// A parked test install must never share production app data, receive a stable
+// update or become a system Home candidate. No signing material enters Gradle.
+val parkedPreview = providers.gradleProperty("parkedPreview").orNull == "true"
+if (parkedPreview) require(updatePem.isEmpty() && signerPin.isEmpty() && provider.isEmpty() &&
+    panelOrigins.values.all { it.isEmpty() } && providers.environmentVariable("VELOX_REQUIRE_UPDATE_PINS").orNull != "true") {
+    "The parked preview is separate from production updates and connected accounts"
+}
+
 val garageAssets = layout.buildDirectory.dir("generated/garageAssets")
 val bundleGarage by tasks.registering(Sync::class) {
     into(garageAssets)
@@ -68,18 +76,27 @@ android {
     ndkVersion = "27.0.12077973"
 
     defaultConfig {
-        applicationId = "work.velox.launcher"
+        applicationId = if (parkedPreview) "work.velox.launcher.preview" else "work.velox.launcher"
+        manifestPlaceholders["homeCategory"] = if (parkedPreview) "work.velox.launcher.preview.TEST"
+            else "android.intent.category.HOME"
+        buildConfigField("boolean", "PARKED_PREVIEW", parkedPreview.toString())
         buildConfigField("String", "UPDATE_REPOSITORY", "\"$feedRepo\"")
         buildConfigField("String", "UPDATE_PUBLIC_KEY_B64", "\"$updatePem\"")
         buildConfigField("String", "ANDROID_SIGNER_SHA256", "\"$signerPin\"")
         panelOrigins.forEach { (name, origin) -> buildConfigField("String", name, "\"$origin\"") }
         buildConfigField("String", "VELOX_SUPABASE_ORIGIN", "\"$provider\"")
         buildConfigField("String", "VELOX_SUPABASE_PUBLISHABLE_KEY", "\"$publicKey\"")
-        minSdk = 28
+        minSdk = if (parkedPreview) 29 else 28
         targetSdk = 35
         versionCode = providers.gradleProperty("versionCode").orElse("1").get().toInt()
         versionName = providers.gradleProperty("versionName").orElse("0.0.1").get()
         ndk { abiFilters += "arm64-v8a" }
+    }
+
+    if (parkedPreview) {
+        for (type in listOf("debug", "release")) {
+            sourceSets.getByName(type).manifest.srcFile("src/parked/AndroidManifest.xml")
+        }
     }
 
     testOptions.unitTests.isIncludeAndroidResources = true

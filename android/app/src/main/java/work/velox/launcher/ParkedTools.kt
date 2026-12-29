@@ -62,6 +62,7 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit, pickSpeec
         when (s.page) {
             Page.Settings -> {
                 item {
+                    if (BuildConfig.PARKED_PREVIEW) Text("Parked test only  ·  VELOX ${BuildConfig.VERSION_NAME}")
                     Text("Local panel  ·  Android ${Build.VERSION.RELEASE}  ·  ${Build.MODEL}")
                     Text("GPS speed is supplemental. Always follow the vehicle instruments.")
                 }
@@ -85,7 +86,7 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit, pickSpeec
                 item { Choice("My garage") { cockpit.open(Page.Garage) } }
                 item { Choice("Map app  ·  " + (s.preferredMaps?.title ?:
                     if (layout.navigator == null) "Android default" else "Unavailable")) { cockpit.open(Page.Navigator) } }
-                item { Choice("Android Home selection") { cockpit.homeSettings() } }
+                if (!BuildConfig.PARKED_PREVIEW) item { Choice("Android Home selection") { cockpit.homeSettings() } }
                 item { Choice("Installed apps and factory launchers") { cockpit.open(Page.Apps) } }
                 item { Choice("Appearance  ·  ${layout.theme.name}") { cockpit.open(Page.Appearance) } }
                 item { Choice("Reorder controls") { cockpit.open(Page.Layout) } }
@@ -135,7 +136,7 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit, pickSpeec
                         })
                     }
                 }
-                item { Choice("App updates") { cockpit.open(Page.Updates) } }
+                if (!BuildConfig.PARKED_PREVIEW) item { Choice("App updates") { cockpit.open(Page.Updates) } }
             }
             Page.Navigator -> {
                 item {
@@ -182,7 +183,7 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit, pickSpeec
                 if (missing != null) item {
                     Text("Choose a replacement for favorite ${layout.pins.indexOf(missing) + 1}. Other favorites stay in place.")
                     TextButton(onClick = { replacing = null }) { Text("Cancel replacement") }
-                } else item { Choice("Change Android Home") { cockpit.homeSettings() } }
+                } else if (!BuildConfig.PARKED_PREVIEW) item { Choice("Change Android Home") { cockpit.homeSettings() } }
                 items(s.applications, key = { it.component }) { link ->
                     if (missing != null) {
                         if (link.component !in layout.pins) Choice("Use " + link.title) {
