@@ -182,8 +182,12 @@ private class StudioTexture(
                         val bytes = context.assets.open("garage/models/$asset.glb").use { it.readBytes() }
                         if (closed) return
                         Gltfio.init()
-                        studio = RendererSession()
-                        studio!!.load(texture, prepareMesh(asset, bytes))
+                        val mesh = prepareMesh(asset, bytes)
+                        if (closed) return
+                        studio = preparePreview { resources ->
+                            val engine = resources.own(Engine.create(Engine.Backend.OPENGL)) { it.destroy() }
+                            RendererSession(engine, resources).also { it.load(texture, mesh) }
+                        }
                     }
                     if (closed) return
                     val next = if (presented == null) latest else latest.copy(yaw = tier.yaw(step))
@@ -221,38 +225,43 @@ private class StudioTexture(
             if (!closed && scheduled.compareAndSet(false, true)) handler.postDelayed(draw, delay)
         }
         private fun fail() {
+            closed = true
             post { if (session === this) unavailable() }
         }
         fun release() {
             closed = true
             handler.removeCallbacks(draw)
             handler.post {
-                try { studio?.close() } finally {
-                    texture.release()
-                    worker.quitSafely()
-                }
+                val active = studio
+                studio = null
+                releasePreviewPart { active?.close() }
+                releasePreviewPart { texture.release() }
+                releasePreviewPart { worker.quitSafely() }
             }
         }
     }
 }
 
-private class RendererSession {
-    private val engine = Engine.create(Engine.Backend.OPENGL)
-    private val scene = engine.createScene()
-    private val renderer = engine.createRenderer()
-    private val view = engine.createView()
+private class RendererSession(private val engine: Engine, private val cleanup: PreviewResources) {
+    // Register every resource as it is created. Reverse order keeps dependent
+    // objects alive until all consumers have been destroyed.
     private val entities = EntityManager.get()
-    private val eye = entities.create()
-    private val sun = entities.create()
-    private val camera = engine.createCamera(eye)
-    private val shaders = UbershaderProvider(engine)
-    private val loader = AssetLoader(engine, shaders, entities)
-    private val resources = ResourceLoader(engine)
-    private val sky = IndirectLight.Builder().irradiance(1, floatArrayOf(.83f, .88f, 1f))
-        .intensity(32_000f).build(engine)
-    private var asset: FilamentAsset? = null
-    private var swap: SwapChain? = null
-    private var output: Surface? = null
+    private val eye = cleanup.own(entities.create()) { entities.destroy(it) }
+    private val sun = cleanup.own(entities.create()) { entities.destroy(it) }
+    private val camera = cleanup.own(engine.createCamera(eye)) { engine.destroyCameraComponent(eye) }
+    private val sky = cleanup.own(
+        IndirectLight.Builder().irradiance(1, floatArrayOf(.83f, .88f, 1f))
+            .intensity(32_000f).build(engine)
+    ) { engine.destroyIndirectLight(it) }
+    private val scene = cleanup.own(engine.createScene()) { engine.destroyScene(it) }
+    private val view = cleanup.own(engine.createView()) { engine.destroyView(it) }
+    private val renderer = cleanup.own(engine.createRenderer()) { engine.destroyRenderer(it) }
+    private val shaders = cleanup.own(UbershaderProvider(engine)) { it.destroy() }
+        .also { cleanup.defer(it::destroyMaterials) }
+    private val loader = cleanup.own(AssetLoader(engine, shaders, entities)) { it.destroy() }
+    private val resources = cleanup.own(ResourceLoader(engine)) { it.destroy() }
+    private lateinit var asset: FilamentAsset
+    private lateinit var swap: SwapChain
     private var paint: MaterialInstance? = null
 
     private var wheelFaces: List<MaterialInstance> = emptyList()
@@ -261,10 +270,7 @@ private class RendererSession {
     private var applied: Frame? = null
 
     fun load(texture: SurfaceTexture, model: StudioMesh) {
-        val surface = Surface(texture)
-        output = surface
-        swap = engine.createSwapChain(surface)
-        val car = checkNotNull(loader.createAsset(model.buffer))
+        val car = cleanup.own(checkNotNull(loader.createAsset(model.buffer))) { loader.destroyAsset(it) }
         originalBody = model.paint
         originalWheel = model.wheel
         asset = car
@@ -274,7 +280,9 @@ private class RendererSession {
         check(paint?.material?.hasParameter("baseColorFactor") == true)
         wheelFaces = car.instance.materialInstances.filter { it.name == WHEEL_SURFACE }
         car.releaseSourceData()
+        cleanup.defer { scene.removeEntities(car.entities) }
         scene.addEntities(car.entities)
+        cleanup.defer { engine.destroyEntity(sun) }
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
             .color(1f, .95f, .89f).direction(.48f, -1f, -.32f).intensity(95_000f).build(engine, sun)
         scene.addEntity(sun)
@@ -285,6 +293,9 @@ private class RendererSession {
         }
         view.scene = scene
         view.camera = camera
+        val surface = cleanup.own(Surface(texture)) { it.release() }
+        cleanup.defer { engine.flushAndWait() }
+        swap = cleanup.own(engine.createSwapChain(surface)) { engine.destroySwapChain(it) }
     }
 
     private fun MaterialInstance.tint(rgb: Int) {
@@ -328,7 +339,7 @@ private class RendererSession {
     }
 
     fun render(w: Int, h: Int, frame: Frame): Boolean {
-        val bounds = asset!!.boundingBox
+        val bounds = asset.boundingBox
         val (x, y, z) = bounds.center.map { it.toDouble() }
         val extent = bounds.halfExtent.max().toDouble()
         val aspect = w.toDouble() / h
@@ -341,32 +352,10 @@ private class RendererSession {
             z + horizontal * cos(frame.yaw), x, y, z, 0.0, 1.0, 0.0)
         camera.setExposure(if (frame.bright) 14f else 19f, 1f / 125f, 100f)
         applyFinish(frame)
-        if (!renderer.beginFrame(swap!!, System.nanoTime())) return false
-        renderer.render(view)
-        renderer.endFrame()
+        if (!renderer.beginFrame(swap, System.nanoTime())) return false
+        try { renderer.render(view) } finally { renderer.endFrame() }
         return true
     }
 
-    fun close() {
-        swap?.let(engine::destroySwapChain)
-        engine.flushAndWait()
-        output?.release()
-        asset?.let {
-            scene.removeEntities(it.entities)
-            loader.destroyAsset(it)
-        }
-        resources.destroy()
-        loader.destroy()
-        shaders.destroyMaterials()
-        shaders.destroy()
-        engine.destroyRenderer(renderer)
-        engine.destroyView(view)
-        engine.destroyScene(scene)
-        engine.destroyIndirectLight(sky)
-        engine.destroyCameraComponent(eye)
-        engine.destroyEntity(sun)
-        entities.destroy(eye)
-        entities.destroy(sun)
-        engine.destroy()
-    }
+    fun close() = cleanup.close()
 }
