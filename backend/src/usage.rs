@@ -80,7 +80,9 @@ pub async fn own(State(app): State<App>, headers: HeaderMap) -> Result<Json<Valu
     {
         auth::device(&mut tx, &headers).await?.1
     } else {
-        app.auth.driver(&headers).await?
+        let driver = app.auth.driver(&headers).await?;
+        auth::require_active(&mut tx, driver).await?;
+        driver
     };
     sqlx::query("SELECT revision FROM velox.policy_version FOR SHARE")
         .fetch_one(&mut *tx)

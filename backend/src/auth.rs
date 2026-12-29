@@ -38,6 +38,7 @@ struct Claims {
     aud: String,
     session_id: Uuid,
     aal: Option<String>,
+    amr: Option<Vec<Value>>,
 }
 #[derive(Deserialize)]
 struct User {
@@ -45,7 +46,27 @@ struct User {
     aud: String,
     role: String,
     email_confirmed_at: DateTime<Utc>,
+    email: Option<String>,
     is_anonymous: bool,
+}
+
+fn recent_otp(methods: &[Value], now: i64) -> bool {
+    methods.iter().any(|method| {
+        method["method"] == "otp"
+            && method["timestamp"]
+                .as_i64()
+                .is_some_and(|at| (now - 600..=now).contains(&at))
+    })
+}
+
+#[test]
+fn owner_actions_require_recent_otp_proof() {
+    let valid = json!({"method":"otp","timestamp":500});
+    let refresh = json!({"method":"token_refresh","timestamp":1100});
+    assert!(recent_otp(&[valid.clone(), refresh.clone()], 1100));
+    assert!(!recent_otp(&[valid.clone(), refresh], 1101));
+    assert!(!recent_otp(&[valid], 499));
+    assert!(!recent_otp(&[], 1000));
 }
 
 impl Supabase {
@@ -63,9 +84,28 @@ impl Supabase {
         })
     }
     pub async fn driver(&self, headers: &HeaderMap) -> Result<Uuid> {
-        Ok(self.verify(bearer(headers)?).await?.sub)
+        Ok(self.verify(bearer(headers)?).await?.0.sub)
     }
-    async fn verify(&self, access: &str) -> Result<Claims> {
+    pub async fn owner(&self, headers: &HeaderMap) -> Result<(Uuid, Uuid, String)> {
+        if !headers.contains_key(header::ORIGIN) {
+            return Err(Failure::Forbidden);
+        }
+        let (claims, user) = self.verify(bearer(headers)?).await?;
+        if !recent_otp(
+            claims.amr.as_deref().unwrap_or_default(),
+            Utc::now().timestamp(),
+        ) {
+            return Err(Failure::Forbidden);
+        }
+        Ok((
+            claims.sub,
+            claims.session_id,
+            user.email
+                .filter(|v| clean(v, 320))
+                .ok_or(Failure::Unauthorized)?,
+        ))
+    }
+    async fn verify(&self, access: &str) -> Result<(Claims, User)> {
         let mut parts = access.split('.');
         let (Some(h), Some(p), Some(sig), None) =
             (parts.next(), parts.next(), parts.next(), parts.next())
@@ -115,8 +155,27 @@ impl Supabase {
         {
             return Err(Failure::Unauthorized);
         }
-        Ok(claims)
+        Ok((claims, user))
     }
+}
+
+pub async fn require_active(tx: &mut Tx<'_>, id: Uuid) -> Result<()> {
+    if !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM velox.accounts WHERE id=$1)")
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?
+    {
+        return Err(Failure::Unauthorized);
+    }
+    Ok(())
+}
+
+async fn active(app: &App, headers: &HeaderMap) -> Result<Uuid> {
+    let id = app.auth.driver(headers).await?;
+    let mut tx = app.db.begin().await?;
+    require_active(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(id)
 }
 
 pub async fn device(tx: &mut Tx<'_>, headers: &HeaderMap) -> Result<(Uuid, Uuid)> {
@@ -167,7 +226,7 @@ async fn inspect(
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
     let token = token(&raw)?;
-    app.auth.driver(&headers).await?;
+    active(&app, &headers).await?;
     let (name, expiry): (String, DateTime<Utc>) = sqlx::query_as(
         "SELECT name,expires_at FROM velox.pairings
         WHERE token=$1 AND driver IS NULL AND expires_at>clock_timestamp()",
@@ -183,7 +242,7 @@ async fn approve(
     headers: HeaderMap,
 ) -> Result<StatusCode> {
     let token = token(&raw)?;
-    let driver = app.auth.driver(&headers).await?;
+    let driver = active(&app, &headers).await?;
     sqlx::query(
         "UPDATE velox.pairings SET driver=$2 WHERE token=$1 AND driver IS NULL
         AND expires_at>clock_timestamp() RETURNING 1",
@@ -249,14 +308,14 @@ async fn register(
     if !clean(&input.panel_name, 64) {
         return Err(Failure::Invalid);
     }
-    let driver = app.auth.driver(&headers).await?;
+    let driver = active(&app, &headers).await?;
     let mut tx = app.db.begin().await?;
     let result = new_device(&mut tx, driver, input.panel_name).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, result))
 }
 async fn list(State(app): State<App>, headers: HeaderMap) -> Result<Json<Value>> {
-    let driver = app.auth.driver(&headers).await?;
+    let driver = active(&app, &headers).await?;
     let rows: Vec<(Uuid, String, DateTime<Utc>)> = sqlx::query_as(
         "SELECT id,name,expires_at FROM velox.devices
         WHERE driver=$1 AND expires_at>clock_timestamp() ORDER BY expires_at DESC",
@@ -277,7 +336,7 @@ async fn revoke(
     let driver = if access.starts_with("vpx_") {
         None
     } else {
-        Some(app.auth.driver(&headers).await?)
+        Some(active(&app, &headers).await?)
     };
     sqlx::query(
         "DELETE FROM velox.devices WHERE id=$1 AND (driver=$2 OR credential=$3) RETURNING 1",
@@ -341,7 +400,7 @@ impl Supabase {
             .await?;
         let response = self.staff_post(&format!("factors/{factor}/verify"),Some(initial),
             json!({"challenge_id":challenge["id"].as_str().ok_or(Failure::SecondFactor)?, "code":code})).await?;
-        let claims = self
+        let (claims, _) = self
             .verify(
                 response["access_token"]
                     .as_str()

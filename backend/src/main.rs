@@ -19,6 +19,7 @@ use std::{env, net::IpAddr, str::FromStr, time::Duration};
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
+mod account;
 mod admin;
 mod auth;
 mod passenger;
@@ -229,6 +230,7 @@ fn router(app: App) -> Router {
     Router::new()
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
         .merge(auth::routes())
+        .merge(account::routes())
         .merge(passenger::routes())
         .merge(sync::routes())
         .route("/v1/usage", get(usage::own))
@@ -293,6 +295,14 @@ async fn main() -> std::result::Result<(), vercel_runtime::Error> {
             .execute(&db)
             .await?;
         return Ok(());
+    }
+    if env::args().nth(1).as_deref() == Some("erase-accounts") {
+        return account::erase_pending(
+            &db,
+            &origin("SUPABASE_URL")?,
+            &env::var("SUPABASE_SECRET_KEY")?,
+        )
+        .await;
     }
     let public = origin("SITE_ORIGIN")?;
     let staff = env::var_os("ADMIN_ORIGIN")

@@ -452,3 +452,104 @@ test('linked panels handle a panel already revoked from a second device', async 
   await expect(page.getByText(/Access revoked/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Revoke/ })).toHaveCount(0)
 })
+
+const account = fixture.VITE_API_ORIGIN + '/v1/account'
+
+async function privacy(page: Page) {
+  await page.goto('/account')
+  await requestCode(page)
+  await verifyCode(page)
+  await page.getByRole('button', { name: 'Privacy and data' }).click()
+}
+
+test('privacy download includes every section and never saves bearer credentials', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const sections = ['panels', 'passengerSessions', 'usage', 'overrides', 'permissions', 'backups']
+  let count = 0
+  await page.route(account + '/export', async (route) => {
+    const request = route.request()
+    expect(request.headers().authorization).toBe('Bearer ' + accessToken)
+    expect(request.method()).toBe('POST')
+    expect(request.postDataJSON()).toEqual(count ? { section: sections[count], offset: 0, revision: 9 } : {})
+    const section = sections[count++]
+    const next = count === sections.length ? null : { section: sections[count], offset: 0, revision: 9 }
+    await route.fulfill({ headers, json: {
+      accountId: 'driver-id', email, section, entries: [{ record: count }], next,
+    } })
+  })
+  await privacy(page)
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download my data' }).click(),
+  ])
+  expect(download.suggestedFilename()).toBe('velox-account.json')
+  const { readFile } = await import('node:fs/promises')
+  const data = await readFile(await download.path(), 'utf8')
+  expect(data).not.toContain(accessToken)
+  expect(data).not.toContain('fixture-refresh')
+  expect(JSON.parse(data).pages.map((entry: { section: string }) => entry.section)).toEqual(sections)
+  expect(count).toBe(sections.length)
+})
+
+test('an interrupted or foreign export never creates a partial download', async ({ page }) => {
+  let downloads = 0
+  page.on('download', () => downloads++)
+  let first = true
+  await page.route(account + '/export', async (route) => {
+    if (first) {
+      first = false
+      return route.fulfill({ status: 409, headers })
+    }
+    return route.fulfill({ headers, json: {
+      accountId: 'another-driver', email, section: 'panels', entries: [], next: null,
+    } })
+  })
+  await privacy(page)
+  const download = page.getByRole('button', { name: 'Download my data' })
+  await download.click()
+  await expect(page.getByRole('alert')).toContainText('backups changed')
+  await download.click()
+  await expect(page.getByRole('alert')).toContainText('could not finish')
+  expect(downloads).toBe(0)
+})
+
+test('account deletion needs exact confirmation and clears the tab only after acceptance', async ({ page }) => {
+  let requests = 0
+  await page.setViewportSize({ width: 375, height: 667 })
+  await page.route(account, async (route) => {
+    const request = route.request()
+    expect(request.headers().authorization).toBe('Bearer ' + accessToken)
+    expect(request.method()).toBe('DELETE')
+    expect(request.postDataJSON()).toEqual({ confirmation: 'DELETE' })
+    requests++
+    await route.fulfill({ status: requests === 1 ? 403 : 202, headers })
+  })
+  await privacy(page)
+  const start = page.getByRole('button', { name: 'Delete account', exact: true })
+  await start.click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('offline copies')
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+  const confirm = dialog.getByRole('button', { name: 'Permanently delete account' })
+  const word = dialog.getByLabel('Type DELETE to confirm')
+  await word.fill('delete')
+  await expect(confirm).toBeDisabled()
+  await word.fill('DELETE')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  expect(requests).toBe(0)
+  await page.setViewportSize({ width: 800, height: 480 })
+  await start.click()
+  await expect(word).toHaveValue('')
+  await word.fill('DELETE')
+  await confirm.click()
+  await expect(dialog.getByRole('alert')).toContainText('fresh email code')
+  await expect(confirm).toBeDisabled()
+  expect(requests).toBe(1)
+  expect(await page.evaluate(() => sessionStorage.getItem('velox.session'))).toBeTruthy()
+  await word.fill('DELETE')
+  await confirm.click()
+  await expect(page).toHaveURL(baseURL + '/login')
+  await expect(page.getByRole('status')).toContainText('Deletion requested')
+  expect(await page.evaluate(() => sessionStorage.getItem('velox.session'))).toBeNull()
+  expect(requests).toBe(2)
+})

@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, UserRound, Mail, Info, ScanLine, LogOut } from 'lucide-react'
 import { z } from 'zod'
 import { Panel } from './main'
+import { AccountPrivacy } from './AccountPrivacy'
 import { LinkedPanels } from './LinkedPanels'
 import { routePath } from './routes'
 import { useSession } from './session'
@@ -19,6 +20,10 @@ export default function Account() {
   const [wait, setWait] = useState(0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [closed] = useState(() => sessionStorage.getItem('velox.closed') === '1')
+  useEffect(() => {
+    if (closed) sessionStorage.removeItem('velox.closed')
+  }, [closed])
   const next = state?.scan ? '/scan' : '/account'
   useEffect(() => {
     if (wait <= 0) return
@@ -71,6 +76,7 @@ export default function Account() {
           <LogOut />
           Sign out
         </button>
+        {client && !busy && <AccountPrivacy client={client} session={session} />}
         {client && !busy && <LinkedPanels client={client} session={session} />}
       </Panel>
     )
@@ -133,6 +139,11 @@ export default function Account() {
           'Use a one-time email code to access your driver account.'
         )}
       </p>
+      {closed && !sent && (
+        <div className="notice" role="status">
+          Deletion requested. Panel access has ended. Remove offline copies on each panel separately.
+        </div>
+      )}
       {!client && (
         <div className="notice" role="status">
           <Info />

@@ -1,4 +1,7 @@
 #[cfg(feature = "postgres-tests")]
+#[path = "tests_account.rs"]
+mod account_cases;
+#[cfg(feature = "postgres-tests")]
 #[path = "tests_sync.rs"]
 mod sync_cases;
 use super::*;
@@ -84,6 +87,7 @@ fn test_app(db: PgPool, auth: auth::Supabase) -> Router {
 }
 fn test_bearer(origin: &str, id: Uuid) -> String {
     let claims = json!({"sub":id,"aud":"authenticated","role":"authenticated","session_id":Uuid::new_v4(),
+        "amr":[{"method":"otp","timestamp":Utc::now().timestamp()}],
         "exp":Utc::now().timestamp()+600,"iss":format!("{origin}/auth/v1")});
     format!(
         "test.{}.fixture",
@@ -99,7 +103,7 @@ async fn fixture(db: PgPool, driver: Uuid) -> (Router, String) {
         assert_eq!(headers["apikey"],"sb_publishable_fixture");
         if headers[header::AUTHORIZATION]!=valid {return StatusCode::UNAUTHORIZED.into_response()}
         Json(json!({"id":driver,"aud":"authenticated","role":"authenticated","is_anonymous":false,
-            "email_confirmed_at":"2025-01-01T00:00:00Z"})).into_response()
+            "email_confirmed_at":"2025-01-01T00:00:00Z","email":"owner@example.test"})).into_response()
     }));
     tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
     let auth = auth::Supabase::new(origin, "sb_publishable_fixture".into()).unwrap();

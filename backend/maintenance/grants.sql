@@ -15,3 +15,4 @@ GRANT EXECUTE ON FUNCTION velox.change_storage(uuid,integer,integer) TO velox_ap
 GRANT SELECT,INSERT,UPDATE ON velox.sync_accounts TO velox_api;
 GRANT SELECT,INSERT,UPDATE,DELETE ON velox.sync_permissions,velox.sync_records TO velox_api;
 GRANT SELECT,INSERT,DELETE ON velox.sync_receipts TO velox_api;
+GRANT EXECUTE ON FUNCTION velox.recent_owner(uuid,uuid),velox.close_account(uuid,uuid) TO velox_api;

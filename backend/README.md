@@ -15,7 +15,7 @@ cargo test --locked
 cargo build --locked
 ```
 
-For integration tests, point `DATABASE_URL` at an isolated local PostgreSQL database using a role allowed to create temporary test databases. Use PostgreSQL 15 or newer. Run `cargo test --locked --features postgres-tests`. SQLx provisions one database per test. The fixture creates a minimal test-only `auth.users` table and a loopback Supabase identity stub. This checks the HTTP handlers and migration against real PostgreSQL without a live account. Never use a production database for tests.
+For integration tests, point `DATABASE_URL` at an isolated local PostgreSQL database using a role allowed to create temporary test databases and isolated test roles. Use PostgreSQL 15 or newer. Run `cargo test --locked --features postgres-tests`. SQLx provisions one database per test. The fixture creates a minimal test-only `auth.users` table and a loopback Supabase identity stub. This checks the HTTP handlers and migration against real PostgreSQL without a live account. Never use a production database for tests.
 
 ### Check the connected phone and passenger journey
 
@@ -88,7 +88,7 @@ A track consists of `id` (1–64 ASCII letters, digits, underscore or hyphen), `
 - Initial defaults are 30 enrollment attempts per minute per network address, 10 device grants per minute per driver, 12 invitations per minute per session, 10 new songs per minute per guest and 500 new songs per session per UTC day. The loopback server shares one local enrollment counter.
 - The passenger policy starts at 24 new sessions per driver per UTC day. An active account override replaces that quota. The global pause blocks new sessions and guest operations while leaving revocation and closure available. These are engineering defaults for testing and capacity review.
 - The application timeout is nine seconds. The upstream Auth call has a four-second limit and refuses redirects. Keep JSON under 128 KiB. Errors use `code` and an opaque `correlationId`. Handle invalid input, expired authentication (401), forbidden scope (403), conflicting state (409), consumed or expired access (410), limits (429) and temporary service failure (503). Never replay a one-use approval automatically.
-- The API covers enrollment, device access, passenger hosting, usage and staff controls. Profile sync, account deletion workflows, Realtime notifications, navigation feeds and panel playback remain separate integrations.
+- The API also serves [driver backups](SYNC.md) and [account export and deletion](ACCOUNT.md). Provision the isolated identity-removal job before enabling account deletion. Realtime notifications, navigation feeds and panel playback remain separate integrations.
 
 ## Staff console
 

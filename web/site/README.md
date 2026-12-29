@@ -51,6 +51,8 @@ The build uses `car-brand-logos@1.0.0` for available brand artwork. Check rights
 
 On `/account`, open **Linked panels** to request active links from the [device API](../../backend/src/auth.rs). Allow `GET /v1/devices` and `DELETE /v1/devices/{id}` with the driver’s bearer token and CORS preflight. The list shows each name, the last eight characters of the device ID and the local expiry time. Confirm **Revoke access** to disconnect a panel. A confirmed response ends hosted access, including for an offline panel when it reconnects. Cloud data and local copies remain. Signing out of the website only ends the browser session.
 
+On the same page, **Privacy and data** requires a fresh email code within ten minutes. The website verifies the active tab before each request. **Download my data** assembles a JSON file only after receiving all pages for the current account. **Delete account** requires typing `DELETE` and a separate confirmation. Access ends on acceptance and the site clears the tab session. Allow `POST /v1/account/export` and `DELETE /v1/account` with JSON bodies. Provision the [private account removal job](../../backend/ACCOUNT.md) before rollout. Keep all privileged keys out of browser configuration.
+
 The scanner decodes frames or PNG, JPEG and WebP uploads locally. A pasted link follows the same checks. Pairing requires an authenticated lookup, visible panel name and explicit approval. Passenger admission remains pending until the host agrees. Leave the API unset until the service is ready. A locally decoded QR alone cannot authorize either action.
 
 ## Publish a stable APK
