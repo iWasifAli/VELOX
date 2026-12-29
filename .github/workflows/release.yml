@@ -10,6 +10,7 @@ permissions:
   contents: read
 
 env:
+  NDK_VERSION: '27.0.12077973'
   BUILD_TOOLS: '35.0.0'
   # Resolve the public verification material once, before the protected environment.
   UPDATE_PUBLIC_KEY_B64: ${{ vars.UPDATE_PUBLIC_KEY_B64 }}
@@ -35,15 +36,24 @@ jobs:
           python3 tools/release/release.py version >> "$GITHUB_ENV"
       - name: Build the unsigned production APK without signing credentials
         shell: bash
+        env:
+          VELOX_API_ORIGIN: ${{ vars.VELOX_API_ORIGIN }}
+          VELOX_SITE_ORIGIN: ${{ vars.VELOX_SITE_ORIGIN }}
+          VELOX_SUPABASE_ORIGIN: ${{ vars.VELOX_SUPABASE_ORIGIN }}
+          VELOX_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VELOX_SUPABASE_PUBLISHABLE_KEY }}
         run: |
           if [[ ! -x android/gradlew || ! -f android/gradle/wrapper/gradle-wrapper.jar ]]; then
             echo "::error::The android/ Gradle project and executable wrapper are required. No release created."
             exit 1
           fi
           export JAVA_HOME="$JAVA_HOME_17_X64"
+          if [[ ! -x "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
+          fi
           cd android
           ./gradlew --no-daemon -PversionName="$VERSION_NAME" -PversionCode="$VERSION_CODE" \
             :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+          python3 ../tools/release/native.py app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: unsigned-apk

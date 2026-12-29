@@ -4,7 +4,7 @@ This is a private development build of the cockpit. It runs as a regular Android
 
 ## Build locally
 
-Use JDK 17, Android SDK Platform 35, Build Tools 35.0.0 and Platform Tools. Set `JAVA_HOME` and `ANDROID_HOME` or configure the SDK with Android Studio. The first build needs access to Gradle, Google Maven and Maven Central.
+Use JDK 17, Android SDK Platform 35, Build Tools 35.0.0, Platform Tools and NDK 27.0.12077973. Install the NDK with `sdkmanager "ndk;27.0.12077973"` so the release build can strip native debug information. Set `JAVA_HOME` and `ANDROID_HOME` or configure the SDK with Android Studio. The first build needs access to Gradle, Google Maven and Maven Central.
 
 Run these commands in `android/` from a checkout with the Gradle wrapper. The build targets API 35, supports API 28 and later, and packages ARM64 native dependencies. Use an ARM64 test panel with a 64-bit Android installation.
 

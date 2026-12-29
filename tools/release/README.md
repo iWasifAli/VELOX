@@ -22,6 +22,12 @@ A push creating a tag such as `v1.2.3` runs `.github/workflows/release.yml`. A s
 | Secret | `ANDROID_KEY_PASSWORD` | Signing key password |
 | Secret | `UPDATE_PRIVATE_KEY_B64` | Base64 of the separate RSA private PEM, unencrypted for unattended OpenSSL signing |
 
+### Connected clients and native libraries
+
+Set the repository variables `VELOX_API_ORIGIN` and `VELOX_SITE_ORIGIN` together for [panel linking](../../android/PANEL_LINK.md) and passenger requests. For panel email verification, also supply `VELOX_SUPABASE_ORIGIN` and `VELOX_SUPABASE_PUBLISHABLE_KEY`. These values ship in the APK. Use only the public project key. Leaving all four unset creates a local-only client with account linking disabled. Software updates work independently of account sign-in.
+
+The unsigned job uses Android NDK 27.0.12077973 for native symbol stripping. On Linux, install GNU binutils and run `python3 tools/release/native.py path/to/app-release-unsigned.apk` to verify the packaged ARM64 libraries. This checks for required rendering and routing dependencies, debug information and ELF load segment alignment. The separate ZIP alignment check remains necessary. Both checks precede use of the release signing credentials.
+
 ## Publish and recover
 
 Use new stable tags in strictly increasing order. Push one release at a time. The tag `v1.2.3` produces version name `1.2.3` and code `1002003`. The formula is `major × 1000000 + minor × 1000 + patch`. Minor and patch range from 0 through 999. The code must be 1 through 2100000000. Leading zeros, suffixes and build metadata are invalid.

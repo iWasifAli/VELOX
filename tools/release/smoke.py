@@ -12,6 +12,7 @@ import tempfile
 from unittest.mock import patch
 import zipfile
 
+import native
 import release
 
 
@@ -51,6 +52,7 @@ def test_release(folder):
                     ":app:testReleaseUnitTest", ":app:assembleRelease"],
                    cwd=source / "android", check=True, env={**os.environ, **settings})
     unsigned = source / "android/app/build/outputs/apk/release/app-release-unsigned.apk"
+    native.inspect(unsigned)
     release.inspect(unsigned, PACKAGE, TAG)
     with zipfile.ZipFile(unsigned) as archive:
         dex = [archive.read(path) for path in archive.namelist() if path.endswith(".dex")]

@@ -65,6 +65,7 @@ android {
     sourceSets.getByName("main").assets.srcDir(garageAssets)
     namespace = "work.velox.launcher"
     compileSdk = 35
+    ndkVersion = "27.0.12077973"
 
     defaultConfig {
         applicationId = "work.velox.launcher"
