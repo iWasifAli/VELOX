@@ -43,6 +43,16 @@ fun UpdatePage(cockpit: Cockpit) {
     val state by updater.ui.collectAsStateWithLifecycle()
     val installer = updater.installer
     val submitting by installer.submitting.collectAsStateWithLifecycle()
+    val waiting by installer.waiting.collectAsStateWithLifecycle()
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        installer.reconcile()
+    }
+    androidx.compose.runtime.LaunchedEffect(waiting) {
+        while (waiting) {
+            kotlinx.coroutines.delay(5000)
+            installer.reconcile()
+        }
+    }
     val scope = rememberCoroutineScope()
     val policy = state.policy
     val result = state.result
@@ -87,6 +97,11 @@ fun UpdatePage(cockpit: Cockpit) {
         }
         Text(state.message, color = MaterialTheme.colorScheme.primary)
         if (result == UpdateStatus.Disabled) return@Column
+        if (waiting) {
+            OutlinedButton(onClick = {
+                installer.cancelPending { cockpit.updateAllowed() && activity.hasWindowFocus() }
+            }) { Text("Cancel pending installation") }
+        }
         state.progress?.let { percent ->
             LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
             Text("$percent% downloaded")

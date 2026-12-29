@@ -10,7 +10,14 @@ import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -64,9 +71,10 @@ class PanelUpdatesTest {
         installed: AppIdentity = current,
         arm64: Boolean = true,
         assets: Assets = server,
+        sdk: Int = 28,
         folder: File = temp.root
     ) = PanelUpdates(
-        feed = { StableFeed("iWasifAli/VELOX", publicKey(encodedKey), pin, installed, 28, arm64) },
+        feed = { StableFeed("iWasifAli/VELOX", publicKey(encodedKey), pin, installed, sdk, arm64) },
         directory = { folder },
         inspect = { inspected },
         assets = assets
@@ -136,6 +144,47 @@ class PanelUpdatesTest {
         }
     }
 
+    @Test fun policyCancellationRetriesOnlyEnabledAutomaticWork() = runBlocking {
+        suspend fun interrupt(next: UpdatePolicy, automatic: Boolean = true): Boolean {
+            var policy = UpdatePolicy()
+            val active = CompletableDeferred<Job>()
+            val worker = async {
+                retryAfterPolicyChange(automatic, { policy }) {
+                    withContext(Dispatchers.Default) {
+                        active.complete(coroutineContext.job)
+                        awaitCancellation()
+                    }
+                }
+            }
+            val transfer = active.await()
+            policy = next
+            transfer.cancel(PolicyChange())
+            return worker.await()
+        }
+        assertTrue(interrupt(UpdatePolicy(unmetered = true)))
+        assertFalse(interrupt(UpdatePolicy(paused = true)))
+        assertFalse(interrupt(UpdatePolicy(automatic = false)))
+        assertFalse(interrupt(UpdatePolicy(), automatic = false))
+    }
+
+    @Test fun workerCancellationIsNeverTranslatedIntoRetry() = runBlocking {
+        val stopped = CancellationException("Worker stopped")
+        try {
+            retryAfterPolicyChange(true, { UpdatePolicy() }) { throw stopped }
+            fail("Worker cancellation swallowed")
+        } catch (cancelled: CancellationException) {
+            assertSame(stopped, cancelled)
+        }
+        val worker = async {
+            retryAfterPolicyChange(true, { error("Stopped worker must not read policy") }) {
+                coroutineContext.job.cancel(stopped)
+                throw PolicyChange()
+            }
+        }
+        worker.join()
+        assertTrue(worker.isCancelled)
+    }
+
     @Test fun losingAnyHandoffConditionBlocksInstallation() {
         assertFalse(canSubmit(true, true, true, true, guiding = true))
         assertTrue(canSubmit(true, true, true, true, guiding = false))
@@ -177,6 +226,8 @@ class PanelUpdatesTest {
         assertEquals(UpdateStatus.Incompatible, client(arm64 = false).check())
         publish(manifest.replace(": 28,", ": 35,"))
         assertEquals(UpdateStatus.Incompatible, client().check())
+        assertEquals(UpdateStatus.Incompatible, client(sdk = 34).check())
+        assertTrue(client(sdk = 35).check() is UpdateStatus.Available)
         calls.clear()
         assertEquals(UpdateStatus.Rejected, client(current.copy(signerSha256 = "f".repeat(64))).check())
         assertTrue(calls.isEmpty())

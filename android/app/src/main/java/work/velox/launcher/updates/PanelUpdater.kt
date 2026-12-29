@@ -19,6 +19,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
@@ -67,6 +69,20 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     }
 }
 
+internal class PolicyChange : CancellationException()
+
+// KEEP may drop an enqueue while the one-time worker is still unwinding.
+// Decide whether to retry in the caller, outside the cancelled transfer job.
+internal suspend fun retryAfterPolicyChange(
+    automatic: Boolean, current: () -> UpdatePolicy, transfer: suspend () -> Boolean
+): Boolean = try {
+    transfer()
+} catch (_: PolicyChange) {
+    currentCoroutineContext().ensureActive()
+    val policy = current()
+    automatic && policy.automatic && !policy.paused
+}
+
 internal class UpdateController(private val app: Context) {
     private val client = PanelUpdates.create(
         app, BuildConfig.UPDATE_REPOSITORY, BuildConfig.UPDATE_PUBLIC_KEY_B64, BuildConfig.ANDROID_SIGNER_SHA256
@@ -75,6 +91,10 @@ internal class UpdateController(private val app: Context) {
     private val network = app.getSystemService(ConnectivityManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var active: Job? = null
+    private val installed = prefs.getLong("submittedVersion", -1L) == BuildConfig.VERSION_CODE.toLong()
+    init {
+        if (installed) prefs.edit().remove("submittedVersion").remove("session").remove("message").apply()
+    }
     private var started = false
     private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     val ui = MutableStateFlow(UpdateUi(
@@ -85,13 +105,16 @@ internal class UpdateController(private val app: Context) {
         prefs.getLong("checked", 0),
         when {
             !configured -> "This build has no configured update channel."
-            prefs.getLong("submittedVersion", Long.MAX_VALUE) == BuildConfig.VERSION_CODE.toLong() ->
+            installed ->
                 "Update installed. Running version ${BuildConfig.VERSION_NAME}."
             else -> prefs.getString("message", null) ?: "No update check yet."
         },
         if (configured) null else UpdateStatus.Disabled
     ))
     val installer = PrivateInstaller(app, client, prefs, ::report)
+    init {
+        installer.reconcile()
+    }
 
     fun start() {
         if (started) return
@@ -115,7 +138,7 @@ internal class UpdateController(private val app: Context) {
                     previous = current
                     scope.launch {
                         if (ui.value.policy.unmetered && !current.second && ui.value.progress != null) {
-                            active?.cancel()
+                            active?.cancel(PolicyChange())
                             report("Waiting for an unmetered connection.")
                         }
                         enqueue()
@@ -153,10 +176,10 @@ internal class UpdateController(private val app: Context) {
     }
 
     fun policy(value: UpdatePolicy) {
-        active?.cancel()
+        ui.update { it.copy(policy = value) }
+        active?.cancel(PolicyChange())
         prefs.edit().putBoolean("automatic", value.automatic).putBoolean("unmetered", value.unmetered)
             .putBoolean("paused", value.paused).apply()
-        ui.update { it.copy(policy = value) }
         report(when {
             value.paused -> "Downloads paused. Resume restarts the transfer."
             !value.automatic -> "Automatic checks off. Manual checks remain available."
@@ -169,9 +192,17 @@ internal class UpdateController(private val app: Context) {
         scope.launch { refresh(automatic = false, download = download) }
     }
 
-    suspend fun refresh(automatic: Boolean, download: Boolean = true) = withContext(Dispatchers.Main.immediate) {
+    suspend fun refresh(automatic: Boolean, download: Boolean = true) =
+        retryAfterPolicyChange(automatic, { ui.value.policy }) { transfer(automatic, download) }
+
+    private suspend fun transfer(automatic: Boolean, download: Boolean) = withContext(Dispatchers.Main.immediate) {
+        // A paused download may still own the partial file. Wait for its cleanup
+        // before checking the current policy or starting another request.
+        active?.takeIf { it.isCancelled }?.join()
         val policy = ui.value.policy
-        if (!configured || active != null || installer.busy ||
+        if (active != null) return@withContext automatic
+        installer.reconcile()
+        if (!configured || installer.busy ||
             (automatic && (!policy.automatic || policy.paused))) return@withContext false
         active = coroutineContext.job
         ui.update { it.copy(busy = true, message = "Checking signed release…") }
@@ -204,7 +235,7 @@ internal class UpdateController(private val app: Context) {
             report("Waiting for an unmetered connection.")
             false
         } catch (e: CancellationException) {
-            if (ui.value.policy == policy) report("Transfer interrupted. Retry when connected.")
+            if (e !is PolicyChange && ui.value.policy == policy) report("Transfer interrupted. Retry when connected.")
             throw e
         } finally {
             ui.update { it.copy(busy = false, progress = null) }

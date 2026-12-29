@@ -25,9 +25,45 @@ internal class PrivateInstaller(
 ) {
     private val installer get() = app.packageManager.packageInstaller
     private val action = "${app.packageName}.INSTALL_RESULT"
-    val submitting = MutableStateFlow(false)
+    val submitting = MutableStateFlow(prefs.contains("session"))
+    val waiting = MutableStateFlow(submitting.value)
     val busy get() = submitting.value
     var confirm: ((Intent) -> Boolean)? = null
+
+    // An OEM can dismiss Android's confirmation without delivering an abort.
+    // Only consider the session ID persisted by this installer.
+    fun reconcile() {
+        val id = prefs.getInt("session", -1)
+        if (id < 0) return
+        val info = try { installer.getSessionInfo(id) } catch (_: RuntimeException) { return }
+        if (info == null || info.installerPackageName != app.packageName ||
+            info.appPackageName?.let { it != app.packageName } == true) {
+            finished("Android closed the installation. Check for updates again.")
+        }
+    }
+
+    fun cancelPending(allowed: () -> Boolean) {
+        if (!waiting.value || !allowed()) return
+        reconcile()
+        val id = prefs.getInt("session", -1)
+        if (id < 0 || !allowed()) return
+        try {
+            installer.abandonSession(id)
+            finished("Installation cancelled. Retry while parked.")
+        } catch (_: RuntimeException) {
+            reconcile()
+            if (busy) report("Android is finalizing this installation. Check again shortly.")
+        }
+    }
+
+    private fun finished(message: String, success: Boolean = false) {
+        val editor = prefs.edit().remove("session")
+        if (!success) editor.remove("submittedVersion")
+        editor.apply()
+        waiting.value = false
+        submitting.value = false
+        report(message)
+    }
 
     suspend fun submit(offer: UpdateOffer, allowed: () -> Boolean) {
         if (busy || !allowed()) return
@@ -80,6 +116,7 @@ internal class PrivateInstaller(
                         prefs.edit().putInt("session", id).putLong("submittedVersion", offer.versionCode).apply()
                         session.commit(callback.intentSender)
                         submitted = true
+                        waiting.value = true
                         report("Waiting for Android to complete installation.")
                     }
                 }
@@ -94,6 +131,7 @@ internal class PrivateInstaller(
         } finally {
             if (!submitted) {
                 if (id >= 0) abandon(id)
+                if (prefs.getInt("session", -1) == id) prefs.edit().remove("session").remove("submittedVersion").apply()
                 submitting.value = false
             }
         }
@@ -103,7 +141,8 @@ internal class PrivateInstaller(
     fun receive(intent: Intent) {
         val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
         if (id < 0 || id != prefs.getInt("session", -1) || intent.action != action) return
-        val message = when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        val message = when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val request = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 if (request != null && confirm?.invoke(request) == true) return
@@ -116,9 +155,7 @@ internal class PrivateInstaller(
             PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> UpdateStatus.Incompatible.description()
             else -> "Android declined the update. Check permissions and retry."
         }
-        prefs.edit().remove("session").apply()
-        submitting.value = false
-        report(message)
+        finished(message, status == PackageInstaller.STATUS_SUCCESS)
     }
 
     private fun abandon(id: Int) {

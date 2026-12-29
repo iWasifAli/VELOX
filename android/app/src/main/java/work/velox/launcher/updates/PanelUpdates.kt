@@ -101,7 +101,7 @@ class PanelUpdates internal constructor(
         }
     }
 
-    private suspend fun run(action: CoroutineScope.(StableFeed) -> UpdateStatus) =
+    private suspend fun run(action: suspend CoroutineScope.(StableFeed) -> UpdateStatus) =
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 try {

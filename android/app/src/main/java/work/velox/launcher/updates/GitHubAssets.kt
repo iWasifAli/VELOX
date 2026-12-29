@@ -4,13 +4,14 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
+import work.velox.launcher.readCancellable
 import javax.net.ssl.HttpsURLConnection
 
 internal fun interface Assets {
-    fun read(url: String, consume: (InputStream) -> Unit)
+    suspend fun read(url: String, consume: (InputStream) -> Unit)
 }
 
-internal fun Assets.bytes(url: String, limit: Int): ByteArray {
+internal suspend fun Assets.bytes(url: String, limit: Int): ByteArray {
     val target = ByteArrayOutputStream()
     read(url) { source -> source.chunks(limit.toLong()) { bytes, count -> target.write(bytes, 0, count) } }
     return target.toByteArray()
@@ -37,12 +38,12 @@ internal object GitHubAssets : Assets {
     internal fun trusted(uri: URI) = uri.scheme == "https" && uri.rawAuthority in hosts &&
         uri.rawAuthority == uri.host && uri.rawFragment == null
 
-    override fun read(url: String, consume: (InputStream) -> Unit) {
+    override suspend fun read(url: String, consume: (InputStream) -> Unit) {
         var uri = URI.create(url)
         repeat(5) {
             require(trusted(uri))
             val connection = uri.toURL().openConnection() as HttpsURLConnection
-            try {
+            val done = connection.readCancellable {
                 connection.instanceFollowRedirects = false
                 connection.useCaches = false
                 connection.connectTimeout = 10_000
@@ -53,15 +54,16 @@ internal object GitHubAssets : Assets {
                 when (connection.responseCode) {
                     200 -> {
                         connection.inputStream.use(consume)
-                        return
+                        true
                     }
-                    301, 302, 303, 307, 308 ->
+                    301, 302, 303, 307, 308 -> {
                         uri = uri.resolve(requireNotNull(connection.getHeaderField("Location")))
+                        false
+                    }
                     else -> throw IOException("Release asset unavailable")
                 }
-            } finally {
-                connection.disconnect()
             }
+            if (done) return
         }
         throw IOException("Too many release redirects")
     }

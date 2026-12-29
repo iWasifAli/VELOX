@@ -58,7 +58,7 @@ internal class StableFeed(
         require(signer.matches(sha256) && installed.signerSha256 == signer)
     }
 
-    fun check(assets: Assets): UpdateStatus {
+    suspend fun check(assets: Assets): UpdateStatus {
         // Latest can change between the two requests. Retry one complete pair.
         repeat(2) {
             val raw = assets.bytes(notice, 16 * 1024)
@@ -104,7 +104,7 @@ internal class StableFeed(
         require(number("apkSizeBytes") in 1..MAX_APK_BYTES && text("apkSha256").matches(sha256))
         val sdk = number("minSdk")
         require(sdk in 1..Int.MAX_VALUE.toLong())
-        if (!arm64 || sdk > deviceSdk || sdk > 28) return UpdateStatus.Incompatible
+        if (!arm64 || sdk > deviceSdk) return UpdateStatus.Incompatible
         require(code >= installed.versionCode)
         if (code == installed.versionCode) {
             require(name == installed.versionName)
