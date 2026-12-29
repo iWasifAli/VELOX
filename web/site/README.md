@@ -14,7 +14,7 @@ npm ci
 npm run dev
 ```
 
-Open the loopback URL printed by Vite. No hosted credentials are required to explore `/`, `/garage` or `/download`. The site displays a pending release until configured. The `/signup`, `/login`, `/account` and `/scan` pages explain unavailable operations when their services are missing. The repository does not supply a production APK, email service or live pairing backend.
+Open the loopback URL printed by Vite. No hosted credentials are required to explore `/`, `/garage` or `/download`. The site displays a pending release when neither a stable release nor a parked evaluation is configured. The `/signup`, `/login`, `/account` and `/scan` pages explain unavailable operations when their services are missing. The repository does not supply a production APK, email service or live pairing backend.
 
 The hero and six theme concepts use lightweight artwork. The garage searches the shared `assets/vehicles/pakistan.json` catalog locally. The local 2016–2018 Civic X, 2007 Cultus and 2011 Corolla XLi facelift have dedicated studies labeled as work in progress. Each uses a matching WebP poster and loads its GLB only on **3D view**. The Oriel and unspecified Civic X use the Civic study. The Cultus study leaves trim unspecified. The Corolla study requires the local 2011 E140 facelift and XLi 1.3 VVT-i trim. All other trims and vehicles use a clearly labeled generic body preview with their actual selection and live paint controls. See the [artwork release gate](../../docs/quality/release-criteria.md). A preview saved in this browser may be visible to other people using it. Clear it separately from signing out. The browser never changes the Android profile’s primary car.
 
@@ -30,7 +30,7 @@ The [Three.js studio](src/studio.ts) redraws on demand. [Reviewed index groups](
 
 ## GitHub Pages preview
 
-Run `npm run build:pages` in `web/site` and publish the **contents** of `dist-pages/VELOX/` at the project site’s `/VELOX/` path. Include `.nojekyll`, `licenses.txt` and all route directories. This is a static, public preview. It ignores local environment files and injected Vite settings, uses monograms, and disables account access, pairing services and APK links. A local QR decode only recognizes links from this origin under `/VELOX/scan` with or without a trailing slash.
+Run `npm run build:pages` in `web/site` and publish the **contents** of `dist-pages/VELOX/` at the project site’s `/VELOX/` path. Include `.nojekyll`, `licenses.txt` and all route directories. This is a static, public preview. It ignores local environment files and injected Vite settings, uses monograms, and disables account access, pairing services and live stable release checks. Only the locally pinned parked evaluation can appear on Download. A local QR decode only recognizes links from this origin under `/VELOX/scan` with or without a trailing slash.
 
 Run `npm run test:pages` after building to test the generated files on a plain loopback HTTP server. The test needs Python 3, Playwright and Chromium with WebGL support. It verifies direct navigation, refresh, assets, the Civic and Cultus 3D studies, home navigation and unavailable-service states. The usual `npm run build` keeps root paths for Vercel and writes to `dist/`. Both builds include dependency notices in `licenses.txt`.
 
@@ -62,16 +62,26 @@ On the same page, **Privacy and data** requires a fresh email code within ten mi
 
 The scanner decodes frames or PNG, JPEG and WebP uploads locally. A pasted link follows the same checks. Pairing requires an authenticated lookup, visible panel name and explicit approval. Passenger admission remains pending until the host agrees. Leave the API unset until the service is ready. A locally decoded QR alone cannot authorize either action.
 
+## Offer the parked evaluation
+
+The [local manifest](src/parked-preview.json) defaults to `{}`. The [preview validator](src/parkedPreview.ts) accepts one public build for parked evaluation on Android 10+ ARM64 panels. It has its own application ID, cannot become the Home launcher and receives no stable updates. The site displays the file checksum and certificate fingerprint for manual comparison.
+
+Only populate the manifest after independently verifying the signed APK downloaded from the public GitHub release, its package and version, file size, SHA-256 and signing certificate. Include exactly six fields. Set `version` to `0.1.0-alpha.1`, `packageName` to `work.velox.launcher.preview`, `url` to the exact tag-specific HTTPS asset URL for `velox-preview.apk` pinned in the validator, `sizeBytes` to the positive byte count, `sha256` to the file digest and `certificateSha256` to the signing certificate digest. Both digests must be 64 lowercase hexadecimal characters. Keep APK files, private keys and test fixtures out of this manifest. Website checks validate metadata only.
+
+Rebuild each site after changing the manifest. Pages and development builds have no live stable lookup. On Vercel the preview appears only when the stable endpoint returns a successful empty result. Checking, offline, failed and unverifiable states suppress downloads. A verified stable release takes precedence. When stable distribution starts, remove the preview manifest contents and rebuild Pages too. For urgent withdrawal, remove the GitHub asset first, restore `{}`, rebuild and purge cached deployments.
+
+The [Pages verification workflow](../../.github/workflows/verify-pages.yml) runs after a Pages build or a manual dispatch on main. It opens the public mobile page in a fresh Chromium profile. When a parked offer is active it downloads the real APK and checks its filename, byte count and SHA-256 against the reviewed manifest. Offline browser tests intercept the link and exercise a synthetic response.
+
 ## Publish a stable APK
 
 The [Vercel release function](api/stable.ts) serves `GET /api/stable` on the public website’s origin. It needs no driver account, GitHub token, Rust API or APK proxy. Leave distribution disabled until the release owner has approved the protected stable publication process for public first installs.
 
 1. In the website project’s **Production** environment, set `ANDROID_SIGNER_SHA256` to the lowercase SHA-256 fingerprint of the pinned Android signing certificate. Set `UPDATE_PUBLIC_KEY_B64` to the base64-encoded public RSA PEM, matching the [release workflow](../../tools/release/README.md). Never provide signing secrets to the website.
-2. Set `VELOX_PUBLIC_DOWNLOADS=stable` only when publishing a protected, fully rolled out stable tag constitutes explicit clearance for public distribution. Deploy the function and website together. Keep private testing on separate channels. Pages, development and Vercel preview builds have no public APK offer.
+2. Set `VELOX_PUBLIC_DOWNLOADS=stable` only when publishing a protected, fully rolled out stable tag constitutes explicit clearance for public distribution. Deploy the function and website together. Keep private testing on separate channels. Pages, development and Vercel preview builds have no stable APK offer.
 3. Each approved stable publication can then reach Home and Download without another website build. The function reads public GitHub metadata for `iWasifAli/VELOX` and fetches the two small tag-specific notice files. It verifies the detached RSA signature, the package, signer, SDK, version, rollout and exact URLs. The uploaded APK’s size and GitHub SHA-256 digest must match the signed notice. Missing digests fail closed.
 4. Verify a first installation using a separately downloaded APK on a parked test panel. Compare both the APK checksum and the signing certificate fingerprint shown on Download. The website checks published metadata. Actual file and installed-package checks remain part of release qualification and the [Android updater](../../specs/016-application-updates/spec.md).
 
-Only Home and Download request release status. The browser clears offers on loss of connectivity, while hidden and on failed revalidation. A loaded visible page checks again after two minutes. The public CDN cache lasts up to two minutes. For an urgent withdrawal remove public access to the affected APK and release at GitHub, purge the deployment cache and verify the direct asset link is gone. To stop all offers, unset the production switch and redeploy the function. Keep the browser download link disabled if the endpoint is absent, rate-limited or unverifiable.
+Only Home and Download request release status. The browser clears offers on loss of connectivity, while hidden and on failed revalidation. A loaded visible page checks again after two minutes. The public CDN cache lasts up to two minutes. For an urgent withdrawal remove public access to the affected APK and release at GitHub, purge the deployment cache and verify the direct asset link is gone. To stop stable offers, unset the production switch and redeploy the function. Clear any pinned preview before disabling stable distribution. Keep the browser download link disabled if the endpoint is absent, rate-limited or unverifiable.
 
 ## Build and test
 

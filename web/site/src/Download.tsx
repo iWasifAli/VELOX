@@ -2,9 +2,14 @@ import { useState } from 'react'
 import { Download as Arrow, Copy, Check, Clock3, Cpu, MemoryStick, Smartphone } from 'lucide-react'
 import { Panel } from './main'
 import { useRelease, type Offer } from './useRelease'
+import { parkedPreview, previewPackage } from './parkedPreview'
+import metadata from './parked-preview.json'
+
+const preview = parkedPreview(metadata)
 
 export default function Download() {
   const { state, retry } = useRelease()
+  if (state === 'pending' && preview) return <ParkedOffer offer={preview} />
   return (
     <Panel>
       <Arrow className="emblem" />
@@ -45,35 +50,69 @@ export default function Download() {
           </div>
         </div>
       )}
-      <h2>Installation guide</h2>
-      <ol className="guide">
-        <li>Open this page on your parked Android panel and download the signed APK once released.</li>
-        <li>
-          Open the file and follow Android’s installation prompts. Allow this source only if you trust
-          it.
-        </li>
-        <li>Open VELOX and choose it as your Home app if your panel allows it.</li>
-      </ol>
-      <details>
-        <summary>How do updates work?</summary>
-        <p>
-          By default, VELOX checks for updates and downloads eligible releases. While parked,
-          open Settings → App updates to check manually or change download preferences. Once the
-          update is ready, confirm you’re parked, tap “Install verified update” and approve any
-          Android prompts.
-        </p>
-      </details>
+      {(!preview || typeof state === 'object') && <>
+        <h2>Installation guide</h2>
+        <ol className="guide">
+          <li>Open this page on your parked Android panel and download the signed APK once released.</li>
+          <li>
+            Open the file and follow Android’s installation prompts. Allow this source only if you trust
+            it.
+          </li>
+          <li>Open VELOX and choose it as your Home app if your panel allows it.</li>
+        </ol>
+        <details>
+          <summary>How do updates work?</summary>
+          <p>
+            By default, VELOX checks for updates and downloads eligible releases. While parked,
+            open Settings → App updates to check manually or change download preferences. Once the
+            update is ready, confirm you’re parked, tap “Install verified update” and approve any
+            Android prompts.
+          </p>
+        </details>
+      </>}
     </Panel>
   )
 }
 
-function PackageOffer({ offer }: { offer: Offer }) {
+function ParkedOffer({ offer }: { offer: Offer }) {
+  return (
+    <Panel>
+      <div className="eyebrow"><span />PRE-RELEASE</div>
+      <h1>Download VELOX</h1>
+      <p>Signed evaluation APK · v{offer.name}<br />No account required.</p>
+      <ul className="reqs">
+        <li><Smartphone aria-hidden="true" />Android 10+</li>
+        <li><Cpu aria-hidden="true" />ARM64</li>
+        <li><MemoryStick aria-hidden="true" />2 GB+ RAM</li>
+      </ul>
+      <div className="notice">
+        <Clock3 aria-hidden="true" />
+        <div>
+          <b>Parked use only</b>
+          <br />
+          Keep the vehicle stationary during installation and use. This separate app cannot be
+          your Home launcher and does not receive stable updates.
+        </div>
+      </div>
+      <PackageOffer offer={offer} label="Download preview APK" />
+      <h2>Install the preview</h2>
+      <ol className="guide">
+        <li>Compare the file checksum and signing certificate with the values above.</li>
+        <li>Open the APK on your parked panel and follow the Android installation prompts.</li>
+        <li>Launch the preview from your apps list. Remove it in Android Settings after testing.</li>
+      </ol>
+      <p>Preview package · <code>{previewPackage}</code></p>
+    </Panel>
+  )
+}
+
+function PackageOffer({ offer, label }: { offer: Offer, label?: string }) {
   const [copy, setCopy] = useState('')
   return (
     <>
       <a className="button full" href={offer.url} download rel="noreferrer">
         <Arrow aria-hidden="true" />
-        Download APK · v{offer.name}
+        {label ?? 'Download APK · v' + offer.name}
       </a>
       <p>
         {(offer.size / 1_048_576).toFixed(1)} MiB ·{' '}

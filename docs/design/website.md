@@ -22,11 +22,15 @@ Let visitors reach Download and the theme preview directly. Explain the garage, 
 
 Keep the secondary pages lightweight. The scanner, account and garage have distinct loading states. Start the camera only when requested and stop it when the page is hidden, the scan completes or the visitor leaves. Avoid busy illustrations behind codes, email, error explanations or confirmation buttons.
 
+## Parked evaluation download
+
+An approved test build is a separate installation. Show its exact version, **Parked only** and Android minimum on Home. On Download, place the restriction before the button. Identify the package and size, display both SHA-256 digests and explain how to remove the app. Preserve access without an account. Keep stable installation advice and update settings off the evaluation panel. The public preview supports only a reviewed, version-specific GitHub link. The hosted site gives a verified stable release priority and shows no package if verification fails.
+
 ## Garage preview
 
 A white **2016 Honda Civic X 1.8 Oriel** and a silver **2007 Suzuki Cultus** give visitors a fast starting point. Retain an unspecified trim and fuel system for the Cultus. Both year and variant choices matter in overlapping generations. A catalog match cannot establish the accuracy of a mesh or the right to use a manufacturer logo.
 
-Label the two unapproved studies as work in progress. The local 2016–2018 Civic X study covers the 1.8 Oriel and unspecified trim. The local 2007 Cultus study covers unspecified trim only. For every other selection, show a [generic body-style preview](vehicle-catalog.md) such as “Generic hatchback preview”. Explain that the shape illustrates the body style and paint. Keep the selected vehicle identity separate from the artwork label in text and accessible descriptions. Recheck the label on changes to year, market, variant or saved selection.
+Label the three unapproved studies as work in progress. The local 2016–2018 Civic X study covers the 1.8 Oriel and unspecified trim. The local 2007 Cultus study covers unspecified trim only. The 2011 Corolla facelift study covers only the Pakistani XLi 1.3 VVT-i. For every other selection, show a [generic body-style preview](vehicle-catalog.md) such as “Generic hatchback preview”. Explain that the shape illustrates the body style and paint. Keep the selected vehicle identity separate from the artwork label in text and accessible descriptions. Recheck the label on changes to year, market, variant or saved selection.
 
 Show **Paint finish**, **Wheel faces** and **Text badge** alongside color. A badge is a removable make or model label over the image or 3D model. It leaves the artwork description visible. Apply wheel finishes only to the reviewed face ranges of a matching asset. Keep the wheels original and explain the limitation when verification fails. **Revert appearance** keeps year and variant changes. **Save preview** keeps one selection in the current browser until cleared or replaced. Existing saves start with original finishes and no badge.
 

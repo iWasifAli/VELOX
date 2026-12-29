@@ -1,5 +1,8 @@
 import { expect, test as base, type Page, type Route } from '@playwright/test'
 import { notice } from './releaseFixture'
+import { previewNotice } from './previewFixture'
+import { parkedSteps, publishedPreview } from './parkedSteps'
+import { parkedPreview } from '../src/parkedPreview'
 import { limits } from './usageFixture'
 import QRCode from 'qrcode'
 import { baseURL, fixture } from './environment'
@@ -171,7 +174,43 @@ test('a published APK exposes matching metadata and an account-free download', a
   ])
 })
 
+// Vite resolves the bundled manifest as a module. No server or APK is contacted.
+async function previewManifest(page: Page, value: unknown) {
+  await page.route('**/src/parked-preview.json*', route => route.fulfill({
+    contentType: 'application/javascript', body: 'export default ' + JSON.stringify(value),
+  }))
+}
+
+test('parked evaluation is opt-in and yields to stable or failed verification', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  if (!publishedPreview) await previewManifest(page, previewNotice)
+  const checkDownload = await parkedSteps(page, publishedPreview ?? parkedPreview(previewNotice)!)
+  let status: 'pending' | 'stable' | 'failure' = 'pending'
+  await page.route(baseURL + '/api/stable', route => {
+    if (status === 'failure') return route.fulfill({ status: 503 })
+    if (status === 'stable') return route.fulfill({ json: notice })
+    return route.fulfill({ contentType: 'application/json', body: 'null' })
+  })
+  await page.goto('/')
+  await expect(page.locator('.meta')).toContainText('Android 10+')
+  await expect(page.locator('.meta')).toContainText('v' + previewNotice.version)
+  await expect(page.locator('.meta')).toContainText('Parked only')
+  await page.getByRole('link', { name: 'Download APK', exact: true }).first().click()
+  const link = page.locator('a[download]')
+  await checkDownload()
+  status = 'stable'
+  await page.reload()
+  await expect(link).toHaveAttribute('href', notice.apkUrl)
+  await expect(page.getByText('Parked use only')).toHaveCount(0)
+  status = 'failure'
+  await page.reload()
+  await expect(page.getByText('Release could not be verified')).toBeVisible()
+  await expect(link).toHaveCount(0)
+  await expect(page.getByText('How do updates work?')).toHaveCount(0)
+})
+
 test('stable release excludes unavailable offers and rechecks on connectivity changes', async ({ page }) => {
+  await previewManifest(page, {})
   let calls = 0
   await page.route(baseURL + '/api/stable', route => {
     switch (++calls) {

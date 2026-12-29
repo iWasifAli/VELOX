@@ -29,6 +29,10 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { useRelease } from './useRelease'
+import { parkedPreview } from './parkedPreview'
+import metadata from './parked-preview.json'
+
+const preview = parkedPreview(metadata)
 
 const paints = [
   ['Velocity Blue', '#397bff', 'none'],
@@ -84,7 +88,8 @@ const themes = [
 const faq = [
   [
     'Which Android panels will VELOX support?',
-    'The target is an aftermarket Android 9 or newer head unit with a 64-bit ARM system, at least 2 GB of RAM and compatible graphics. All six themes and 3D are planned for 2 GB devices. Exact compatibility will be listed after hardware testing.',
+    (preview ? 'The parked preview requires Android 10+ on ARM64. ' : '') +
+      'The target is an aftermarket Android 9 or newer head unit with a 64-bit ARM system, at least 2 GB of RAM and compatible graphics. All six themes and 3D are planned for 2 GB devices. Exact compatibility will be listed after hardware testing.',
   ],
   [
     'Is VELOX free?',
@@ -96,7 +101,8 @@ const faq = [
   ],
   [
     'How will I install updates?',
-    'Install the first signed APK while parked. VELOX checks again when you reconnect and downloads eligible updates by default. When safely parked, start installation in Settings → App updates and approve any Android prompts.',
+    (preview ? 'The evaluation APK is separate and gets no stable updates. For stable releases, follow these steps. ' : '') +
+      'Install the first signed APK while parked. VELOX checks again when you reconnect and downloads eligible updates by default. When safely parked, start installation in Settings → App updates and approve any Android prompts.',
   ],
   [
     'What does the QR scanner do?',
@@ -149,12 +155,12 @@ function Hero({ paint, select }: { paint: number; select: (value: number) => voi
             <span>
               {typeof state === 'object' ? 'Version ' + state.name :
                 state === 'checking' ? 'Checking release…' :
-                state === 'pending' ? 'Pre-release' : 'Release unavailable'}
+                state === 'pending' ? (preview ? 'v' + preview.name : 'Pre-release') : 'Release unavailable'}
             </span>
             <i />
-            Android 9+
+            {state === 'pending' && preview ? 'Android 10+' : 'Android 9+'}
             <i />
-            Free &amp; open source
+            {state === 'pending' && preview ? 'Parked only' : 'Free & open source'}
           </div>
         </motion.div>
         <div className="paints" role="group" aria-label="Preview vehicle color">

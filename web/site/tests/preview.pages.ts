@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { existsSync } from 'node:fs'
+import { parkedSteps, publishedPreview } from './parkedSteps'
 
 test('static project routes survive refresh and load both models below /VELOX/', async ({ page, baseURL }) => {
   test.slow() // SwiftShader composites both real models and a fullscreen transition.
@@ -58,7 +59,7 @@ test('static project routes survive refresh and load both models below /VELOX/',
   expect(failures).toEqual([])
 })
 
-test('preview has no account, API, badge or APK credentials', async ({ page, baseURL }) => {
+test('static site limits downloads to the configured parked preview and keeps account services disabled', async ({ page, baseURL }) => {
   const external: string[] = []
   page.on('request', request => {
     if (new URL(request.url()).pathname.endsWith('/api/stable')) external.push('Unexpected release request')
@@ -74,9 +75,14 @@ test('preview has no account, API, badge or APK credentials', async ({ page, bas
     await expect(page.getByRole('button', { name: 'Service usage' })).toHaveCount(0)
     await expect(page).toHaveTitle(path === 'signup/' ? /Sign up/ : /Log in/)
   }
+  const checkDownload = publishedPreview && await parkedSteps(page, publishedPreview)
   await page.goto('./download/')
-  await expect(page.getByText(/signed APK isn’t available/)).toBeVisible()
-  await expect(page.locator('a[download]')).toHaveCount(0)
+  if (checkDownload) {
+    await checkDownload()
+  } else {
+    await expect(page.getByText(/signed APK isn’t available/)).toBeVisible()
+    await expect(page.locator('a[download]')).toHaveCount(0)
+  }
   await page.goto('./scan/#pair=' + 'x'.repeat(22))
   await expect(page.getByText(/pairing service is unavailable/)).toBeVisible()
   await expect(page).toHaveURL(baseURL + 'scan/')
