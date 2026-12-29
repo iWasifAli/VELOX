@@ -47,12 +47,15 @@ internal fun SpeechSettings(cockpit: Cockpit, choose: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Offline English", style = MaterialTheme.typography.titleMedium)
         Text("Android on-device speech takes priority. On panels without it, Vosk can run short local commands. " +
-            "Tap Voice to start or cancel. No wake listening.")
+            "Tap Voice to start or cancel. Wake listening is off by default.")
         if (pack.importing) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             TextButton(onClick = pack::cancelSetup) { Text("Cancel") }
         } else if (pack.installed) {
             Text("English fallback installed for this panel. Low memory may prevent use.")
+            Text("Try “volume down”, “volume up”, “silence music”, “sound back on”, “play music”, " +
+                "“stop music” to pause, “next track”, “dashboard” or “never mind”.")
+            if (!removing) WakeSettings(cockpit)
             if (removing) {
                 Button(onClick = { pack.update(true, cockpit::speechSettingsAllowed) }) {
                     Text("Confirm removal for all drivers")
@@ -87,6 +90,29 @@ internal fun SpeechSettings(cockpit: Cockpit, choose: () -> Unit) {
             }
             Text(notice, Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
                 style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun WakeSettings(cockpit: Cockpit) {
+    if (android.os.Build.VERSION.SDK_INT < 31) return
+    val screen by cockpit.screen.collectAsState()
+    var show by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { show = !show }) {
+        Text(if (show) "Hide wake options" else "Local wake phrase · Off")
+    }
+    if (!show) return
+    Text("Start a single session on Home. The microphone listens locally for up to five minutes. " +
+        "Say your phrase, wait for Listening, then give one offline command. Anyone nearby can speak. " +
+        "No audio is saved or sent. Tap Stop to turn the mic off.")
+    when {
+        !screen.phone.observed -> Text("Requires the Phone call indicator and working call detection.")
+        cockpit.navigation.active != null -> Text("Available after guidance ends.")
+        else -> WakePhrase.entries.forEach { phrase ->
+            OutlinedButton(onClick = { cockpit.startWake(phrase) }) {
+                Text("Listen for “${phrase.words}”")
+            }
         }
     }
 }

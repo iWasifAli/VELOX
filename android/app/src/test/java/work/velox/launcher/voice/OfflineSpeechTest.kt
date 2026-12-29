@@ -25,6 +25,11 @@ class OfflineSpeechTest {
         }
         assertEquals("cancel", offlineCommand(result("cancel")))
         assertEquals("unmute", offlineCommand(result("sound on")))
+        assertEquals("unmute", offlineCommand(result("sound back on")))
+        assertEquals("mute", offlineCommand(result("silence music")))
+        assertEquals("pause", offlineCommand(result("stop music")))
+        assertNull(offlineCommand(result("never stop music")))
+        assertNull(offlineCommand(result("never silence music")))
         assertNull(offlineCommand(result("no sound on")))
         assertNull(offlineCommand(result("sound on", 0.60)))
         for (phrase in listOf("never call", "don't play", "pause and play", "ask gemini mute",

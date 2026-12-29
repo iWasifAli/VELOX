@@ -12,7 +12,7 @@ import work.velox.launcher.LocalCommand
 import work.velox.launcher.localCommand
 
 // Full, high-confidence results only. This recognizer cannot activate providers, phone or apps.
-internal fun offlineCommand(raw: String): String? = runCatching {
+internal fun finalWords(raw: String, minimum: Double): String? = runCatching {
     require(raw.length in 1..8192)
     val result = JSONObject(raw)
     val words = result.getJSONArray("result")
@@ -20,17 +20,24 @@ internal fun offlineCommand(raw: String): String? = runCatching {
     val text = (0 until words.length()).joinToString(" ") {
         val token = words.getJSONObject(it)
         val confidence = token.get("conf") as Number
-        require(confidence.toDouble() in 0.85..1.0)
+        require(confidence.toDouble() in minimum..1.0)
         token.get("word") as String
     }
     require(text == result.get("text"))
-    when (text) {
+    text
+}.getOrNull()
+
+internal fun offlineCommand(raw: String): String? {
+    val text = finalWords(raw, 0.85) ?: return null
+    return when (text) {
         "home" -> "dashboard"
-        "sound on" -> "unmute"
+        "silence music" -> "mute"
+        "sound on", "sound back on" -> "unmute"
+        "stop music" -> "pause"
         "cancel", "never mind" -> "cancel"
         else -> text.takeIf { localCommand(it) !in listOf(null, LocalCommand.Maps) }
     }
-}.getOrNull()
+}
 
 internal fun speechHeadroom(availableMiB: Long, thresholdMiB: Long, low: Boolean) =
     !low && thresholdMiB > 0 && availableMiB - thresholdMiB >= 384

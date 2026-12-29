@@ -157,6 +157,7 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean) {
     val message = when {
         s.phone.busy -> s.status ?: s.phone.label
         s.listening && cockpit.offline.preparing -> "Loading English… Tap Voice to cancel"
+        s.listening && cockpit.offline.waiting != null -> "Mic on · Say “${cockpit.offline.waiting?.words}”"
         s.listening -> "Listening… Tap Voice to stop"
         assistant.processing -> "${assistant.providerLabel} · Tap Voice to cancel"
         else -> s.status

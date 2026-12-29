@@ -29,6 +29,8 @@ import work.velox.launcher.calls.*
 import work.velox.launcher.voice.OpenAiVoice
 import work.velox.launcher.voice.VoiceButton
 import work.velox.launcher.voice.VoiceKeyAction
+import work.velox.launcher.voice.WakePhrase
+import work.velox.launcher.voice.wakeAllowed
 import work.velox.launcher.sync.Category
 import work.velox.launcher.sync.PortableSettings
 import work.velox.launcher.sync.RemoteRecord
@@ -104,6 +106,7 @@ class Cockpit internal constructor(
     private var voice: SpeechRecognizer? = null
     private var voiceTimeout: Job? = null
     private var request = 0
+    private var wakeDriver: String? = null
     private var launch: ((Intent) -> Unit)? = null
 
     internal val navigation = work.velox.launcher.navigation.Navigation(app, this, viewModelScope)
@@ -222,6 +225,7 @@ class Cockpit internal constructor(
         if ((now.page == Page.Assistant || now.page == Page.Backups || now.page == Page.Apps ||
                 now.page == Page.Layout || now.page == Page.Garage) && !unlocked()) drive()
         if (now.listening && (!panel.microphoneGranted || !unlocked())) stopListening()
+        wakeDriver?.let { if (!wakeReady(it, phone)) stopListening() }
         assistant.tick()
         val motion = window.current(nowMs())
         if (!window.observing) origin = null
@@ -642,6 +646,7 @@ class Cockpit internal constructor(
 
     private fun stopListening(keepFuel: Boolean = false) {
         wheel.disarm()
+        wakeDriver = null
         offline.stop()
         if (!keepFuel) navigation.cancelFuel()
         assistant.close()
@@ -703,6 +708,45 @@ class Cockpit internal constructor(
             VoiceKeyAction.Cancel -> { cancelVoice(); true }
             VoiceKeyAction.Listen -> { press(Dock.Voice); true }
         }
+    }
+
+    private fun wakeReady(profile: String, phone: PhoneState): Boolean =
+        Build.VERSION.SDK_INT >= 31 && foreground && panel.microphoneGranted && offline.installed &&
+            !offline.importing && now.page == Page.Drive && drivers.cockpit === this &&
+            wakeAllowed(phone, calls.idle(phoneAccess()), profile == voiceProfile() &&
+                trips.screen.value.journal?.guest == false, navigation.active != null)
+
+    private fun wakeReady(profile: String) = wakeReady(profile, calls.sample(panel.audioMode, phoneAccess()))
+
+    internal fun startWake(phrase: WakePhrase) {
+        val profile = voiceProfile() ?: return
+        if (!speechSettingsAllowed() || offline.importing || !offline.installed) return
+        drive()
+        if (!wakeReady(profile)) return notify("Wake off · Check phone and microphone access")
+        val started = ++request
+        val deadline = nowMs() + 5 * 60_000L
+        wakeDriver = profile
+        now = now.copy(listening = true, parkedHome = false)
+        fun allowed() = request == started && wakeDriver == profile && nowMs() < deadline && wakeReady(profile)
+        voiceTimeout = viewModelScope.launch {
+            delay(5 * 60_000L)
+            if (request == started) {
+                stopListening()
+                notify("Wake off · Time limit")
+            }
+        }
+        offline.listen(::allowed, ::cancelVoice, { text ->
+            if (started != request) return@listen
+            val valid = allowed()
+            stopListening()
+            // This path cannot activate a provider, approve a proposal, or open another app.
+            val command = text?.let(::localCommand)
+            when {
+                !valid || !wakeReady(profile) || text == "cancel" -> notify("Wake off")
+                command == null || command == LocalCommand.Maps -> notify("Wake off · Use the dock")
+                else -> performVoice(command)
+            }
+        }, wake = phrase)
     }
 
     private fun listen() {

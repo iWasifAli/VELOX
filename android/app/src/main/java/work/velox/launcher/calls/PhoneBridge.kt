@@ -46,6 +46,10 @@ internal class PhoneBridge(private val context: Context) {
     private fun managed(access: PhoneAccess): Boolean? =
         if (access.observe) available { telecom?.isInManagedCall } else null
 
+    // Covers self-managed calls too. An unobservable service cannot authorize wake listening.
+    @SuppressLint("MissingPermission")
+    fun idle(access: PhoneAccess) = access.observe && available { telecom?.isInCall } == false
+
     fun sample(mode: Int?, access: PhoneAccess): PhoneState {
         val hint = when {
             Build.VERSION.SDK_INT >= 33 && mode == AudioManager.MODE_CALL_REDIRECT -> AudioHint.Call
