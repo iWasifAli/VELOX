@@ -23,12 +23,27 @@ class PhonePolicyTest {
 
     @Test fun setupAndBluetoothNeverDependOnPhoneStatePermission() {
         val offline = allowed.copy(telecom = false, granted = false, optedIn = false)
-        assertTrue(offline.configure(parked = true, busy = false))
-        assertFalse(offline.configure(parked = false, busy = false))
-        assertFalse(offline.configure(parked = true, busy = true))
+        assertTrue(offline.configure(editable = true, busy = false))
+        assertFalse(offline.configure(editable = false, busy = false))
+        assertFalse(offline.configure(editable = true, busy = true))
         assertFalse(offline.copy(driver = null).configure(true, false))
         assertFalse(offline.copy(unlocked = false).configure(true, false))
         assertFalse(offline.copy(foreground = false).configure(true, false))
+    }
+
+    @Test fun aManagedCallBeforeTheNextPollBlocksEditsEvenInNormalAudioMode() {
+        var fresh = PhoneState(AudioHint.Normal)
+        fun editable(previous: PhoneState) = editorAudioFree(previous.managed) { fresh }
+        val idle = fresh
+        assertTrue(editable(idle))
+        fresh = PhoneState(AudioHint.Normal, managed = true, observed = true)
+        assertFalse(editable(idle))
+        val active = fresh
+        fresh = idle
+        assertFalse(editable(active))
+        assertTrue(editable(idle))
+        fresh = PhoneState(AudioHint.Ringtone)
+        assertFalse(editable(idle))
     }
 
     @Test fun modeHintsNeverClaimADirectCallControl() {
@@ -56,7 +71,7 @@ class PhonePolicyTest {
         assertFalse(active.startsAfter(active))
     }
 
-    @Test fun onlyExplicitPhoneCommandsOpenTheParkedTools() {
+    @Test fun onlyExplicitPhoneCommandsOpenThePhoneTools() {
         for (text in listOf(" Open phone! ", "open dialer", "Bluetooth settings", "phone controls"))
             assertEquals(PhoneRequest.Tools, phoneRequest(text))
         for (text in listOf("call Sam", "dial 12345", "redial", "call", "phone Alice"))

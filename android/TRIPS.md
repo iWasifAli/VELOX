@@ -1,10 +1,10 @@
 # Local trips and parking
 
-Open **Settings → Trips and parking** after confirming that the car is parked. Each [local driver](DRIVERS.md) has a separate journal. Set a driver PIN before sharing this panel. Anyone with panel access can select a driver without a PIN. Guest trips are temporary.
+Open **Settings → Trips and parking**. The journal and timer work without GPS. Each [local driver](DRIVERS.md) has a separate journal. Set a driver PIN before sharing this panel. Anyone with panel access can select a driver without a PIN. Guest trips are temporary.
 
 ## During a drive
 
-Start a trip without choosing a destination, or select **Start trip and save summary** in the [offline route preview](MAPS.md). When summary saving is off, choose **Start temporary trip** instead. Ending guidance keeps the trip active. Tap **Done** to see distance and elapsed time above the instruments. Speed remains supplemental. Select metric or imperial units in Settings. Finish the trip from the same parked page. A brief stop or lost GPS does not finish it.
+Start a trip without choosing a destination, or select **Start trip and save summary** in the [offline route preview](MAPS.md). When summary saving is off, choose **Start temporary trip** instead. Ending guidance keeps the trip active. Tap **Done** to see distance and elapsed time above the instruments. Speed remains supplemental. Select metric or imperial units in Settings. Finish the trip from the same page. A brief stop or lost GPS does not finish it.
 
 Distance integrates successive reliable GPS speeds using elapsed time. The timer continues during gaps, but missing readings, an interval over two seconds or leaving the foreground break the distance segment. An asterisk means partial distance. A new fix starts a fresh segment without bridging the missing interval. If you use an external map, VELOX loses the foreground and cannot measure that segment.
 
@@ -14,15 +14,15 @@ Personal summaries are enabled by default. Turn them off between trips to keep f
 
 The journal stores encrypted rows in a local Room database. Android Keystore holds the key. A temporary trip remains available if the journal cannot open. Temporary drives have no saved summary, parking spot or recovery checkpoint. A failed write remains visible with a retry action. Never assume a pending change survived a restart.
 
-When saving is enabled, the app writes recovery checkpoints at the start of a drive, every 15 seconds while visible and on focus loss. After a restart, review the interrupted drive while parked and choose resume or finish. The duration excludes the unknown time since the last checkpoint. Finalizing a drive replaces the checkpoint atomically. Mark favorites and remove entries individually or clear completed drives. Counts and distance totals use the retained summaries.
+When saving is enabled, the app writes recovery checkpoints at the start of a drive, every 15 seconds while visible and on focus loss. After a restart, review the interrupted drive and choose resume or finish. The duration excludes the unknown time since the last checkpoint. Finalizing a drive replaces the checkpoint atomically. Mark favorites and remove entries individually or clear completed drives. Counts and distance totals use the retained summaries.
 
 **Preview sharing** shows the exact one-line card. It contains only distance, a partial indicator when needed and duration. It omits dates, places, driver details, vehicle identity and coordinates. Selecting **Choose where to share** opens Android's share sheet for a separate recipient choice.
 
 ## Saved destinations and exact tracks
 
-Save a named destination from your parking spot or the offline route planner while parked. Review or remove it under **Saved destinations**. A destination has its own copy of the coordinates, so clearing parking leaves saved destinations intact. A guest can only keep temporary destinations in memory until that session closes. This panel accepts up to 256 destinations per driver.
+Save a named destination from your parking spot or the offline route planner. Review or remove it under **Saved destinations**. A destination has its own copy of the coordinates, so clearing parking leaves saved destinations intact. A guest can only keep temporary destinations in memory until that session closes. This panel accepts up to 256 destinations per driver.
 
-For a personal drive, keep summaries enabled, start a trip, then choose **Record this trip’s GPS track** while parked. This stores precise coordinates and times, including possible home and work locations. **Recording GPS** appears above the instruments. VELOX samples reliable positions at most once every ten seconds while visible and unlocked. Gaps in GPS reception leave gaps in the track. The app never constructs missing locations. Recording ends on **Stop recording**, loss of foreground or precise location access, locking, a restart or trip completion. Resuming a drive requires a fresh recording choice. Stopping keeps the samples already taken. Check the journal for storage errors.
+For a personal drive, keep summaries enabled, start a trip, then choose **Record this trip’s GPS track** with precise location enabled. This stores precise coordinates and times, including possible home and work locations. **Recording GPS** appears above the instruments. VELOX samples reliable positions at most once every ten seconds while visible and unlocked. Gaps in GPS reception leave gaps in the track. The app never constructs missing locations. Recording ends on **Stop recording**, loss of foreground or precise location access, locking, a restart or trip completion. Resuming a drive requires a fresh recording choice. Stopping keeps the samples already taken. Check the journal for storage errors.
 
 **GPS segments** lets you review the exact positions and times or delete recordings without deleting summaries. The app saves up to 128 positions per new segment and up to 128 segments per driver. Recording stops at that limit. Free space by removing segments after finishing the drive. Deleting a completed trip removes its local segments. Deleting all history also removes independent restored segments and keeps any active or interrupted trip. Parking, destinations, pending backups and cloud copies have their own removal controls.
 

@@ -4,11 +4,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.*
 import org.junit.Test
+import work.velox.launcher.garage.*
 import work.velox.launcher.scenes.DriveScene
 import work.velox.launcher.sync.Category
 import work.velox.launcher.sync.PortableSettings
 
 class AppearanceTest {
+    @Test fun lockedDashboardNeverRendersTheSavedCarOrPlate() {
+        val car = Choice(
+            Series("Toyota", "Corolla", "X", "local", 2011, 2011, emptyList(), emptyList(), "sedan"),
+            2011, plate = NumberPlate("ABC 123", PlateRegion.Punjab)
+        )
+        val dashboard = Screen(garage = Garage().save(car), unlocked = true)
+        assertEquals(car, dashboard.displayCar)
+        assertNull(dashboard.copy(unlocked = false).displayCar)
+    }
+
     @Test fun textAndControlPairsMeetContrastAcrossAllTwelvePalettes() {
         fun check(a: Color, b: Color) {
             val x = a.luminance() + .05f
@@ -23,9 +34,25 @@ class AppearanceTest {
                 check(primary, background)
                 check(primary, surface)
                 check(onPrimary, primary)
+                check(secondary, background)
+                check(onSecondary, secondary)
                 check(onSecondaryContainer, secondaryContainer)
+                check(onSurfaceVariant, surfaceContainerHighest)
+                check(onSurface, surfaceContainerLowest)
+                check(onSurface, surfaceContainerHighest)
             }
         }
+    }
+
+    @Test fun scalePositionsUseTheSelectedUnitAndNeverInventAMissingReading() {
+        assertNull(DialScale.Metric.position(Motion()))
+        assertEquals(0f, DialScale.Metric.position(Motion(0f))!!, 0f)
+        // Halfway around the dial is 120 km/h or 60 mph, respectively.
+        assertEquals(.5f, DialScale.Metric.position(Motion(33.33333f))!!, .0001f)
+        assertEquals(.5f, DialScale.Imperial.position(Motion(26.8224f))!!, .0001f)
+        // A value beyond the printed scale has a digital readout only.
+        assertNull(DialScale.Imperial.position(Motion(70f)))
+        assertEquals("157", Motion(70f).displaySpeed(true))
     }
 
     @Test fun applyingOnlyTouchesTheDesignOnTheLatestLayout() {

@@ -44,7 +44,7 @@ internal fun offlineCommand(raw: String, extended: Boolean = false, appReview: B
     }
 }
 
-// A second, narrow decoder may recover only the parked Home proposal. Both
+// A second, narrow decoder may recover only the Home proposal. Both
 // transcripts must independently name Home. Never infer an arbitrary place.
 internal val homeGrammar = org.json.JSONArray(listOf(
     "open map and set navigation to home", "open maps and set navigation to home",

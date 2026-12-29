@@ -56,8 +56,8 @@ internal fun Layout.replacePin(previous: String, replacement: String): Layout {
 
 internal fun Layout.restoreDock() = copy(order = Dock.entries, pins = emptyList())
 
-internal fun mayLaunchApp(page: Page, parked: Boolean, unlocked: Boolean, current: Boolean, listening: Boolean) =
-    page == Page.Apps && parked && unlocked && current && !listening
+internal fun mayLaunchApp(page: Page, editable: Boolean, unlocked: Boolean, current: Boolean, listening: Boolean) =
+    page == Page.Apps && editable && unlocked && current && !listening
 
 // A one-row header reserves the next 48 dp for navigation. Keep enough room for an
 // entire review and its cancel control or offer only cancellation on this screen.

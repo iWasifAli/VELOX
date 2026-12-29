@@ -36,7 +36,7 @@ internal class Diagnostics(
     fun cancel() = pending.set(null)
 
     // Only an explicit, one-use review can authorize the caller's chosen destination.
-    // Eligibility must include current parked, unlocked, foreground and driver state.
+    // Eligibility must include current unlocked, foreground and driver state.
     fun export(report: DiagnosticReport, eligible: () -> Boolean, write: (ByteArray) -> Unit): Boolean {
         if (pending.get() !== report) return false
         try {

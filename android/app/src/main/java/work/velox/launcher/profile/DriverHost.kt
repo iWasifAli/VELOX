@@ -90,10 +90,10 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
         }
     }
 
-    private fun replace(driver: Driver?) {
+    private fun replace(driver: Driver?, initialPage: work.velox.launcher.Page? = null) {
         epoch++
         release(cockpit)
-        cockpit = Cockpit(app, this, driver)
+        cockpit = Cockpit(app, this, driver, initialPage)
     }
 
     override fun onCleared() {
@@ -110,7 +110,9 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
             try {
                 val state = withContext(Dispatchers.IO) { store.cleanup(store.load()) }
                 roster = state
-                if (initial && start == epoch) state.onStart()?.let(::replace)
+                if (initial && start == epoch) state.onStart()?.let { driver ->
+                    replace(driver, cockpit.initialPage())
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

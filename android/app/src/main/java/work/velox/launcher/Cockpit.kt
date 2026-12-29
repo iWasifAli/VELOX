@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import work.velox.launcher.garage.Catalog
 import work.velox.launcher.garage.Garage
-import work.velox.launcher.garage.parkedPreview
+import work.velox.launcher.garage.homePreview
 import work.velox.launcher.audio.SoundTuning
 import work.velox.launcher.calls.*
 import work.velox.launcher.voice.OpenAiVoice
@@ -77,7 +77,8 @@ data class Screen(
     val callIndicator: Boolean = false,
     val wheelVoice: Boolean? = null,
     val wheelSaveFailed: Boolean = false,
-    val parkedHome: Boolean = false,
+    val liveHome: Boolean = false,
+    val offerSetup: Boolean = false,
     val reviewedFavorite: String? = null
 ) {
     val preferredMaps get() = applications.singleOrNull {
@@ -89,8 +90,10 @@ data class Screen(
 class Cockpit internal constructor(
     app: Application,
     internal val drivers: work.velox.launcher.profile.DriverHost,
-    internal val driver: work.velox.launcher.profile.Driver?
+    internal val driver: work.velox.launcher.profile.Driver?,
+    initialPage: Page? = null
 ) : AndroidViewModel(app) {
+    private val startup = InitialPage(initialPage?.takeIf { driver?.protected == false })
     internal val owner = driver?.id
     private val panel = Panel(app)
     private val calls = PhoneBridge(app)
@@ -113,8 +116,6 @@ class Cockpit internal constructor(
         set(value) { state.value = value }
 
     private var foreground = false
-    private var confirmed = false
-    private var pending = Page.Settings
     private val welcome = Welcome()
     private var origin: Location? = null
     private var stopGps: (() -> Unit)? = null
@@ -150,7 +151,10 @@ class Cockpit internal constructor(
             val enabled = preferences.voiceButton()
             now = now.copy(wheelVoice = enabled)
         }
-        if (owner != null) viewModelScope.launch { welcome.loaded(preferences.needsWelcome()) }
+        if (owner != null) viewModelScope.launch {
+            welcome.loaded(preferences.needsWelcome())
+            now = now.copy(offerSetup = welcome.visible)
+        }
         if (owner != null) viewModelScope.launch {
             preferences.callIndicator.collect { now = now.copy(callIndicator = it) }
         }
@@ -221,6 +225,7 @@ class Cockpit internal constructor(
         wheel.reset(SystemClock.uptimeMillis())
         foreground = true
         launch = start
+        startup.take()?.let(::open)
         stopGps = panel.observeGps { fix ->
             if (!foreground) return@observeGps
             val sample = fix?.sample(origin?.distanceTo(fix) ?: 0f)
@@ -283,7 +288,6 @@ class Cockpit internal constructor(
         if (navigation.active != null || now.page == Page.Route) {
             if (!panel.locationGranted || !unlocked()) {
                 navigation.pause()
-                if (now.page == Page.Route) drive()
             } else navigation.tick(nowMs())
         }
         val accessible = unlocked()
@@ -309,12 +313,12 @@ class Cockpit internal constructor(
         val motion = window.current(nowMs())
         if (!window.observing) origin = null
         val busy = phone.busy
-        if (now.page.mustReturnToDrive(motion.stationary, busy)) drive()
+        if (now.page.mustReturnToDrive(busy)) drive()
         if (busy && now.listening) stopListening()
         scenes.tick()
         now = now.copy(
             motion = motion, preciseLocation = panel.locationGranted, unlocked = accessible,
-            parkedHome = now.page == Page.Drive && now.parkedHome && previewAllowed(motion, busy),
+            liveHome = now.page == Page.Drive && previewAllowed(busy),
             // Keep Pause accessible for cancelling a pending return. The track
             // strip separately reports whether any music is actually playing.
             playing = if (music.screen.value.local) music.screen.value.playRequested || music.resumePending
@@ -333,33 +337,33 @@ class Cockpit internal constructor(
         }
     }
 
-    private fun previewAllowed(motion: Motion, busy: Boolean) = parkedPreview(
-        confirmed || now.parkedHome, foreground && panel.locationGranted && drivers.cockpit === this,
-        unlocked(), motion, busy, now.listening, navigation.active != null, now.layout.reducedMotion
+    private fun previewAllowed(busy: Boolean) = homePreview(
+        foreground && drivers.cockpit === this, unlocked(), busy, now.listening,
+        navigation.active != null, now.layout.reducedMotion
     )
 
     fun drive() {
+        startup.cancel()
         greetingPlayer.stop()
         offline.cancelSetup()
         if (navigation.active == null) navigation.pause()
         scenes.cancelRequests()
         if (now.page == Page.Sound) tuning.cancelPreview()
-        // Closing Settings always revokes editing rights. Only the parked display may survive.
-        val showVehicle = confirmed && previewAllowed(window.current(nowMs()), panel.busy)
-        confirmed = false
         trips.clearPosition()
         stopListening()
-        now = now.copy(page = Page.Drive, parkedHome = showVehicle, reviewedFavorite = null)
+        now = now.copy(page = Page.Drive, liveHome = previewAllowed(panel.busy), reviewedFavorite = null)
     }
 
-    private fun canEdit() = foreground && unlocked() && drivers.cockpit === this && panel.locationGranted &&
-        !panel.busy && window.current(nowMs()).stationary
+    // Access follows the current foreground session. GPS is only an input to
+    // location features and can disappear without discarding someone's edits.
+    private fun canEdit() = foreground && unlocked() && drivers.cockpit === this && !now.listening &&
+        editorAudioFree(panel.managedCall) { calls.sample(panel.audioMode, phoneAccess()) }
 
-    internal fun driversAllowed() = now.page == Page.Profiles && confirmed && canEdit() &&
-        !now.listening
+    internal fun initialPage() = now.page.takeIf { driver == null && canEdit() }
 
-    internal fun routeEditorAllowed() = now.page == Page.Route && confirmed && canEdit() &&
-        unlocked() && !now.listening && drivers.cockpit === this
+    internal fun driversAllowed() = now.page == Page.Profiles && canEdit()
+
+    internal fun routeEditorAllowed() = now.page == Page.Route && canEdit()
 
     private fun routeAvailable() = now.page == Page.Drive && foreground && !panel.busy &&
         !assistant.state.value.active && panel.locationGranted && unlocked() &&
@@ -369,12 +373,11 @@ class Cockpit internal constructor(
 
     internal fun fuelAllowed() = drivers.cockpit === this && panel.microphoneGranted && routeAvailable()
 
-    fun musicAllowed() = now.page == Page.Library && confirmed && canEdit() && !now.listening
+    fun musicAllowed() = now.page == Page.Library && canEdit()
 
-    internal fun regionsAllowed() = now.page == Page.Regions && confirmed && canEdit() && unlocked() &&
-        drivers.cockpit === this && !now.listening && !calls.sample(panel.audioMode, phoneAccess()).busy
+    internal fun regionsAllowed() = now.page == Page.Regions && canEdit()
 
-    internal fun sceneEditorAllowed() = now.page == Page.Scenes && confirmed && canEdit() && !now.listening
+    internal fun sceneEditorAllowed() = now.page == Page.Scenes && canEdit()
 
     internal fun suggestionAllowed(origin: Page): Boolean {
         val editor = when (origin) {
@@ -383,20 +386,17 @@ class Cockpit internal constructor(
             else -> false
         }
         return editor && owner != null && trips.screen.value.journal?.guest == false &&
-            navigation.active == null && !assistant.state.value.active && now.status == null &&
-            !calls.sample(panel.audioMode, phoneAccess()).busy
+            navigation.active == null && !assistant.state.value.active && now.status == null
     }
 
-    internal fun canUseScene() = foreground && unlocked() && drivers.cockpit === this && !panel.busy &&
-        !now.listening && !assistant.state.value.active && (now.page == Page.Drive || sceneEditorAllowed())
+    internal fun canUseScene() = (now.page == Page.Drive || now.page == Page.Scenes) &&
+        !assistant.state.value.active && canEdit()
 
-    private fun soundAllowed() = foreground && unlocked() && drivers.cockpit === this &&
-        owner != null && SoundTuning.active(owner) === tuning && trips.screen.value.journal?.guest != true &&
-        !panel.busy && !now.listening && !assistant.state.value.active &&
-        !calls.sample(panel.audioMode, phoneAccess()).busy
+    private fun soundAllowed() = owner != null && SoundTuning.active(owner) === tuning &&
+        trips.screen.value.journal?.guest != true && !assistant.state.value.active && canEdit()
 
     internal fun soundPinEditorAllowed(origin: Page) = (origin == Page.Sound || origin == Page.Scenes) &&
-        now.page == origin && confirmed && canEdit() && soundAllowed()
+        now.page == origin && soundAllowed()
 
     internal fun recallPinnedSound(id: String, revision: Int) {
         if (now.page != Page.Drive || navigation.active != null || !soundAllowed()) return
@@ -413,7 +413,7 @@ class Cockpit internal constructor(
         else -> tuning.recall(id)
     }
 
-    fun openFactorySound() = parked {
+    fun openFactorySound() = edit {
         tuning.cancelPreview()
         launch?.invoke(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS))
     }
@@ -441,42 +441,46 @@ class Cockpit internal constructor(
         { !panel.busy }
     )
 
-    fun passengersAllowed() = now.page == Page.Passengers && confirmed && canEdit() && !now.listening
+    fun passengersAllowed() = now.page == Page.Passengers && canEdit()
 
     fun endPassengers() = passengers.stop()
 
-    fun linkAllowed() = now.page == Page.Account && confirmed && canEdit() && !now.listening
+    fun linkAllowed() = now.page == Page.Account && canEdit()
 
-    fun updateAllowed() = now.page == Page.Updates && confirmed && canEdit() && !now.listening
+    fun updateAllowed() = now.page == Page.Updates && canEdit()
 
-    fun parked(action: () -> Unit) {
-        if (confirmed && canEdit()) action() else {
+    fun edit(action: () -> Unit) {
+        if (now.page != Page.Drive && now.page != Page.Location && canEdit()) action() else {
             drive()
-            notify("Park safely to use this control")
+            notify("Reopen this control to try again")
         }
     }
 
-    internal fun welcomeAllowed() = now.page == Page.Welcome && confirmed && canEdit() &&
-        drivers.cockpit === this && voiceProfile() != null && !now.listening
+    internal fun welcomeAllowed() = now.page == Page.Welcome && canEdit() && voiceProfile() != null
 
     private fun showPage(page: Page) {
-        if (!unlocked() || drivers.cockpit !== this) return drive()
-        if (page == Page.Sound && !soundAllowed()) return drive()
-        if (page != Page.Settings && page != Page.Welcome) {
-            now = now.copy(page = page, parkedHome = false)
-            return
-        }
-        if (!confirmed || !canEdit()) return drive()
-        val target = welcome.destination(page, drivers.cockpit === this && voiceProfile() != null)
+        val allowed = if (page == Page.Sound) soundAllowed() else canEdit()
+        if (!allowed) return drive()
+        val target = welcome.destination(page, voiceProfile() != null)
         if (target == Page.Drive) {
             drive()
             notify("Select and unlock a driver to use setup")
-        } else now = now.copy(page = target, parkedHome = false)
+        } else now = now.copy(page = target, liveHome = false)
     }
 
     internal fun finishWelcome(settings: Boolean) {
         if (!welcomeAllowed()) return drive()
+        saveSetupDismissal()
         if (settings) showPage(Page.Settings) else drive()
+    }
+
+    internal fun dismissSetup() {
+        if (now.page == Page.Settings && canEdit() && voiceProfile() != null) saveSetupDismissal()
+    }
+
+    private fun saveSetupDismissal() {
+        welcome.dismiss()
+        now = now.copy(offerSetup = false)
         viewModelScope.launch {
             if (!preferences.dismissWelcome() && drivers.cockpit === this@Cockpit && foreground) {
                 notify("Could not save this choice. Setup may appear again.")
@@ -501,37 +505,23 @@ class Cockpit internal constructor(
         if (!foreground) return
         navigation.silence()
         stopListening()
-        val next = when {
-            !panel.locationGranted -> Page.Location
-            confirmed -> page
-            else -> Page.Parking
-        }
-        val busy = panel.busy
-        if (next.mustReturnToDrive(window.current(nowMs()).stationary, busy)) {
+        if (page.mustReturnToDrive(panel.busy)) {
             drive()
-            notify(if (busy) "Available after the call" else "Park safely and wait for 15 seconds of steady GPS")
+            notify("Available after the call")
             return
         }
-        if (next == Page.Parking) pending = page
-        if (next == Page.Location) confirmed = false
-        showPage(next)
+        showPage(page)
     }
+
+    internal val hasLocation get() = panel.locationGranted
 
     fun requestLocation(launchPermission: () -> Unit) {
         if (!foreground || !unlocked() || now.page != Page.Location) return
         drive()
-        if (!panel.busy && !panel.locationGranted) launchPermission()
+        if (canEdit() && !panel.locationGranted) launchPermission()
     }
 
-    fun confirmParked() {
-        if (now.page == Page.Parking && canEdit()) {
-            stopListening()
-            confirmed = true
-            showPage(pending)
-        } else drive()
-    }
-
-    fun save(update: (Layout) -> Layout) = parked {
+    fun save(update: (Layout) -> Layout) = edit {
         viewModelScope.launch {
             try {
                 scenes.manual(preferences.save(update))
@@ -541,12 +531,11 @@ class Cockpit internal constructor(
         }
     }
 
-    private fun garageAllowed() = now.page == Page.Garage && confirmed && canEdit() && unlocked() &&
-        drivers.cockpit === this && !now.listening && !calls.sample(panel.audioMode, phoneAccess()).busy
+    private fun garageAllowed() = now.page == Page.Garage && canEdit()
 
-    fun editGarage(change: (Garage) -> Garage) = parked {
-        val catalog = now.catalog ?: return@parked
-        if (!garageAllowed()) return@parked
+    fun editGarage(change: (Garage) -> Garage) = edit {
+        val catalog = now.catalog ?: return@edit
+        if (!garageAllowed()) return@edit
         viewModelScope.launch {
             try {
                 preferences.editGarage(catalog, change) {
@@ -595,7 +584,7 @@ class Cockpit internal constructor(
     internal fun sceneTripAllowed() = journalAccess(Page.Scenes)
 
     private fun journalAccess(expected: Page) = now.page.journalAccess(
-        expected, drivers.cockpit === this && confirmed && canEdit() && !now.listening, !unlocked()
+        expected, canEdit(), !unlocked()
     )
 
     fun finishTrip() {
@@ -614,14 +603,14 @@ class Cockpit internal constructor(
     )
 
     internal fun phoneAllowed() = phoneAccess().configure(
-        drivers.cockpit === this && now.page == Page.Phone && confirmed && canEdit() && !now.listening, panel.busy
+        now.page == Page.Phone && canEdit(), panel.busy
     )
 
     internal fun phoneSetup(action: () -> Unit) {
-        if (phoneAllowed() && !calls.sample(panel.audioMode, phoneAccess()).busy) action()
+        if (phoneAllowed()) action()
         else {
             drive()
-            notify("Park safely and unlock the driver profile to use phone settings")
+            notify("Unlock your driver profile after the call to use phone settings")
         }
     }
 
@@ -653,30 +642,29 @@ class Cockpit internal constructor(
         notify(if (requested) "Call controls requested" else "Use the factory phone controls")
     }
 
-    fun homeSettings() = parked { launch?.invoke(panel.homeSettings()) }
+    fun homeSettings() = edit { launch?.invoke(panel.homeSettings()) }
 
     internal fun favoritesVisible() = foreground && drivers.cockpit === this && now.page == Page.Drive &&
         navigation.active == null && !now.listening && !assistant.state.value.active && unlocked()
 
     internal fun reviewFavorite(component: String) {
         if (!favoritesVisible() || component !in now.layout.pins) return
-        // Opening a favorite never launches an arbitrary app on return from a parking prompt.
+        // Review the latest installed target before dispatching a favorite.
         open(Page.Apps)
-        if (now.page == Page.Parking || now.page == Page.Apps) now = now.copy(reviewedFavorite = component)
+        if (now.page == Page.Apps) now = now.copy(reviewedFavorite = component)
     }
 
     fun select(link: AppLink) {
-        if (!mayLaunchApp(now.page, confirmed && canEdit(), unlocked(), drivers.cockpit === this, now.listening))
+        if (!mayLaunchApp(now.page, canEdit(), unlocked(), drivers.cockpit === this, now.listening))
             return drive()
         if (link !in now.applications) return notify("App unavailable")
         val intent = panel.installedApp(link)
         if (intent != null) {
-            if (!mayLaunchApp(now.page, confirmed && canEdit(), unlocked(), drivers.cockpit === this, now.listening) ||
-                calls.sample(panel.audioMode, phoneAccess()).busy) return drive()
+            if (!mayLaunchApp(now.page, canEdit(), unlocked(), drivers.cockpit === this, now.listening)) return drive()
             launch?.invoke(intent)
         } else {
             now = now.copy(applications = now.applications - link)
-            notify("App unavailable. Choose another app while parked.")
+            notify("App unavailable. Choose another app.")
         }
     }
 
@@ -697,7 +685,7 @@ class Cockpit internal constructor(
             else {
                 val selected = now.preferredMaps
                 val intent = selected?.let(panel::app)
-                if (intent == null) notify("Map app unavailable. Choose one while parked")
+                if (intent == null) notify("Map app unavailable. Choose one")
                 else launch?.invoke(intent)
             }
             return
@@ -728,8 +716,8 @@ class Cockpit internal constructor(
     internal fun voiceProfile(): String? =
         if (!unlocked() || trips.screen.value.journal?.guest == true) null else owner
 
-    internal fun voiceSettingsAllowed(owner: String) = now.page == Page.Assistant && confirmed &&
-        drivers.cockpit === this && canEdit() && !now.listening && voiceProfile() == owner
+    internal fun voiceSettingsAllowed(owner: String) = now.page == Page.Assistant &&
+        canEdit() && voiceProfile() == owner
 
     internal fun onlineAllowed(owner: String, requireLock: Boolean) =
         now.page == Page.Drive && drivers.cockpit === this && foreground && !now.listening &&
@@ -778,8 +766,7 @@ class Cockpit internal constructor(
         now = now.copy(listening = false)
     }
 
-    internal fun speechSettingsAllowed() = now.page == Page.Settings && confirmed && canEdit() &&
-        voiceProfile() != null && drivers.cockpit === this && !now.listening
+    internal fun speechSettingsAllowed() = now.page == Page.Settings && canEdit() && voiceProfile() != null
 
     internal fun speechArchive() {
         if (speechSettingsAllowed()) launch?.invoke(Intent(Intent.ACTION_VIEW,
@@ -839,14 +826,13 @@ class Cockpit internal constructor(
 
     private fun canSend(review: QuickReview): Boolean =
         appReview === review && review.current(nowMs()) && owner != null && onlineAllowed(owner, false) &&
-            canEdit() && !drivers.busy && navigation.active == null && !assistant.state.value.active
+            !drivers.busy && navigation.active == null && !assistant.state.value.active
 
     private fun reviewApp(command: QuickVoice) {
         if (owner == null || !onlineAllowed(owner, false)) return notify("Select and unlock your driver profile")
         if (navigation.active != null) return notify("End guidance before opening another app")
-        if (!canEdit()) return notify("Park safely and wait for 15 seconds of steady GPS")
         // Only resolve the handler here. No saved place is opened or shared before confirmation.
-        val preview = resolveQuickVoice(getApplication(), command, "Home", true, preview = true)
+        val preview = resolveQuickVoice(getApplication(), command, "Home", canEdit(), preview = true)
         if (preview.intent == null) return notify(preview.message)
         appReview = QuickReview(command, preview, nowMs())
     }
@@ -901,7 +887,7 @@ class Cockpit internal constructor(
         val deadline = nowMs() + 5 * 60_000L
         pulse = work.velox.launcher.voice.VoicePulse()
         wakeDriver = profile
-        now = now.copy(listening = true, parkedHome = false)
+        now = now.copy(listening = true, liveHome = false)
         fun allowed() = request == started && wakeDriver == profile && nowMs() < deadline && wakeReady(profile)
         voiceTimeout = viewModelScope.launch {
             delay(5 * 60_000L)
@@ -939,11 +925,11 @@ class Cockpit internal constructor(
         val profile = voiceProfile()
         val system = systemSpeech()
         if (!system && !offline.installed) {
-            notify("Install offline English in parked Settings or use the dock")
+            notify("Install offline English in Settings or use the dock")
             return
         }
         if (!panel.microphoneGranted) {
-            notify("Allow voice in Settings while parked")
+            notify("Allow voice in Settings")
             return
         }
         val started = ++request
@@ -985,7 +971,7 @@ class Cockpit internal constructor(
                     }
                     command != null -> performVoice(command)
                     phone == PhoneRequest.Tools -> open(Page.Phone)
-                    phone == PhoneRequest.NoDial -> notify("Choose a recipient in the phone app while parked")
+                    phone == PhoneRequest.NoDial -> notify("Choose a recipient in the phone app")
                     profile != null && local != null && scenes.hear(local) -> Unit
                     query != null -> assistant.ask(query)
                     else -> notify("Try “mute”, “next song” or “scene Night drive”")

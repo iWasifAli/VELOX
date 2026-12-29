@@ -26,7 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 
-// Host this in the parked personal profile only. Draft names do not enter saved instance state.
+// Host this in the active personal profile only. Draft names do not enter saved instance state.
 @Composable
 internal fun GreetingControls(
     choice: GreetingChoice,

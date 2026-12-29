@@ -102,9 +102,8 @@ class SoundTest {
         assertEquals(0, device.writes)
     }
 
-    @Test fun lostParkedEvidenceAndCallsDismissSoundEditor() {
-        assertFalse(Page.Sound.mustReturnToDrive(stationary = true, audioBusy = false))
-        assertTrue(Page.Sound.mustReturnToDrive(stationary = false, audioBusy = false))
-        assertTrue(Page.Sound.mustReturnToDrive(stationary = true, audioBusy = true))
+    @Test fun aCallDismissesSoundEditor() {
+        assertFalse(Page.Sound.mustReturnToDrive(audioBusy = false))
+        assertTrue(Page.Sound.mustReturnToDrive(audioBusy = true))
     }
 }

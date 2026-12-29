@@ -48,11 +48,11 @@ private fun Context.target(app: String, intent: Intent): Intent? {
 }
 
 internal fun resolveQuickVoice(
-    context: Context, command: QuickVoice, home: String?, parked: Boolean, preview: Boolean = false
+    context: Context, command: QuickVoice, home: String?, allowed: Boolean, preview: Boolean = false
 ): QuickHandoff {
     fun unavailable(text: String) = QuickHandoff(null, text)
     return try {
-        if (!parked) return unavailable("Park before sending a request")
+        if (!allowed) return unavailable("Request expired. Please ask again.")
         when (command) {
             is QuickVoice.Navigate -> {
                 val destination = command.destination ?: home ?: return unavailable("Save one place named Home in Trips and try again")

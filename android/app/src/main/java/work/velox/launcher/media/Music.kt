@@ -409,7 +409,7 @@ class Music private constructor(private val app: Application, private val owner:
                     controller.addListener(this)
                     start(controller)
                 }
-            } catch (_: Exception) { message("Local player unavailable. Try again while parked.") }
+            } catch (_: Exception) { message("Local player unavailable. Try again.") }
         }, app.mainExecutor)
     }
 
@@ -438,12 +438,12 @@ class Music private constructor(private val app: Application, private val owner:
 
     fun transport(command: Transport, busy: Boolean): String? {
         cancelResume()
-        val controller = player ?: return "Choose a track while parked"
+        val controller = player ?: return "Choose a track"
         val pause = command.shouldPause(busy, controller.playWhenReady && controller.playbackState != Player.STATE_ENDED)
         if (pause) { controller.pause(); return null }
         if (busy) return "Playback unavailable during a call"
         if (controller.mediaItemCount == 0) {
-            if (command !in listOf(Transport.Next, Transport.Previous)) return "Choose a track while parked"
+            if (command !in listOf(Transport.Next, Transport.Previous)) return "Choose a track"
             val song = current.book.adjacent(current.cursor.track, command == Transport.Next)
                 ?: return "No other playable track"
             val songs = current.book.playable()

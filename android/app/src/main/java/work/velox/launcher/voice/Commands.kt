@@ -11,9 +11,9 @@ internal const val MAX_REPLY = 32 * 1024
 
 internal enum class Problem(val note: String) {
     Protection("Secure hardware and a protected Android screen lock are required."),
-    Unlock("Confirm the panel screen lock while parked, then try again."),
+    Unlock("Confirm the panel screen lock, then try again."),
     Storage("Could not use private storage. Check protection and free space."),
-    NotSet("Set up the named assistant while parked. Local voice still works."),
+    NotSet("Set up the named assistant. Local voice still works."),
     Offline("Cannot reach this provider. Check the address and connection."),
     Timeout("Provider timed out. No action taken."),
     Auth("Provider rejected access. Check the key and its permissions."),

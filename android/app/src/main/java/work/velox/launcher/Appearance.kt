@@ -20,7 +20,7 @@ import work.velox.launcher.scenes.brightnessChoices
 @Composable
 internal fun AppearanceEditor(s: Screen, cockpit: Cockpit) {
     val saved = s.layout.appearance
-    // Leaving the parked page, including on a call or loss of focus, discards the draft.
+    // Leaving this page, including on a call or loss of focus, discards the draft.
     var draft by remember(cockpit, saved) { mutableStateOf(saved) }
     val preview = draft.applyTo(s.layout)
     val actions: @Composable () -> Unit = {
@@ -37,7 +37,7 @@ internal fun AppearanceEditor(s: Screen, cockpit: Cockpit) {
     val controls: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Cockpit design", style = MaterialTheme.typography.titleLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Theme.entries.forEach { choice ->
                     FilterChip(
                         selected = draft.theme == choice, onClick = { draft = draft.copy(theme = choice) },
@@ -51,7 +51,7 @@ internal fun AppearanceEditor(s: Screen, cockpit: Cockpit) {
                 }
             }
             Text("Lighting", fontWeight = FontWeight.Bold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 LightMode.entries.forEach { mode ->
                     FilterChip(
                         selected = draft.light == mode, onClick = { draft = draft.copy(light = mode) },
@@ -68,8 +68,8 @@ internal fun AppearanceEditor(s: Screen, cockpit: Cockpit) {
                 Text("Reduce motion", Modifier.weight(1f))
                 Switch(checked = draft.reducedMotion, onCheckedChange = null)
             }
-            Text("Window brightness after Apply", fontWeight = FontWeight.Bold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Display brightness", fontWeight = FontWeight.Bold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 (listOf(null) + brightnessChoices).forEach { level ->
                     FilterChip(
                         selected = draft.brightness == level, onClick = { draft = draft.copy(brightness = level) },
@@ -106,15 +106,20 @@ private fun DesignPreview(s: Screen, layout: Layout, modifier: Modifier) {
             shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Preview · ${layout.theme.name}", fontWeight = FontWeight.SemiBold)
-                val car = s.garage.main
-                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val gauge: @Composable () -> Unit = {
-                        Speedometer(layout, s.motion, Modifier.weight(1f).fillMaxHeight())
+                val car = s.displayCar
+                val scene = car == null && layout.theme != Theme.Clean && layout.theme != Theme.Simple
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    if (scene) Alpine(layout.rightDriver, compact = true)
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val gauge: @Composable () -> Unit = {
+                            Speedometer(layout, s.motion, Modifier.weight(1f).fillMaxHeight())
+                        }
+                        if (!layout.rightDriver) gauge()
+                        if (car != null && s.catalog != null)
+                            HomeVehicle(car, s.catalog, Modifier.weight(1f).fillMaxHeight())
+                        else if (scene) Spacer(Modifier.weight(1f))
+                        if (layout.rightDriver) gauge()
                     }
-                    if (!layout.rightDriver) gauge()
-                    if (car != null && s.catalog != null)
-                        HomeVehicle(car, s.catalog, Modifier.weight(1f).fillMaxHeight())
-                    if (layout.rightDriver) gauge()
                 }
             }
         }

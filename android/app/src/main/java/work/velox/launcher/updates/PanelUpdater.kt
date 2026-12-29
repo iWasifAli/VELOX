@@ -265,6 +265,6 @@ internal fun UpdateStatus?.description(): String = when (this) {
     UpdateStatus.StorageLow -> "Free some panel storage and retry."
     UpdateStatus.OfferChanged -> "The release changed. Check again."
     is UpdateStatus.Available -> "A signed update is available."
-    is UpdateStatus.Downloaded -> "Update verified. Park safely before installation."
+    is UpdateStatus.Downloaded -> "Update verified. Installation may restart VELOX."
     else -> "Updates unavailable."
 }

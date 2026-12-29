@@ -19,7 +19,7 @@ import work.velox.launcher.audio.SoundTuning
 import work.velox.launcher.audio.localSessionId
 import work.velox.launcher.calls.PhoneState
 
-// Library browsing is local to the parked screen. The system receives transport access only.
+// Library browsing is local to the active screen. The system receives transport access only.
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
     companion object {

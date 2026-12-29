@@ -11,7 +11,7 @@ enum class Dock(val label: String) {
 
 data class Layout(
     val theme: Theme = Theme.Modern,
-    val light: LightMode = LightMode.System,
+    val light: LightMode = LightMode.Night,
     val rightDriver: Boolean = false,
     val miles: Boolean = false,
     val order: List<Dock> = Dock.entries,
@@ -69,13 +69,13 @@ data class Fix(
 )
 
 data class Motion(val speedMps: Float? = null, val stationary: Boolean = false) {
-    fun displaySpeed(miles: Boolean): String =
-        speedMps?.let { (it * if (miles) 2.236936f else 3.6f).roundToInt().toString() } ?: "—"
+    fun speed(miles: Boolean): Float? = speedMps?.let { it * if (miles) 2.236936f else 3.6f }
+    fun displaySpeed(miles: Boolean) = speed(miles)?.roundToInt()?.toString() ?: "—"
 }
 
 /**
- * Aftermarket fallback for panels without a trusted Park source. Only elapsed timestamps
- * advance the observation window. Only the parked journal can request a parking position.
+ * Display telemetry only. Only elapsed timestamps advance the stationary indicator.
+ * Never infer a gear position or control access from speed or GPS availability.
  */
 class MotionWindow {
     private var latest: Fix? = null
@@ -129,33 +129,40 @@ class MotionWindow {
 }
 
 enum class Page {
-    Drive, Apps, Settings, Welcome, PanelCheck, Phone, Profiles, Account, Backups, Passengers, Appearance, Layout, Garage, Updates, Library, Trips, Sound, Scenes, Assistant, Route, Regions, Navigator, Parking, Location;
+    Drive, Apps, Settings, Welcome, PanelCheck, Phone, Profiles, Account, Backups, Passengers, Appearance, Layout, Garage, Updates, Library, Trips, Sound, Scenes, Assistant, Route, Regions, Navigator, Location;
 
-    val showDock get() = this == Drive || this == Parking || this == Location
+    val showDock get() = this == Drive || this == Location
 
-    fun journalAccess(expected: Page, parked: Boolean, locked: Boolean?) =
-        (this == Trips || this == Scenes || this == Backups) && this == expected && parked && locked == false
+    fun journalAccess(expected: Page, editable: Boolean, locked: Boolean?) =
+        (this == Trips || this == Scenes || this == Backups) && this == expected && editable && locked == false
 
-    fun mustReturnToDrive(stationary: Boolean, audioBusy: Boolean) =
-        this != Drive && (audioBusy || (this != Location && !stationary))
+    fun mustReturnToDrive(audioBusy: Boolean) = this != Drive && audioBusy
 }
-// No automatic launch. Only an intentional visit to parked Settings can offer setup.
+
+// Cold start can replace the provisional Guest before a fast tap finishes.
+// Only a public page name crosses this boundary, once. Never carry an action or draft.
+internal class InitialPage(request: Page?) {
+    private var pending = when (request) {
+        Page.Settings, Page.Apps, Page.Appearance, Page.Garage -> request
+        else -> null
+    }
+    fun take() = pending.also { cancel() }
+    fun cancel() { pending = null }
+}
+
+// A first-run invitation belongs inside Settings. A late read cannot undo dismissal.
 internal class Welcome {
     private var offer: Boolean? = null
+    val visible get() = offer == true
 
     fun loaded(firstVisit: Boolean) {
         if (offer == null) offer = firstVisit
     }
 
-    fun destination(request: Page, authorized: Boolean): Page {
-        if (!authorized) return if (request == Page.Welcome) Page.Drive else request
-        if (request == Page.Welcome || request == Page.Settings && offer == true) {
-            // Until explicitly dismissed this is eligible next cold start, never on resume.
-            offer = false
-            return Page.Welcome
-        }
-        return request
-    }
+    fun dismiss() { offer = false }
+
+    fun destination(request: Page, authorized: Boolean) =
+        if (request == Page.Welcome && !authorized) Page.Drive else request
 }
 
 enum class LocalCommand { Quieter, Louder, Mute, Unmute, Play, Pause, Next, Home, Maps }

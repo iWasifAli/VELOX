@@ -4,10 +4,10 @@ Use the [linked panel](PANEL_LINK.md) and the [local player](MEDIA.md). Deploy t
 
 ## Host a listening session
 
-1. While parked, link the panel, play local music and start a trip. An Android screen lock and recent device authentication are required.
+1. Link the panel, play local music and start a trip. An Android screen lock and recent device authentication are required.
 2. Open **Settings → Passenger requests**. Choose the current queue, favorites or one playlist. Review the exact titles and artists and tap **Share**. A selection must contain 1–250 distinct available tracks. Missing title metadata can fall back to the filename, so check the preview for sensitive text.
-3. Have one guest scan the invitation on their phone within two minutes. Compare the guest label on both screens. Approve only that browser. Each additional guest needs a fresh invitation and separate approval. Movement locks the page. Leaving the page hides the code. A hidden, unused code may still lead to a pending request until it expires.
-4. Guests can request additions to the end of the local queue. They cannot control transport, volume, calls or the current source. Driver playback and queue edits remain available. Use **Revoke** to remove an individual guest while parked. If revocation fails the panel stops hosting.
+3. Have one guest scan the invitation on their phone within two minutes. Compare the guest label on both screens. Approve only that browser. Each additional guest needs a fresh invitation and separate approval. Leaving the page hides the code. A hidden, unused code may still lead to a pending request until it expires.
+4. Guests can request additions to the end of the local queue. They cannot control transport, volume, calls or the current source. Driver playback and queue edits remain available. Use **Revoke** to remove an individual guest. If revocation fails the panel stops hosting.
 5. Use **Stop sharing** on the driving screen or passenger page. Ending the trip, signing out, removing the local panel link or expiration stops local processing. A detected device lock also ends the session. Existing queue entries stay in place. Every session needs fresh admission and lasts at most four hours.
 
 ## Privacy and recovery

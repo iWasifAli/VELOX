@@ -1,7 +1,6 @@
 package work.velox.launcher
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,13 +12,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -35,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import java.time.Instant
-import kotlin.math.sin
 import kotlinx.coroutines.delay
 import work.velox.launcher.garage.GaragePage
 import work.velox.launcher.updates.UpdatePage
@@ -43,8 +37,6 @@ import work.velox.launcher.audio.SoundPage
 import work.velox.launcher.scenes.ScenePage
 import work.velox.launcher.scenes.DriveActions
 import work.velox.launcher.media.MusicPage
-import work.velox.launcher.media.PlayingTrack
-import work.velox.launcher.garage.HomeVehicle
 import work.velox.launcher.voice.LiquidMetal
 import work.velox.launcher.voice.OrbFrame
 import work.velox.launcher.voice.rememberVoiceOrb
@@ -78,11 +70,11 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
         Surface(color = scheme.background) {
             DashboardFrame(s, cockpit) { shallow ->
                 val review = cockpit.appReview
-                val route = cockpit.navigation.active
+                val route = cockpit.navigation.active.takeIf { s.unlocked }
                 val compactRoute = shallow && s.page == Page.Drive && route != null
                 val orb = rememberVoiceOrb(s, cockpit)
                 Header(s, cockpit, compactRoute, orb)
-                if (s.page == Page.Drive && !compactRoute) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (s.page == Page.Drive && s.unlocked && !compactRoute) BoxWithConstraints(Modifier.fillMaxWidth()) {
                     TripProgress(cockpit, s.layout.miles, maxHeight < 116.dp)
                 }
                 if (s.page == Page.Drive && route == null && s.unlocked && review == null) {
@@ -90,19 +82,20 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                         if (fitDriveActions(maxWidth.value.toInt(), maxHeight.value.toInt(), LocalDensity.current.fontScale))
                             DriveActions(cockpit)
                     }
-                    if (s.layout.pins.isNotEmpty() && s.motion.stationary && !s.audioBusy && !s.listening) {
+                    if (s.layout.pins.isNotEmpty() && !s.audioBusy && !s.listening) {
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             if (fitFavorites(maxWidth.value.toInt(), maxHeight.value.toInt()) && cockpit.favoritesVisible())
                                 HomeFavorites(s, cockpit)
                         }
                     }
                 }
-                Box(Modifier.fillMaxWidth().weight(1f)) {
+                val body = if (s.page.showDock) Modifier else Modifier.panelGlass(s.layout.theme.corner).padding(10.dp)
+                Box(Modifier.fillMaxWidth().weight(1f).then(body)) {
                     when (s.page) {
                         Page.Drive -> when {
                             route != null -> work.velox.launcher.navigation.GuidanceView(s, cockpit, route)
-                            review != null && s.unlocked && !s.audioBusy && s.motion.stationary ->
-                                PermissionCard(review.preview.message, review.disclosure, "I’m parked · Send",
+                            review != null && s.unlocked && !s.audioBusy ->
+                                PermissionCard(review.preview.message, review.disclosure, "Send",
                                     true, { cockpit.sendApp(review) }, cockpit::cancelVoice)
                             else -> Instruments(s, cockpit, orb)
                         }
@@ -122,16 +115,11 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                         Page.Sound -> SoundPage(cockpit)
                         Page.Scenes -> ScenePage(cockpit)
                         Page.Location -> PermissionCard(
-                            "GPS speed and parking",
-                            "While stopped, allow precise GPS for speed and parking checks. Location backup is optional and off by default.",
+                            "Use GPS speed?",
+                            "Precise location powers speed, navigation and optional trip tracking. You can use the rest of VELOX without it.",
                             "Allow GPS", true, requestLocation, cockpit::drive
                         )
-                        Page.Parking -> PermissionCard(
-                            "Are you safely parked?",
-                            "Confirm only after parking. Access closes if GPS becomes uncertain or the car moves.",
-                            "I’m parked", s.motion.stationary && !s.audioBusy, cockpit::confirmParked, cockpit::drive
-                        )
-                        else -> ParkedTools(s, cockpit, requestVoice, pickSpeech)
+                        else -> PanelTools(s, cockpit, requestVoice, pickSpeech)
                     }
                 }
             }
@@ -141,7 +129,9 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
 
 @Composable
 private fun DashboardFrame(s: Screen, cockpit: Cockpit, content: @Composable ColumnScope.(Boolean) -> Unit) {
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
+    val c = MaterialTheme.colorScheme
+    val shade = Brush.verticalGradient(listOf(lerp(c.background, c.secondary, .055f), c.background, c.background))
+    Column(Modifier.fillMaxSize().background(shade).safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
         // Compose measures the unweighted dock first, before any call or route content.
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val shallow = maxHeight < 194.dp
@@ -222,7 +212,7 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean, orb: OrbF
         val home = s.page == Page.Drive && s.systemHome != null
         val compact = maxWidth < 560.dp
         val sharing by cockpit.passengers.screen.collectAsState()
-        val shared = s.page == Page.Drive && sharing.session != null
+        val shared = s.page == Page.Drive && s.unlocked && sharing.session != null
         if (compactRoute) {
             val trip by cockpit.trips.screen.collectAsState()
             val controls = listOf(home, shared, s.phone.managed).count { it }
@@ -247,6 +237,7 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean, orb: OrbF
             return@BoxWithConstraints
         }
         val shallow = maxHeight < 194.dp && maxWidth >= 280.dp
+        val themeFits = maxWidth >= (if (home) 900.dp else 720.dp)
         val stack = ((prompt != null || fuel != null) && maxWidth < 760.dp) || (compact && (shared || waiting)) ||
             (!shallow && (compact && home || s.phone.managed && maxWidth < 760.dp))
         Column {
@@ -271,8 +262,13 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean, orb: OrbF
                             Text(if (compact && shallow) "Calls" else "Call controls", maxLines = 1)
                         }
                     } else {
-                        TextButton(onClick = { cockpit.open(Page.Apps) }) { Text("Apps") }
-                        TextButton(onClick = { cockpit.open(Page.Settings) }) { Text("Settings") }
+                        val minimal = compact || (home && !themeFits) || shared || s.listening || prompt != null || fuel != null
+                        if (!minimal && themeFits && s.status == null &&
+                            LocalDensity.current.fontScale <= 1.3f) {
+                            HeaderAction(s.layout.theme.name, Symbol.Theme) { cockpit.open(Page.Appearance) }
+                        }
+                        HeaderAction("Apps", Symbol.Apps, minimal) { cockpit.open(Page.Apps) }
+                        HeaderAction("Settings", Symbol.Controls, minimal) { cockpit.open(Page.Settings) }
                     }
                 } else {
                     TextButton(onClick = cockpit::drive) {
@@ -290,14 +286,11 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean, orb: OrbF
 
 @Composable
 private fun StatusLine(message: String?, compact: Boolean, modifier: Modifier, orb: OrbFrame?) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (orb != null) {
             orb.Draw(Modifier.size(if (compact) 28.dp else 42.dp))
-        } else if (!compact) {
-            Text(
-                "VELOX", letterSpacing = 3.sp, fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, maxLines = 1
-            )
+        } else if (message == null || !compact) {
+            Brand(compact || LocalDensity.current.fontScale > 1.3f)
         }
         if (message != null) {
             Text(
@@ -325,75 +318,7 @@ private fun Clock() {
     Text(current, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, maxLines = 1)
 }
 
-@Composable
-private fun Instruments(s: Screen, cockpit: Cockpit, orb: OrbFrame?) {
-    val c = MaterialTheme.colorScheme
-    val gps = when {
-        !s.preciseLocation -> "Enable GPS"
-        s.motion.speedMps == null -> "No GPS fix"
-        s.motion.stationary -> "GPS · Stationary"
-        else -> "GPS speed"
-    }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 520.dp && maxWidth > maxHeight
-        val tall = maxHeight >= 230.dp
-        val stage = if (wide) Modifier.fillMaxHeight().fillMaxWidth(.59f)
-            .align(if (s.layout.rightDriver) Alignment.CenterEnd else Alignment.CenterStart)
-            else Modifier.fillMaxSize()
-        BoxWithConstraints(stage, contentAlignment = Alignment.Center) {
-            val size = minOf(maxWidth, maxHeight)
-            Speedometer(s.layout, s.motion, Modifier.fillMaxSize())
-            val action = if (!s.preciseLocation) Modifier.clickable(role = Role.Button) {
-                cockpit.open(Page.Location)
-            } else Modifier
-            Text(
-                gps, modifier = Modifier.align(if (size >= 220.dp) Alignment.BottomCenter else Alignment.BottomStart)
-                    .then(action).heightIn(min = 48.dp).padding(12.dp),
-                fontSize = 13.sp, color = c.primary, fontWeight = FontWeight.Medium
-            )
-            if (!wide) {
-                val primary = s.garage.main
-                if (primary != null && maxHeight >= 380.dp) {
-                    Text(primary.title, Modifier.align(Alignment.TopStart).fillMaxWidth(.55f).padding(12.dp),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
-                }
-                Text(
-                    volumeLabel(s), Modifier.align(Alignment.TopEnd).padding(12.dp),
-                    fontSize = 13.sp, color = c.onSurfaceVariant
-                )
-            }
-        }
-        if (wide) {
-            Column(
-                Modifier.fillMaxHeight().fillMaxWidth(.39f)
-                    .align(if (s.layout.rightDriver) Alignment.CenterStart else Alignment.CenterEnd),
-                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
-            ) {
-                val car = s.garage.main
-                val showCar = tall && car != null && s.catalog != null
-                if (orb != null && s.motion.stationary) orb.Draw(Modifier.weight(1f).fillMaxWidth())
-                else if (showCar) HomeVehicle(car!!, s.catalog!!, Modifier.weight(1f),
-                    live = s.parkedHome && !s.layout.reducedMotion && !s.listening && !s.audioBusy)
-                else Text("MEDIA", color = c.primary, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                PlayingTrack(cockpit.music, s.audioBusy, s.playing, tall)
-                LinearProgressIndicator(
-                    progress = { (s.volume.toFloat() / s.maximum.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                    color = c.primary, trackColor = c.primary.copy(.15f), modifier = Modifier.fillMaxWidth()
-                )
-                Text(volumeLabel(s), color = c.onSurfaceVariant)
-                if (tall && !showCar && (orb == null || !s.motion.stationary)) {
-                    Text(
-                        if (s.audioBusy) "Use factory controls" else "Panel audio",
-                        color = c.onSurfaceVariant, fontSize = 14.sp
-                    )
-                    FilledTonalButton(onClick = { cockpit.open(Page.Library) }) { Text("Music library") }
-                }
-            }
-        }
-    }
-}
-
-private fun volumeLabel(s: Screen) = when {
+internal fun volumeLabel(s: Screen) = when {
     s.maximum <= 0 -> "Volume unavailable"
     s.muted -> "Media muted"
     else -> "Volume ${s.volume} / ${s.maximum}"
@@ -475,12 +400,15 @@ private fun RowScope.DockButton(
     val active = stopping || dock == Dock.Mute && s.muted
     val colors = MaterialTheme.colorScheme
     val ink = if (active) colors.onPrimary else colors.onSurface
-    val shape = RoundedCornerShape(s.layout.theme.corner)
+    val corner = s.layout.theme.corner * .76f
+    val shape = RoundedCornerShape(corner)
+    val selected = dock == Dock.Home && s.page == Page.Drive
+    val key = if (active) Modifier.clip(shape).background(colors.primary)
+        else Modifier.panelGlass(corner, selected || showOrb)
     var focused by remember { mutableStateOf(false) }
     Column(
         Modifier.weight(1f).height(layout.keyHeight.dp)
-            .clip(shape)
-            .background(if (active) colors.primary else colors.surface)
+            .then(key)
             .then(if (focused) Modifier.border(3.dp, ink, shape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .semantics {
@@ -496,13 +424,8 @@ private fun RowScope.DockButton(
         if (showOrb) {
             Image(idleOrb, contentDescription = null, modifier = Modifier.size(40.dp).testTag("idle-voice-orb"))
         } else {
-            val glyph = dock.symbol(s)
-            val path = remember(glyph) { PathParser().parsePathString(glyph).toPath() }
-            Canvas(Modifier.size(if (layout.keyWidth >= 72) 28.dp else 24.dp)) {
-                scale(size.width / 24f, pivot = Offset.Zero) {
-                    drawPath(path, ink, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
-            }
+            LineIcon(dock.symbol(s), if (layout.keyWidth >= 72) 28.dp else 24.dp,
+                if (selected) colors.primary else ink)
         }
         if (layout.labels) Text(title, Modifier.clearAndSetSemantics { }, color = ink, fontSize = 13.sp,
             lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)

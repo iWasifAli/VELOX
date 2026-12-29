@@ -27,7 +27,7 @@ internal fun HomeFavorites(screen: Screen, cockpit: Cockpit) {
                     modifier = Modifier.weight(1f).height(52.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp)
                 ) {
-                    if (app != null) FavoriteIcon(component)
+                    if (app != null) AppIcon(component)
                     Text(app?.title ?: "Missing · Replace", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -35,9 +35,9 @@ internal fun HomeFavorites(screen: Screen, cockpit: Cockpit) {
     }
 }
 
-// Load only the pinned apps. Keep no full-resolution icon cache or cross-driver state.
+// Load only visible tiles and pinned apps. Keep no full-resolution icon cache or cross-driver state.
 @Composable
-private fun FavoriteIcon(component: String) {
+internal fun AppIcon(component: String, side: androidx.compose.ui.unit.Dp = 24.dp) {
     val app = LocalContext.current.applicationContext
     val image by produceState<Bitmap?>(null, component, app) {
         value = withContext(Dispatchers.IO) {
@@ -52,7 +52,7 @@ private fun FavoriteIcon(component: String) {
         }
     }
     image?.let {
-        Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.size(24.dp))
+        Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.size(side))
         Spacer(Modifier.width(6.dp))
     }
 }

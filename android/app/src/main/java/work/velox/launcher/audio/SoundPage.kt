@@ -33,7 +33,7 @@ fun SoundPage(cockpit: Cockpit) {
     var draft by remember(state.revision) { mutableStateOf<SoundPreset?>(null) }
     var deleting by remember(draft?.id) { mutableStateOf(false) }
     val edit = draft
-    LaunchedEffect(local) { if (local) cockpit.parked { tuning.inspect() } }
+    LaunchedEffect(local) { if (local) cockpit.edit { tuning.inspect() } }
     DisposableEffect(tuning) { onDispose { tuning.cancelPreview() } }
 
     LazyColumn(Modifier.fillMaxSize().imePadding(), verticalArrangement = spacing) {
@@ -51,12 +51,12 @@ fun SoundPage(cockpit: Cockpit) {
                 FlowRow(horizontalArrangement = spacing) {
                     when {
                         !local -> Button(onClick = { cockpit.open(Page.Library) }) { Text("Music library") }
-                        !ready -> Button(onClick = { cockpit.parked { tuning.inspect() } }) { Text("Check equalizer") }
+                        !ready -> Button(onClick = { cockpit.edit { tuning.inspect() } }) { Text("Check equalizer") }
                         else -> {
                             Button(enabled = writable, onClick = {
-                                cockpit.parked { draft = SoundPreset("", state.levels) }
+                                cockpit.edit { draft = SoundPreset("", state.levels) }
                             }) { Text("New preset") }
-                            if (active != null) OutlinedButton(onClick = { cockpit.parked { tuning.reset() } }) {
+                            if (active != null) OutlinedButton(onClick = { cockpit.edit { tuning.reset() } }) {
                                 Text("Turn off local EQ")
                             }
                         }
@@ -70,7 +70,7 @@ fun SoundPage(cockpit: Cockpit) {
                         Text("${preset.levels.size} bands · Saved on this panel")
                         FlowRow(horizontalArrangement = spacing) {
                             FilledTonalButton(enabled = ready && writable, onClick = {
-                                cockpit.parked { cockpit.notify(cockpit.recallPreset(preset.id)) }
+                                cockpit.edit { cockpit.notify(cockpit.recallPreset(preset.id)) }
                             }) { Text("Apply") }
                             val pinned = pinnedId == preset.id
                             OutlinedButton(enabled = writable && pins.book != null, onClick = {
@@ -81,7 +81,7 @@ fun SoundPage(cockpit: Cockpit) {
                                 else -> "Pin to Home"
                             }) }
                             TextButton(enabled = writable, onClick = {
-                                cockpit.parked { draft = preset }
+                                cockpit.edit { draft = preset }
                             }) { Text("Edit") }
                         }
                     }
@@ -127,19 +127,19 @@ fun SoundPage(cockpit: Cockpit) {
                 FlowRow(horizontalArrangement = spacing) {
                     if (editable.isNotEmpty()) {
                         OutlinedButton(enabled = writable, onClick = {
-                            cockpit.parked {
+                            cockpit.edit {
                                 if (state.previewing) tuning.cancelPreview() else tuning.preview(edit.levels)
                             }
                         }) { Text(if (state.previewing) "Cancel preview" else "Preview") }
                         TextButton(enabled = writable, onClick = {
-                            cockpit.parked {
+                            cockpit.edit {
                                 tuning.cancelPreview()
                                 draft = edit.copy(levels = edit.levels + editable.mapValues { 0 })
                             }
                         }) { Text("Reset bands") }
                     }
                     Button(enabled = writable && edit.name.isNotBlank(), onClick = {
-                        cockpit.parked { tuning.save(edit) }
+                        cockpit.edit { tuning.save(edit) }
                     }) { Text("Save preset") }
                     TextButton(enabled = writable, onClick = {
                         tuning.cancelPreview()
@@ -151,7 +151,7 @@ fun SoundPage(cockpit: Cockpit) {
                         Text("Remove this preset from the panel?")
                         FlowRow(horizontalArrangement = spacing) {
                             OutlinedButton(enabled = writable, onClick = {
-                                cockpit.parked { tuning.delete(edit.id) }
+                                cockpit.edit { tuning.delete(edit.id) }
                             }) { Text("Confirm delete") }
                             TextButton(onClick = { deleting = false }) { Text("Keep") }
                         }

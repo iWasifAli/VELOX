@@ -2,23 +2,15 @@ package work.velox.launcher.garage
 
 import org.junit.Assert.*
 import org.junit.Test
-import work.velox.launcher.Motion
 
 class HomePreviewTest {
     private fun allowed(
-        confirmed: Boolean = true, visible: Boolean = true, unlocked: Boolean = true,
-        motion: Motion = Motion(0f, true), busy: Boolean = false, listening: Boolean = false,
-        guidance: Boolean = false, reduced: Boolean = false
-    ) = parkedPreview(confirmed, visible, unlocked, motion, busy, listening, guidance, reduced)
+        visible: Boolean = true, unlocked: Boolean = true, busy: Boolean = false,
+        listening: Boolean = false, guidance: Boolean = false, reduced: Boolean = false
+    ) = homePreview(visible, unlocked, busy, listening, guidance, reduced)
 
-    @Test fun aStationaryReadingAloneNeverStartsHomeMotion() {
+    @Test fun visibleUnlockedHomeAllowsPreviewWithoutLocation() {
         assertTrue(allowed())
-        assertFalse(allowed(confirmed = false))
-        assertFalse(allowed(motion = Motion()))
-        assertFalse(allowed(motion = Motion(.1f)))
-        assertFalse(allowed(motion = Motion(null, true)))
-        assertFalse(allowed(motion = Motion(.21f, true)))
-        assertFalse(allowed(motion = Motion(Float.NaN, true)))
     }
 
     @Test fun guidanceCallsVoiceLifecycleAndUserPreferencePreemptThePreview() {

@@ -156,7 +156,14 @@ private fun ItineraryEditor(cockpit: Cockpit, session: MapSession, miles: Boolea
             finally { busy = false }
         }
     }
-    Text("Start · " + if (position == null) "Waiting for GPS" else "Current GPS position")
+    val panel by cockpit.screen.collectAsStateWithLifecycle()
+    if (!panel.preciseLocation) {
+        Text("Opening the GPS prompt clears your search, unsaved stops, destination and route preferences.")
+        if (journal?.guest == false && destination != null) Text("Save a favorite route first to keep your plan.")
+        OutlinedButton(enabled = !busy, onClick = { cockpit.open(Page.Location) }) {
+            Text("Enable GPS for the starting point")
+        }
+    } else Text("Start · " + if (position == null) "Waiting for GPS" else "Current GPS position")
     if (journal != null && journal.routes.isNotEmpty()) {
         var choosing by remember { mutableStateOf(false) }
         OutlinedButton(enabled = !busy, onClick = { choosing = !choosing }) {
@@ -258,6 +265,30 @@ private fun ItineraryEditor(cockpit: Cockpit, session: MapSession, miles: Boolea
         FilterChip(avoid.ferries, { reset(); avoid = avoid.copy(ferries = !avoid.ferries) },
             { Text("Avoid ferries") }, enabled = !busy)
     }
+    if (destination != null && journal != null && !journal.guest) {
+        var namingRoute by remember(destination, stops, avoid) { mutableStateOf(false) }
+        if (!namingRoute) {
+            OutlinedButton(enabled = !busy, onClick = { namingRoute = true }) { Text("Add to favorite routes") }
+        } else {
+            var name by remember(destination, stops, avoid) { mutableStateOf("") }
+            Text("Save the chosen stops, destination coordinates and avoidances on this panel. " +
+                "Your starting point and driven path stay out of this favorite.")
+            OutlinedTextField(value = name, singleLine = true, label = { Text("Route name") },
+                onValueChange = { name = it.take(48) })
+            Button(enabled = !busy && !trip.pending && trip.error == null && name.isNotBlank(), onClick = {
+                if (cockpit.routeEditorAllowed()) {
+                    val end = destination ?: return@Button
+                    val favorite = try { FavoriteRoute.create(name, stops, end, avoid) }
+                        catch (_: IllegalArgumentException) { null }
+                    if (favorite != null && trips.favoriteRoute(favorite)) {
+                        namingRoute = false
+                        message = "Added to favorite routes"
+                    } else message = "Use a unique name or remove an old favorite. Limit 32 routes."
+                }
+            }) { Text("Confirm favorite") }
+            TextButton(onClick = { namingRoute = false }) { Text("Cancel") }
+        }
+    }
     Button(enabled = !busy && position != null && destination != null, onClick = {
         val here = nav.position ?: return@Button
         val end = destination ?: return@Button
@@ -277,35 +308,11 @@ private fun ItineraryEditor(cockpit: Cockpit, session: MapSession, miles: Boolea
         }
         val route = plans[selection]
         RegionMap(session, route, position, false, Modifier.fillMaxWidth().height(216.dp))
-        if (journal != null && !journal.guest) {
-            var namingRoute by remember(route) { mutableStateOf(false) }
-            if (!namingRoute) {
-                OutlinedButton(onClick = { namingRoute = true }) { Text("Add to favorite routes") }
-            } else {
-                var name by remember(route) { mutableStateOf("") }
-                Text("Save the chosen stops, destination coordinates and avoidances on this panel. " +
-                    "Your starting point and driven path stay out of this favorite.")
-                OutlinedTextField(value = name, singleLine = true, label = { Text("Route name") },
-                    onValueChange = { name = it.take(48) })
-                Button(enabled = !trip.pending && trip.error == null && name.isNotBlank(), onClick = {
-                    if (cockpit.routeEditorAllowed()) {
-                        val end = destination ?: return@Button
-                        val favorite = try { FavoriteRoute.create(name, stops, end, avoid) }
-                            catch (_: IllegalArgumentException) { null }
-                        if (favorite != null && trips.favoriteRoute(favorite)) {
-                            namingRoute = false
-                            message = "Added to favorite routes"
-                        } else message = "Use a unique name or remove an old favorite. Limit 32 routes."
-                    }
-                }) { Text("Confirm favorite") }
-                TextButton(onClick = { namingRoute = false }) { Text("Cancel") }
-            }
-        }
         val canStartTrip = journal != null && journal.interrupted == null && trip.active == null
         if (canStartTrip) {
             FilterChip(selected = startTrip, onClick = { startTrip = !startTrip },
                 label = { Text(if (journal?.save == true) "Start trip and save summary" else "Start temporary trip") })
-            if (startTrip) Text("Exact GPS recording stays off. Finish the trip separately while parked.")
+            if (startTrip) Text("Exact GPS recording stays off. Finish the trip separately.")
         }
         if (nav.active != null) Text("This replaces the current destination and all remaining stops.")
         key(route, cockpit, journal?.guest) {

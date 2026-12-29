@@ -101,7 +101,7 @@ private fun RegionControls(offer: MapOffer, cockpit: Cockpit, maps: MapStore) {
     }
     if (task != null) {
         Text(if (task.state == WorkInfo.State.RUNNING) "Downloading and verifying…" else "Waiting to download…")
-        OutlinedButton(onClick = { cockpit.parked {
+        OutlinedButton(onClick = { cockpit.edit {
             work.cancelUniqueWork(name)
             message = "Stopped. Resume to reuse verified parts."
         } }) { Text("Pause download") }
@@ -113,8 +113,8 @@ private fun RegionControls(offer: MapOffer, cockpit: Cockpit, maps: MapStore) {
         Text("Remove this region and partial downloads for every driver on this panel?")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { confirm = false }) { Text("Cancel") }
-            Button(onClick = { cockpit.parked {
-                if (!cockpit.regionsAllowed()) return@parked
+            Button(onClick = { cockpit.edit {
+                if (!cockpit.regionsAllowed()) return@edit
                 removing = true
                 confirm = false
                 scope.launch {
@@ -133,7 +133,7 @@ private fun RegionControls(offer: MapOffer, cockpit: Cockpit, maps: MapStore) {
             } }) { Text("Confirm removal") }
         }
     } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (installed != offer) Button(onClick = { cockpit.parked {
+        if (installed != offer) Button(onClick = { cockpit.edit {
             message = ""
             maps.download(work, offer)
         } }) { Text(if (installed == null) "Download or resume" else "Update region") }

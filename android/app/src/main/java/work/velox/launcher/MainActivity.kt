@@ -22,7 +22,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         cockpit.music.receivedFolder(uri)
-        if (uri != null) cockpit.notify("Return to parked Music to confirm access")
+        if (uri != null) cockpit.notify("Return to Music to confirm access")
     }
     private val location = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     pickMusic = {
-                        selected.parked {
+                        selected.edit {
                             selected.music.requestingFolder()
                             try {
                                 musicFolder.launch(null)
@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     requestVoice = {
-                        selected.parked { microphone.launch(Manifest.permission.RECORD_AUDIO) }
+                        selected.edit { microphone.launch(Manifest.permission.RECORD_AUDIO) }
                     }
                 )
             }

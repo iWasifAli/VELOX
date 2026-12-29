@@ -1,6 +1,6 @@
 # Drivers on a shared panel
 
-Open **Settings → Drivers** while parked and unlocked. A new installation starts offline with **Driver**. The original local driver retains the pre-profile layout, garage, music, sound presets, journal and linked panel credential. A separate driver gets a fresh cockpit with a new private identifier.
+Open **Settings → Drivers** on the unlocked panel. A new installation starts offline with **Driver**. The original local driver retains the pre-profile layout, garage, music, sound presets, journal and linked panel credential. A separate driver gets a fresh cockpit with a new private identifier.
 
 ## Set up a family panel
 
@@ -11,7 +11,7 @@ Open **Settings → Drivers** while parked and unlocked. A new installation star
 
 The PIN controls local access inside VELOX. Android app isolation, a non-exportable Android Keystore key and per-driver authentication checks protect the verifier. Five consecutive incorrect attempts pause that driver for 30 seconds. Further failures increase the wait up to one hour. VELOX stores the retry state across restarts. Changing the panel clock cannot shorten or extend the pause. A new boot or an older wall-clock record starts the current penalty once from the next attempt. Panels that hide the boot count also restart this wait on process restart. New PINs use a salted PBKDF2-HMAC-SHA256 derivation before the Keystore check. Existing verifiers upgrade after a successful unlock.
 
-If the PIN key goes missing, VELOX preserves the protected roster and offers Android app info while parked. Unlock Android and retry first. If the loss is permanent, use Guest, revoke the panel from a phone and clear VELOX storage only if you accept losing all local profiles and unsynced data. Restore eligible cloud copies after signing in again.
+If the PIN key goes missing, VELOX preserves the protected roster and offers Android app info. Unlock Android and retry first. If the loss is permanent, use Guest, revoke the panel from a phone and clear VELOX storage only if you accept losing all local profiles and unsynced data. Restore eligible cloud copies after signing in again.
 
 Keep the screen lock enabled. Cloud credentials still require the [secure panel link](PANEL_LINK.md). A profile PIN alone does not enable cloud sign-in on unsupported hardware.
 

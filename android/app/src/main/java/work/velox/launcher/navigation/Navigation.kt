@@ -173,7 +173,7 @@ internal class Navigation(
 
     fun start(session: MapSession, plan: RoutePlan): Boolean {
         val here = position ?: return false
-        if (!cockpit.routeEditorAllowed() || nowMs() - measured !in 0..2000 ||
+        if (!cockpit.routeEditorAllowed() || !cockpit.hasLocation || nowMs() - measured !in 0..2000 ||
             plan.itinerary.origin.distanceTo(here) > 30.0 || session.lease.region.entry.digest != plan.regionDigest)
             return false
         end()

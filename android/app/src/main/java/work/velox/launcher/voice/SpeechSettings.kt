@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import work.velox.launcher.Cockpit
 
 // The file picker pauses the cockpit. Keep its temporary URI on the same cockpit until
-// the driver returns to parked Settings and explicitly confirms the shared installation.
+// the driver returns to Settings and explicitly confirms the shared installation.
 @Composable
 internal fun rememberSpeechPicker(cockpit: Cockpit): () -> Unit {
     val contract = remember {
@@ -29,7 +29,7 @@ internal fun rememberSpeechPicker(cockpit: Cockpit): () -> Unit {
     val picker = rememberLauncherForActivityResult(contract) { uri ->
         if (cockpit.drivers.cockpit === cockpit) {
             cockpit.offline.pending = uri?.takeIf { it.scheme == "content" }
-            if (cockpit.offline.pending != null) cockpit.notify("Return to parked Settings to verify English")
+            if (cockpit.offline.pending != null) cockpit.notify("Return to Settings to verify English")
         }
     }
     return {
@@ -64,7 +64,7 @@ internal fun SpeechSettings(cockpit: Cockpit, choose: () -> Unit) {
             } else OutlinedButton(onClick = { removing = true }) { Text("Remove English fallback") }
         } else {
             Text("Optional shared model · Alpha Cephei · Apache 2.0. Download the 40 MiB ZIP in your browser. " +
-                "Keep 85 MiB free for installation. Return to parked Settings after choosing the file.")
+                "Keep 85 MiB free for installation. Return to Settings after choosing the file.")
             Text(EnglishModel.ARCHIVE, style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = cockpit::speechArchive) { Text("Open original ZIP in browser") }
             if (pack.pending == null) OutlinedButton(onClick = choose) { Text("Choose local ZIP") }
@@ -118,7 +118,7 @@ private fun WakeSettings(cockpit: Cockpit) {
         if (saved != null) TextButton(onClick = { cockpit.saveWake(null) }) { Text("Forget") }
     }
     Text("The mic listens locally for up to five minutes. Say your phrase, wait for Listening, " +
-        "then give one command. Tap the orb to skip the wake phrase. App requests need a parked tap. Anyone nearby can speak. No audio is saved or sent. Tap Stop to cancel.")
+        "then give one command. Tap the orb to skip the wake phrase. Review and tap Send for app requests. Anyone nearby can speak. No audio is saved or sent. Tap Stop to cancel.")
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Checkbox(checked = extended, onCheckedChange = { extended = it })
         Text("Allow a named AI request after wake for this session. Only the approved command text goes to your enabled provider.")

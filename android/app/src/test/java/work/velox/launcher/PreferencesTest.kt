@@ -85,6 +85,9 @@ class PreferencesTest {
         val first = store("driver")
         val other = Preferences(store("other"))
         try {
+            assertEquals(LightMode.Night, Preferences(first).layouts.first().light)
+            Preferences(first).save { it.copy(light = LightMode.System) }
+            assertEquals(LightMode.System, Preferences(first).layouts.first().light)
             val choices = Layout(Theme.Futuristic, LightMode.Day, brightness = 70, reducedMotion = true)
             Preferences(first).save(choices.appearance::applyTo)
             val again = Preferences(first)

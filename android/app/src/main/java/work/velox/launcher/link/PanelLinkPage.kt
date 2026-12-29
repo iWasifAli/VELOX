@@ -74,13 +74,13 @@ fun ScanQr(code: ScanCode) {
 
 internal fun LinkProblem.explanation() = when (this) {
     LinkProblem.LockRequired -> "Set a secure screen lock in Android before linking a driver account."
-    LinkProblem.UnlockRequired -> "Confirm the panel screen lock. Return to parked Settings after unlocking."
+    LinkProblem.UnlockRequired -> "Confirm the panel screen lock. Return to Settings after unlocking."
     LinkProblem.ProtectionUnavailable -> "This panel cannot protect a saved connection. Local driving controls remain available."
     LinkProblem.Unreadable -> "The saved connection cannot be opened. Revoke it from your phone before removing the local copy."
     LinkProblem.Offline -> "Connection interrupted. Check the network and retry. Review linked panels on your phone if approval already completed."
     LinkProblem.Expired -> "This code has expired or was already used. Request a new one."
     LinkProblem.NotLinked -> "The panel link is no longer valid. Link the panel again."
-    LinkProblem.Denied -> "Approval unavailable. Park safely and retry."
+    LinkProblem.Denied -> "Approval unavailable. Review the invitation and retry."
     LinkProblem.Limited -> "Too many attempts. Wait a minute before retrying."
     LinkProblem.Conflict -> "A connection already exists. Reopen this screen to review it."
     LinkProblem.Storage -> "Could not save the link. Check panel storage."
@@ -227,9 +227,9 @@ fun PanelLinkPage(cockpit: Cockpit) {
                 }
             }
             failure == LinkProblem.UnlockRequired -> Button(onClick = {
-                cockpit.parked {
+                cockpit.edit {
                     val intent = activity.getSystemService(KeyguardManager::class.java)
-                        ?.createConfirmDeviceCredentialIntent("Unlock VELOX", "Return to parked Settings after unlocking.")
+                        ?.createConfirmDeviceCredentialIntent("Unlock VELOX", "Return to Settings after unlocking.")
                     try {
                         if (intent == null) failure = LinkProblem.ProtectionUnavailable else activity.startActivity(intent)
                     } catch (_: RuntimeException) {
@@ -367,7 +367,7 @@ fun PanelLinkPage(cockpit: Cockpit) {
                 }) { Text("Remove local key") }
                 TextButton(onClick = { forget = false }) { Text("Keep connection") }
             } else {
-                TextButton(onClick = { cockpit.parked { forget = true } }) { Text("Forget on this panel only") }
+                TextButton(onClick = { cockpit.edit { forget = true } }) { Text("Forget on this panel only") }
             }
         }
     }

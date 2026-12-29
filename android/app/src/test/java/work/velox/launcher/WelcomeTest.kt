@@ -15,31 +15,29 @@ import org.junit.rules.TemporaryFolder
 class WelcomeTest {
     @get:Rule val files = TemporaryFolder()
 
-    @Test fun neverInterruptsDrivingOrReplaysAnInterruptedIntroduction() {
+    @Test fun setupNeverInterceptsSettingsOrExposesARestrictedProfile() {
         val setup = Welcome()
+        assertFalse(setup.visible)
         setup.loaded(true)
-        for (page in Page.entries - setOf(Page.Settings, Page.Welcome)) {
+        assertTrue(setup.visible)
+        for (page in Page.entries) {
             assertEquals(page, setup.destination(page, authorized = true))
+            assertEquals(if (page == Page.Welcome) Page.Drive else page,
+                setup.destination(page, authorized = false))
         }
-        assertEquals(Page.Settings, setup.destination(Page.Settings, authorized = false))
-        assertEquals(Page.Drive, setup.destination(Page.Welcome, authorized = false))
-        assertEquals(Page.Welcome, setup.destination(Page.Settings, authorized = true))
-        assertTrue(Page.Welcome.mustReturnToDrive(stationary = false, audioBusy = false))
-        assertTrue(Page.Welcome.mustReturnToDrive(stationary = true, audioBusy = true))
-        assertEquals(Page.Settings, setup.destination(Page.Settings, authorized = true))
+        setup.dismiss()
+        assertFalse(setup.visible)
         assertEquals(Page.Welcome, setup.destination(Page.Welcome, authorized = true))
     }
 
-    @Test fun slowStorageNeverBlocksOrOverridesAnExplicitVisit() {
+    @Test fun lateStorageCannotReintroduceADismissedInvitation() {
         val setup = Welcome()
-        assertEquals(Page.Settings, setup.destination(Page.Settings, authorized = true))
-        assertEquals(Page.Welcome, setup.destination(Page.Welcome, authorized = true))
+        setup.dismiss()
         setup.loaded(true)
-        assertEquals(Page.Settings, setup.destination(Page.Settings, authorized = true))
-        val dismissed = Welcome()
-        dismissed.loaded(false)
-        assertEquals(Page.Settings, dismissed.destination(Page.Settings, authorized = true))
-        assertEquals(Page.Welcome, dismissed.destination(Page.Welcome, authorized = true))
+        assertFalse(setup.visible)
+        val previous = Welcome()
+        previous.loaded(false)
+        assertFalse(previous.visible)
     }
 
     @Test fun unavailableStorageKeepsSettingsReachable() = runBlocking {

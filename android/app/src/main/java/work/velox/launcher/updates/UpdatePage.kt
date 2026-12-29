@@ -109,20 +109,20 @@ fun UpdatePage(cockpit: Cockpit) {
         if (offer != null) {
             Text("VELOX ${offer.versionName}  ·  ${(offer.apkSizeBytes + 1_048_575) / 1_048_576} MiB")
             OutlinedButton(enabled = !submitting, onClick = {
-                cockpit.parked { open(Intent(Intent.ACTION_VIEW, Uri.parse(offer.releaseNotesUrl))) }
+                cockpit.edit { open(Intent(Intent.ACTION_VIEW, Uri.parse(offer.releaseNotesUrl))) }
             }) { Text("Release notes") }
         }
         if (result is UpdateStatus.Downloaded && cockpit.navigation.active != null) {
             Text("End route guidance before approving or installing this update.")
         } else if (result is UpdateStatus.Downloaded && !state.busy) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(approved, { value -> cockpit.parked { approved = value } }, enabled = !submitting)
-                Text("I am parked. No route guidance, calls or factory warnings are active.")
+                Checkbox(approved, { value -> cockpit.edit { approved = value } }, enabled = !submitting)
+                Text("I approve restarting VELOX. No guidance, calls or factory warnings are active.")
             }
             if (!permitted()) {
-                Text("Android requires permission to update VELOX. Return to parked Settings after approval.")
+                Text("Android requires permission to update VELOX. Return to Settings after approval.")
                 Button(enabled = approved && !submitting, onClick = {
-                    cockpit.parked {
+                    cockpit.edit {
                         if (safe(requirePermission = false)) {
                             open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                 Uri.parse("package:${activity.packageName}")))
@@ -131,31 +131,31 @@ fun UpdatePage(cockpit: Cockpit) {
                 }) { Text("Open Android approval") }
             } else {
                 Button(enabled = approved && !submitting, onClick = {
-                    cockpit.parked { scope.launch { installer.submit(result.offer) { safe() } } }
+                    cockpit.edit { scope.launch { installer.submit(result.offer) { safe() } } }
                 }) { Text("Install verified update") }
             }
         }
         if (result is UpdateStatus.Available && !policy.paused && !state.busy) {
             Button(enabled = !submitting, onClick = {
-                cockpit.parked { updater.manual(download = true) }
+                cockpit.edit { updater.manual(download = true) }
             }) { Text("Download update") }
         }
         OutlinedButton(enabled = !state.busy && !submitting, onClick = {
-            cockpit.parked { updater.manual(download = false) }
+            cockpit.edit { updater.manual(download = false) }
         }) { Text("Check for updates") }
         if (state.progress != null || policy.paused) {
             OutlinedButton(enabled = !submitting, onClick = {
-                cockpit.parked {
+                cockpit.edit {
                     updater.policy(policy.copy(paused = !policy.paused))
                     if (policy.paused && !policy.automatic) updater.manual(download = true)
                 }
             }) { Text(if (policy.paused) "Resume download" else "Pause download") }
         }
         UpdateSwitch("Check and download automatically", policy.automatic, !submitting) { enabled ->
-            cockpit.parked { updater.policy(policy.copy(automatic = enabled)) }
+            cockpit.edit { updater.policy(policy.copy(automatic = enabled)) }
         }
         UpdateSwitch("Download on unmetered networks only", policy.unmetered, !submitting) { enabled ->
-            cockpit.parked { updater.policy(policy.copy(unmetered = enabled)) }
+            cockpit.edit { updater.policy(policy.copy(unmetered = enabled)) }
         }
         Text("Downloads can use mobile data. Installation requires a fresh check and may restart the launcher.")
     }

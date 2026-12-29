@@ -10,9 +10,8 @@ class CapabilitiesTest {
         installer = false, phones = PhoneStatus(Access.ReadOnly)
     )
 
-    private fun PanelFacts.access(name: String, precise: Boolean = true, fresh: Boolean = true,
-                                  stationary: Boolean = true): Access =
-        report(precise, fresh, stationary).single { it.name == name }.access
+    private fun PanelFacts.access(name: String, precise: Boolean = true, fresh: Boolean = true): Access =
+        report(precise, fresh).single { it.name == name }.access
 
     @Test fun handoffsNeverReportDirectVehicleOrPhoneControl() {
         for (name in listOf("Bluetooth settings", "Home selection", "Phone application", "Navigation")) {
@@ -32,13 +31,16 @@ class CapabilitiesTest {
         assertEquals(Access.Handoff, preview.access("Navigation"))
     }
 
-    @Test fun lostFixOrPermissionNeverKeepsParkingAvailable() {
-        assertEquals(Access.ReadOnly, panel.access("Parking"))
-        assertEquals(Access.Offline, panel.access("Parking", fresh = false))
-        assertEquals(Access.Permission, panel.access("Parking", precise = false))
-        assertEquals(Access.Offline, panel.access("Parking", stationary = false))
-        assertEquals(Access.Unsupported, panel.copy(gps = null).access("Parking"))
-        assertEquals(Access.Offline, panel.copy(gps = false).access("Parking"))
+    @Test fun gpsAvailabilityOnlyAffectsThePositionReport() {
+        val name = "Position and speed"
+        assertEquals(Access.ReadOnly, panel.access(name))
+        assertEquals(Access.Offline, panel.access(name, fresh = false))
+        assertEquals(Access.Permission, panel.access(name, precise = false))
+        assertEquals(Access.Unsupported, panel.copy(gps = null).access(name))
+        assertEquals(Access.Offline, panel.copy(gps = false).access(name))
+        val report = panel.report(true, true)
+        assertFalse(report.any { it.name == "Parking" })
+        assertEquals(report.filterNot { it.name == name }, panel.report(false, false).filterNot { it.name == name })
     }
 
     @Test fun distinguishMissingHardwareAndOptionalPermissions() {
@@ -61,10 +63,10 @@ class CapabilitiesTest {
     @Test fun absentDriversAndUnknownHardwareNeverAdvertiseFactoryControl() {
         val here = panel.copy(pairedAccess = Access.Permission)
         assertEquals(Access.Permission, here.access("Paired accessories"))
-        val guest = here.report(true, true, true, tuningReady = true, driver = false)
+        val guest = here.report(true, true, tuningReady = true, driver = false)
         for (name in listOf("Paired accessories", "Local music", "Local sound tuning", "Android call screen"))
             assertEquals(Access.Offline, guest.single { it.name == name }.access)
-        val ready = here.report(true, true, true, tuningReady = true)
+        val ready = here.report(true, true, tuningReady = true)
         assertEquals(Access.Direct, ready.single { it.name == "Local sound tuning" }.access)
         assertEquals(Access.Offline, here.access("Local sound tuning"))
         for (name in listOf("Factory call and music roles", "Factory radio", "Steering controls", "Phone projection"))

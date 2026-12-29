@@ -30,6 +30,12 @@ VELOX runs as an app on the panel’s existing Android installation. The parked 
 
 **Test the Android app.** Start with a local profile. Try [music from a local or USB folder](android/MEDIA.md), [voice controls](android/VOICE.md) and [drive scenes](android/SCENES.md) without a VELOX account. Hardware capabilities vary. Use an external map app while the catalog of approved offline regions is empty.
 
+## Android cockpit
+
+![VELOX Modern Night Android dashboard with a blue car on an alpine road, a speed dial and the eight-button dock](docs/media/android-cockpit.png)
+
+This 1024 × 600 capture shows the native app on a simulated Android 15 panel. The dash in the dial means there is no reliable GPS speed. Tap **Modern** to preview six designs, **My garage** to choose a car, or **Settings** to reach the control grid. All three work without location access.
+
 ## Video demos
 
 These two silent recordings show the development website. Select a preview to open the 1280 × 800 MP4.
@@ -44,10 +50,10 @@ This clip uses simulated speech levels. On Android the orb turns cyan during a s
 
 ### Voice on the panel
 
-- **Push to talk.** Grant microphone access while parked. Tap the two-color orb in the **Voice** button, even if the wake phrase was missed. An enabled steering-wheel button also works. Install the [English pack](android/VOICE.md#install-optional-offline-english) on Android 10 and 11. Android 12 and newer can also use compatible on-device recognition. Android 9 remains the minimum install target.
+- **Push to talk.** Grant microphone access in Settings. Tap the two-color orb in the **Voice** button, even if the wake phrase was missed. An enabled steering-wheel button also works. Install the [English pack](android/VOICE.md#install-optional-offline-english) on Android 10 and 11. Android 12 and newer can also use compatible on-device recognition. Android 9 remains the minimum install target.
 - **Local wake phrase.** On Android 10 and newer, park, unlock and [set a phrase](android/VOICE.md#listen-for-a-local-wake-phrase) such as “Hey Cultus”. The English pack, working call detection and a personal profile are required. Start a visible session and wait for **Listening** after the phrase. Sessions last one command or up to five minutes. Named AI requests after wake require a separate opt-in for that session.
 - **[Personal welcome](android/VOICE.md#set-a-personal-greeting).** Preview your spoken name with a time-based greeting, a soft ascending chime and one of eight calm seat belt reminders. Available with a local English voice on Android 10 and newer.
-- **[Music and navigation requests](android/VOICE.md#ask-for-a-track-or-a-destination).** Try “Play music Blue River on Spotify” or “Take me home”. Check the parked confirmation before sending a title to Spotify, YouTube or YouTube Music, or a destination to Google Maps. App support varies.
+- **[Music and navigation requests](android/VOICE.md#ask-for-a-track-or-a-destination).** Try “Play music Blue River on Spotify” or “Take me home”. Check the recognized request before sending a title to Spotify, YouTube or YouTube Music, or a destination to Google Maps. App support varies.
 - **Optional AI suggestions.** With either local recognizer, [choose, test and enable one provider](android/VOICE.md#choose-one-provider) with explicit consent. Use its spoken prefix, such as “Ask OpenAI”. Gemini, Claude, Ollama and OpenAI-compatible endpoints are also supported. The panel sends the recognized words for one supported request directly to the selected provider. Audio stays local. Provider charges and retention rules may apply. Confirm the proposed volume, mute, local playback, dashboard or map-app action on screen within 15 seconds or it expires. Providers cannot place calls, edit routes or control the vehicle.
 
 ## Quick start
@@ -86,7 +92,7 @@ The Android dashboard and website share **Modern**, **Clean**, **Futuristic**, *
 
 </details>
 
-The gallery shows the website, with night on the left and day on the right. In Android’s **Settings → Appearance**, preview a style while parked, adjust brightness or reduce motion, then choose **Apply** or **Cancel**. The dock keeps its assigned order. The dashboard clock and route arrival times follow Android’s 12- or 24-hour clock. The departure brief uses the panel’s regional temperature unit. Set distance units separately.
+The gallery shows the website, with night on the left and day on the right. In Android’s **Settings → Appearance**, preview a style, adjust brightness or reduce motion, then choose **Apply** or **Cancel**. The dock keeps its assigned order. The dashboard clock and route arrival times follow Android’s 12- or 24-hour clock. The departure brief uses the panel’s regional temperature unit. Set distance units separately.
 
 ## Pakistan vehicle catalog
 
@@ -112,7 +118,7 @@ The [browser preview](web/site/README.md#customize-a-parked-preview) stays in th
 
 The [artwork register](assets/vehicles/artwork.json) contains three original studies covering the pre-facelift Civic X, the 2007 Cultus and the 2011 Corolla XLi facelift. All three need visual and rights review. For other cars and unsupported trims, VELOX shows a labeled generic **sedan, hatchback, SUV, pickup, van, wagon or coupe**. The selection retains its make, model, year, variant and paint. Every dedicated model needs a separate review of its shape, generation, trim and distribution rights. Inspect the [Blender source](assets/vehicle-art/README.md), [model standards](docs/design/3d-guidelines.md) and [release criteria](docs/quality/release-criteria.md).
 
-## From a phone to a parked panel
+## From a phone to the panel
 
 <table>
 <tr><td><img src="docs/media/mobile.jpg" alt="Mobile overview"></td><td><img src="docs/media/download.jpg" alt="Panel compatibility and download guide"></td><td><img src="docs/media/signup.jpg" alt="Account registration"></td><td><img src="docs/media/scan.jpg" alt="QR scanner with camera, file and link choices"></td></tr>
@@ -121,7 +127,7 @@ The [artwork register](assets/vehicles/artwork.json) contains three original stu
 
 1. Check the Android version, processor, RAM and [panel compatibility](docs/quality/compatibility.md). Install only while parked, from an approved release.
 2. Use a local profile or verify an email address for connected features. [Panel linking](android/PANEL_LINK.md) requires a secure Android screen lock, recent device authentication and a hardware-backed key. Scan the code on your phone, check the panel name and approve it explicitly.
-3. To [share music](android/PASSENGERS.md), start local playback and a trip. While parked, review the tracks and issue a separate invitation for each guest. Approved guests can request tracks without access to the driver’s account or playback controls.
+3. To [share music](android/PASSENGERS.md), start local playback and a trip. Review the tracks and issue a separate invitation for each guest. Approved guests can request tracks without access to the driver’s account or playback controls.
 4. Open [Cloud backup](android/BACKUP.md) on a linked panel to choose what to save. Review sharing, saved sessions and local previews separately. Anyone using the same browser may see a saved garage selection. Use **Clear saved** on shared browsers.
 
 <details>
@@ -139,22 +145,22 @@ The [Spec Kit](docs/product/requirements.md) defines 17 features and [12 user jo
 
 | Feature | What the development build supports |
 |---|---|
-| [01 · Dashboard](specs/001-launcher-dashboard/spec.md) | [Parked setup](android/README.md), optional Android Home, eight dock actions, app shortcuts and supplemental GPS speed. |
+| [01 · Dashboard](specs/001-launcher-dashboard/spec.md) | [Optional setup](android/README.md), optional Android Home, eight dock actions, app shortcuts and supplemental GPS speed. |
 | [02 · Personalization](specs/002-themes-personalization/spec.md) | Six styles, day and night lighting, brightness, reduced motion, driver side, units and dock order. |
 | [03 · Garage](specs/003-vehicle-garage/spec.md) | Choose a primary car and customize paint, wheels and text badges. Two dedicated studies await review. Other selections use seven generic body styles. |
 | [04 · Navigation](specs/004-navigation/spec.md) | Launch a compatible map app. [Offline search, spoken guidance and fuel-stop review](android/MAPS.md) require an approved region. The app ships without approved regions or [live traffic and weather feeds](backend/CONDITIONS.md). |
 | [05 · Media](specs/005-media-player/spec.md) | [Local and USB library](android/MEDIA.md), Media3 playback, playlists, favorites, queue and Android media keys for compatible players. |
 | [06 · Audio](specs/006-audio-controls/spec.md) | Volume and mute on compatible panels. Pin one [equalizer preset](android/SOUND.md#pin-a-preset-on-home) to Home for an active VELOX music session. Factory radio tuning stays with the panel. |
-| [07 · Bluetooth and calls](specs/007-bluetooth-calling/spec.md) | [Paired device status and private favorites](android/CALLING.md). Review the number while parked before handing it to Android. The dialer places the call. Factory Bluetooth behavior needs device tests. |
+| [07 · Bluetooth and calls](specs/007-bluetooth-calling/spec.md) | [Paired device status and private favorites](android/CALLING.md). Review the number before handing it to Android. The dialer places the call. Factory Bluetooth behavior needs device tests. |
 | [08 · Assistant](specs/008-ai-assistant/spec.md) | [Local voice controls](#voice-on-the-panel), optional English wake sessions and provider suggestions with explicit confirmation. |
 | [09 · Drive scenes](specs/009-drive-scenes/spec.md) | [Preview, apply, undo and pin a scene](android/SCENES.md). Time and regional rain suggestions are opt-in. Rain suggestions require a fresh weather check that you authorize. |
 | [10 · Trip intelligence](specs/010-trip-intelligence/spec.md) | [Local journal](android/TRIPS.md), recovery, parking, favorite routes, saved destinations, optional per-trip GPS tracks and a share card without coordinates. |
 | [11 · Profiles](specs/011-profiles-cloud-sync/spec.md) | [Driver PINs and Guest](android/DRIVERS.md), [account linking](android/PANEL_LINK.md) and [backup by category](android/BACKUP.md) with conflict review. |
 | [12 · Passengers](specs/012-passenger-experience/spec.md) | [Panel invitations](android/PASSENGERS.md), guest approval and local queue requests through the configured service. |
 | [13 · Administration](specs/013-admin-console/spec.md) | Separate [staff console](web/admin/README.md) with multi-factor authentication, service policies, per-account overrides and audit history. Production access starts disabled. |
-| [14 · Safety and privacy](specs/014-safety-privacy/spec.md) | Parked confirmation, motion and focus checks, account export, panel revocation and account closure. |
+| [14 · Safety and privacy](specs/014-safety-privacy/spec.md) | Optional GPS telemetry, lock and focus checks, account export, panel revocation and account closure. |
 | [15 · Compatibility](specs/015-device-compatibility/spec.md) | Panel checks, permission status and factory handoffs. [Hardware qualification](docs/quality/compatibility.md) is pending. |
-| [16 · Updates](specs/016-application-updates/spec.md) | [Automatic checks and downloads](android/UPDATES.md), manual checks and a parked installer handoff on configured releases. Android governs installation. |
+| [16 · Updates](specs/016-application-updates/spec.md) | [Automatic checks and downloads](android/UPDATES.md), manual checks and a verified installer handoff on configured releases. Android governs installation. |
 | [17 · Website](specs/017-public-website/spec.md) | [Responsive website](web/site/README.md), garage, release checks, email verification, QR scanning and account controls. Connected features need a configured deployment. |
 
 ### Architecture
@@ -210,14 +216,14 @@ The following steps apply to future stable releases.
 
 1. **First install.** Install an approved stable APK once while parked. The [configured website](web/site/README.md#publish-a-stable-apk) checks the signed notice, APK digest and release metadata. The static preview cannot serve the stable update feed.
 2. **Receive updates.** A stable version tag such as `v1.2.3` starts the [release workflow](.github/workflows/release.yml). After successful publication, compatible panels discover the new version on their next check. Configured builds check at startup, on reconnection and roughly every 12 hours, subject to Android scheduling. Downloads default to any connection. Use **Settings → App updates** to select unmetered downloads, turn off automatic checks and downloads, or check manually.
-3. **Install while parked.** The [panel updater](android/UPDATES.md) verifies the signature, package, version, signer, device compatibility and download digest. Start installation from parked Settings and grant any permission or approval Android requests. A failed download leaves the running app in place. Corrections ship with a higher version code.
+3. **Install while parked.** The [panel updater](android/UPDATES.md) verifies the signature, package, version, signer, device compatibility and download digest. Approve the restart in Settings and grant any permission or approval Android requests. A failed download leaves the running app in place. Corrections ship with a higher version code.
 
 The [release guide](tools/release/README.md) includes a local signing rehearsal with disposable keys. Production requires protected signing identities, public verification pins, release permissions, reviewed artwork and qualified hardware. Never commit signing keys or publish unapproved builds.
 
 ## Safety and privacy
 
 - Test with the vehicle stationary. Verify the factory launcher, reversing camera, calls and warnings before selecting a replacement Home app. Keep an independent way to restore Home.
-- Treat GPS speed as supplemental. Missing movement evidence does not establish safe parking. Use the vehicle’s instruments and controls.
+- Treat GPS speed as supplemental. Location is optional for the cockpit. Stop before interacting with complex tools. Use the vehicle’s instruments and controls.
 - Keep QR invitations, session tokens, addresses and private keys out of logs and issue reports. Review [privacy boundaries](docs/security/privacy-and-security.md) and [service operations](docs/operations/service-operations.md) before enabling connected features.
 
 ## Contributing and license

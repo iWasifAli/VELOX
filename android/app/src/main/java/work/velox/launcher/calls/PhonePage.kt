@@ -37,7 +37,7 @@ internal fun PhonePage(cockpit: Cockpit) {
     val screen by cockpit.screen.collectAsStateWithLifecycle()
     val access = cockpit.phoneAccess()
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        cockpit.notify(if (granted) "Reopen Phone and Bluetooth while parked" else "Use the factory phone controls")
+        cockpit.notify(if (granted) "Reopen Phone and Bluetooth" else "Use the factory phone controls")
     }
     val dialer = remember(context) {
         available { PhoneDestination.Dialer.intent(context).resolveActivity(context.packageManager) } != null

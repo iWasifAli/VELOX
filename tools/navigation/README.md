@@ -34,7 +34,7 @@ Use a separate private, application-owned store for each region. Installation re
 
 ## Android v1 contract
 
-Read the five fixed files from app-private storage. Reject unsupported schemas, untrusted hashes, unavailable capabilities and incompatible versions. Block `pilotOnly` in production. Finish installation while parked and pin each route to one edition. The CLI models a local handoff. It cannot determine vehicle state.
+Read the five fixed files from app-private storage. Reject unsupported schemas, untrusted hashes, unavailable capabilities and incompatible versions. Block `pilotOnly` in production. Finish installation after verification and pin each route to one edition. The CLI models a local handoff.
 
 | Manifest field | Meaning |
 |---|---|

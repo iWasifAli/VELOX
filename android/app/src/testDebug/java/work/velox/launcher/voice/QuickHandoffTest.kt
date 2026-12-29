@@ -39,7 +39,7 @@ class QuickHandoffTest {
         })
     }
 
-    @Test fun playbackRequestsAreExplicitParkedAndNeverRoutedToAnotherPlayer() {
+    @Test fun playbackRequestsAreExplicitAndNeverRoutedToAnotherPlayer() {
         val play = MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH
         for (player in PlayerApp.entries) {
             val command = QuickVoice.Music(player, "My Song")

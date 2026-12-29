@@ -105,9 +105,9 @@ fun VoicePage(cockpit: Cockpit) {
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (state.unlock && secure) {
             Button(enabled = !state.busy, onClick = {
-                cockpit.parked {
+                cockpit.edit {
                     secret = ""
-                    val unlock = lock?.createConfirmDeviceCredentialIntent("Unlock VELOX", "Return to parked Settings after unlocking.")
+                    val unlock = lock?.createConfirmDeviceCredentialIntent("Unlock VELOX", "Return to Settings after unlocking.")
                     if (unlock == null || runCatching { activity.startActivity(unlock) }.isFailure) {
                         cockpit.notify("Use the Android screen lock to unlock")
                     }

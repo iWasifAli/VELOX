@@ -91,8 +91,8 @@ data class Journal(
         }
     }
 
-    fun park(position: Position, now: Long, epoch: Long, parked: Boolean): Journal =
-        if (!guest && position.usable(now, parked)) copy(parking = Spot(position.latitude, position.longitude, epoch))
+    fun park(position: Position, now: Long, epoch: Long): Journal =
+        if (!guest && position.fresh(now)) copy(parking = Spot(position.latitude, position.longitude, epoch))
         else this
 
     companion object {

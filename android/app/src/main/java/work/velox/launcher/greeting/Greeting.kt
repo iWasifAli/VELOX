@@ -65,7 +65,7 @@ internal enum class GreetingResult(val message: String) {
     Busy("Wait for other audio to finish and check media volume."),
     NoVoice("Install an offline English voice in Android speech settings."),
     Unavailable("Greeting unavailable on this panel."),
-    TimedOut("The greeting took too long. Try again while parked.")
+    TimedOut("The greeting took too long. Try again.")
 }
 
 internal class GreetingWindow(private val created: Long) {

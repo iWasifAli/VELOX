@@ -14,6 +14,7 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 import work.velox.launcher.Cockpit
+import work.velox.launcher.Page
 
 private fun whenSaved(epoch: Long) =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(epoch))
@@ -22,6 +23,7 @@ private fun whenSaved(epoch: Long) =
 fun TripPage(miles: Boolean, cockpit: Cockpit) {
     val trips = cockpit.trips
     val screen by trips.screen.collectAsState()
+    val panel by cockpit.screen.collectAsState()
     val activity = LocalActivity.current ?: return
     val window = activity.window
     DisposableEffect(window) {
@@ -63,6 +65,9 @@ fun TripPage(miles: Boolean, cockpit: Cockpit) {
             Text(if (journal.guest) "Temporary trips and places · Cleared when you leave this session"
                 else "Saved on this panel. Cloud backup needs separate approval.")
             Text("Distance uses GPS speed while VELOX is visible. An asterisk marks missing segments.")
+            if (!panel.preciseLocation) OutlinedButton(onClick = { cockpit.open(Page.Location) }) {
+                Text("Enable GPS for distance and location")
+            }
             val progress = screen.line(miles)
             when {
                 progress != null -> {
@@ -76,7 +81,9 @@ fun TripPage(miles: Boolean, cockpit: Cockpit) {
                         } else {
                             Text("Optional · Save precise positions and times about every 10 seconds. " +
                                 "Recording stops when VELOX leaves the foreground, the panel locks or you finish.")
-                            OutlinedButton(onClick = { act { trips.record(true) } }) { Text("Record this trip’s GPS track") }
+                            OutlinedButton(enabled = panel.preciseLocation, onClick = { act {
+                                if (cockpit.hasLocation) trips.record(true)
+                            } }) { Text("Record this trip’s GPS track") }
                         }
                     }
                     Button(onClick = { act { cockpit.finishTrip() } }) { Text("Finish trip") }
@@ -135,8 +142,8 @@ fun TripPage(miles: Boolean, cockpit: Cockpit) {
                 Text(whenSaved(spot.savedAt))
                 Text(String.format(Locale.ROOT, "%.6f, %.6f", spot.latitude, spot.longitude))
             } else Text("Save the current GPS coordinates separately from the journal.")
-            OutlinedButton(onClick = { act {
-                if (!trips.park()) cockpit.notify("Wait for a fresh GPS reading")
+            OutlinedButton(enabled = panel.preciseLocation, onClick = { act {
+                if (!cockpit.hasLocation || !trips.park()) cockpit.notify("Wait for a fresh GPS reading")
             } }) { Text(if (spot == null) "Save parking spot" else "Replace with current position") }
             if (spot != null) {
                 TextButton(onClick = { act { trips.clearParking() } }) { Text("Clear parking spot") }

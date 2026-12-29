@@ -9,7 +9,7 @@ internal data class PhoneAccess(
 ) {
     private val personal get() = driver != null && unlocked && foreground
     val observe get() = personal && optedIn && telecom && granted
-    fun configure(parked: Boolean, busy: Boolean) = personal && parked && !busy
+    fun configure(editable: Boolean, busy: Boolean) = personal && editable && !busy
     fun openCall(managed: Boolean, visible: Boolean) = observe && managed && visible
 }
 
@@ -35,6 +35,11 @@ data class PhoneState(
         else -> null
     }
 }
+
+// A call may start between polls, before the audio mode changes. Keep a known
+// managed call latched until the next poll even if observation is interrupted.
+internal inline fun editorAudioFree(managed: Boolean, sample: () -> PhoneState) =
+    !managed && !sample().busy
 
 internal enum class PhoneRequest { Tools, NoDial }
 

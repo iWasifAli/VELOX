@@ -46,7 +46,7 @@ internal data class DialerTarget(
     val packageName: String, val activity: String, val identity: String, val updated: Long
 )
 
-// Each review belongs to one visible, parked page. Never persist it or resolve a name at dispatch.
+// Each review belongs to one visible page. Never persist it or resolve a name at dispatch.
 internal class DialReview(
     private val owner: String, private val target: DialerTarget, val recipient: PhoneFavorite, private val start: Long
 ) {

@@ -23,7 +23,7 @@ private fun LinkProblem.description() = when (this) {
     else -> "No verified report available."
 }
 
-/** One parked review. Replacing the plan or leaving the editor cancels the request and discards results. */
+/** One itinerary review. Replacing the plan or leaving the editor cancels the request and discards results. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DepartureBrief(cockpit: Cockpit, region: Region, route: RoutePlan, start: () -> Unit) {

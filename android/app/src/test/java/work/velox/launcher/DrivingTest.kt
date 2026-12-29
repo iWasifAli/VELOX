@@ -24,17 +24,19 @@ class DrivingTest {
         assertFalse(window.observing)
     }
 
-    @Test fun movementOrConflictingLocationRevokesParkedEvidence() {
+    @Test fun movementOrConflictingLocationResetsStationaryIndicator() {
         for (i in 0..15) record(i)
         val moving = window.accept(fix(16).copy(speedMps = 10f), 16_000L)
         assertFalse(moving.stationary)
+        assertEquals(36f, moving.speed(false))
+        assertNull(Motion().speed(true))
         assertEquals("36", moving.displaySpeed(false))
         assertEquals("22", moving.displaySpeed(true))
         for (i in 17..32) record(i)
         assertFalse(window.accept(fix(33).copy(distanceFromFirstMeters = 10f), 33_000).stationary)
     }
 
-    @Test fun invalidSignalAndSparseSamplesCannotUnlock() {
+    @Test fun invalidSignalAndSparseSamplesCannotShowStationary() {
         assertEquals(Motion(), window.accept(fix(0).copy(speedMps = Float.NaN), 0L))
         assertEquals(Motion(), window.accept(fix(1).copy(accuracyMeters = 80f), 1_000L))
         for (i in 2..18 step 2) assertFalse(record(i).stationary)
@@ -77,20 +79,29 @@ class DrivingTest {
         assertNull(localCommand("next track and mute"))
     }
 
-    @Test fun interruptedOrUnverifiedToolsKeepDrivingControls() {
+    @Test fun firstDriverLoadTransfersOnlyOnePublicDestinationAndPauseCanCancelIt() {
+        val publicPages = setOf(Page.Apps, Page.Settings, Page.Garage, Page.Appearance)
         for (page in Page.entries) {
-            if (page != Page.Drive) assertTrue(page.mustReturnToDrive(stationary = true, audioBusy = true))
-            if (!page.mustReturnToDrive(stationary = false, audioBusy = false)) assertTrue(page.showDock)
+            val first = InitialPage(page)
+            assertEquals(page.takeIf { it in publicPages }, first.take())
+            assertNull(first.take())
+            val interrupted = InitialPage(page)
+            interrupted.cancel()
+            assertNull(interrupted.take())
         }
-        assertTrue(Page.Location.showDock)
-        assertTrue(Page.Parking.showDock)
-        assertFalse(Page.Location.mustReturnToDrive(stationary = false, audioBusy = false))
-        assertTrue(Page.Location.mustReturnToDrive(stationary = false, audioBusy = true))
-        assertTrue(Page.Parking.mustReturnToDrive(stationary = false, audioBusy = false))
-        assertFalse(Page.Settings.mustReturnToDrive(stationary = true, audioBusy = false))
+        assertNull(InitialPage(null).take())
     }
 
-    @Test fun onlyTheExpectedParkedAndUnlockedScreenCanOpenOrStartAJournal() {
+    @Test fun onlyCallAudioForcesToolsBackToDrivingControls() {
+        for (page in Page.entries) {
+            assertEquals(page != Page.Drive, page.mustReturnToDrive(audioBusy = true))
+            assertFalse(page.mustReturnToDrive(audioBusy = false))
+        }
+        assertTrue(Page.Location.showDock)
+        assertTrue(Page.Drive.showDock)
+    }
+
+    @Test fun onlyTheExpectedEditableAndUnlockedScreenCanOpenOrStartAJournal() {
         for (page in listOf(Page.Scenes, Page.Trips, Page.Backups)) {
             assertTrue(page.journalAccess(page, true, false))
             assertFalse(page.journalAccess(page, true, true))

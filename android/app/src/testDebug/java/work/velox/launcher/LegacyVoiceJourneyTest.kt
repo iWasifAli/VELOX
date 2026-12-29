@@ -23,7 +23,7 @@ class LegacyVoiceJourneyTest {
         panel.onNodeWithContentDescription("Voice command").assertHasClickAction()
         panel.onNodeWithTag("idle-voice-orb", useUnmergedTree = true)
             .assertIsDisplayed().performTouchInput { click() }
-        panel.onNodeWithText("Install offline English in parked Settings or use the dock").assertIsDisplayed()
+        panel.onNodeWithText("Install offline English in Settings or use the dock").assertIsDisplayed()
         panel.onNodeWithContentDescription("Lower media volume").assertIsDisplayed()
         panel.onNodeWithTag("voice-orb").assertDoesNotExist()
         panel.onNodeWithTag("idle-voice-orb", useUnmergedTree = true).assertIsDisplayed()

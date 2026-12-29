@@ -130,7 +130,7 @@ class Trips internal constructor(
 
     fun fix(at: Long, speed: Float?, now: Long, position: Position? = null,
             track: Position? = null, epoch: Long = System.currentTimeMillis()) {
-        point = position?.takeIf { speed != null && it.usable(now, true) }
+        point = position?.takeIf { speed != null && it.fresh(now) }
         val drive = current.active ?: return
         val next = drive.measure(at, speed, now)
         current = current.copy(active = next, now = now)
@@ -183,7 +183,7 @@ class Trips internal constructor(
     fun park(): Boolean {
         val journal = current.journal ?: return false
         val location = point ?: return false
-        val next = journal.park(location, nowMs(), System.currentTimeMillis(), true)
+        val next = journal.park(location, nowMs(), System.currentTimeMillis())
         if (next === journal) return false
         save(next)
         return true

@@ -30,14 +30,17 @@ class VoiceJourneyTest {
     private fun verifyListening() {
         shadowOf(panel.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
         ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
-        val orb = panel.onNodeWithTag("voice-orb")
-        orb.assertDoesNotExist()
+        val orbs = panel.onAllNodesWithTag("voice-orb")
+        orbs.assertCountEquals(0)
         for (lock in listOf(false, true)) {
             panel.onNodeWithContentDescription("Voice command").assertHasClickAction()
             panel.onNodeWithTag("idle-voice-orb", useUnmergedTree = true)
                 .assertIsDisplayed().performTouchInput { click() }
             panel.onNodeWithText("Listening… Tap Voice to stop").assertIsDisplayed()
-            orb.assertIsDisplayed()
+            // The header and the car stage both visualize the current voice session.
+            orbs.assertCountEquals(2)
+            orbs[0].assertIsDisplayed()
+            orbs[1].assertIsDisplayed()
             panel.onNodeWithTag("idle-voice-orb", useUnmergedTree = true).assertDoesNotExist()
             val recognizer = shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
             panel.runOnIdle { recognizer.triggerOnRmsChanged(8f) }
@@ -48,7 +51,7 @@ class VoiceJourneyTest {
                 panel.runOnUiThread { keyguard.setKeyguardLocked(true) }
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
             } else panel.onNodeWithContentDescription("Cancel voice").performClick()
-            orb.assertDoesNotExist()
+            orbs.assertCountEquals(0)
             panel.onNodeWithContentDescription("Voice command").assertIsDisplayed()
             panel.onNodeWithTag("idle-voice-orb", useUnmergedTree = true).assertIsDisplayed()
             assertTrue(recognizer.isDestroyed)

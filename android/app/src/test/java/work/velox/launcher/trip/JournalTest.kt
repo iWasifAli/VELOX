@@ -26,11 +26,11 @@ class JournalTest {
 
     @Test fun guestDoesNotRetainAParkingPointOrTrips() {
         val guest = Journal.guest()
-        assertEquals(guest, guest.saving(true).checkpoint(first).finished(first).park(parked, 5000, 300, true))
+        assertEquals(guest, guest.saving(true).checkpoint(first).finished(first).park(parked, 5000, 300))
     }
 
     @Test fun milestonesFollowRetainedSummariesAndParkingIsIndependent() {
-        val journal = Journal().finished(first).finished(second).park(parked, 5100, 500, true).favorite("a")
+        val journal = Journal().finished(first).finished(second).park(parked, 5100, 500).favorite("a")
         assertEquals(825.0, journal.totalMeters, .001)
         assertEquals(2, journal.history.size)
         assertTrue(journal.history.last().favorite)
@@ -38,8 +38,8 @@ class JournalTest {
         assertEquals(0.0, journal.remove(null).totalMeters, .001)
         assertNotNull(journal.parking)
         assertEquals(journal.parking, journal.remove(null).parking)
-        assertEquals(journal, journal.park(parked, 8000, 601, true))
-        assertEquals(journal, journal.park(parked, 5100, 601, false))
+        assertEquals(journal, journal.park(parked, 8000, 601))
+        assertEquals(601L, journal.park(parked, 5100, 601).parking?.savedAt)
         assertEquals(journal.parking, Spot.decode(journal.parking!!.encode()))
     }
 

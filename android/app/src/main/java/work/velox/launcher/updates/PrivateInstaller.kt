@@ -14,8 +14,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 
-internal fun canSubmit(approved: Boolean, focused: Boolean, parked: Boolean, permitted: Boolean, guiding: Boolean) =
-    approved && focused && parked && permitted && !guiding
+internal fun canSubmit(approved: Boolean, focused: Boolean, authorized: Boolean, permitted: Boolean, guiding: Boolean) =
+    approved && focused && authorized && permitted && !guiding
 
 internal class PrivateInstaller(
     private val app: Context,
@@ -49,7 +49,7 @@ internal class PrivateInstaller(
         if (id < 0 || !allowed()) return
         try {
             installer.abandonSession(id)
-            finished("Installation cancelled. Retry while parked.")
+            finished("Installation cancelled.")
         } catch (_: RuntimeException) {
             reconcile()
             if (busy) report("Android is finalizing this installation. Check again shortly.")
@@ -110,7 +110,7 @@ internal class PrivateInstaller(
                     )
                     withContext(Dispatchers.Main.immediate) commit@{
                         if (!allowed()) {
-                            report("Park safely and retry installation.")
+                            report("Reopen Updates to confirm installation.")
                             return@commit
                         }
                         prefs.edit().putInt("session", id).putLong("submittedVersion", offer.versionCode).apply()
@@ -122,7 +122,7 @@ internal class PrivateInstaller(
                 }
             }
         } catch (cancelled: CancellationException) {
-            if (!submitted) report("Installation deferred. Park safely and retry.")
+            if (!submitted) report("Installation deferred. Confirm the update again.")
             throw cancelled
         } catch (_: IOException) {
             report("Could not prepare the package. Check storage and retry.")
@@ -147,10 +147,10 @@ internal class PrivateInstaller(
                 val request = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 if (request != null && confirm?.invoke(request) == true) return
                 abandon(id)
-                "Approval deferred. Return to parked Settings to retry."
+                "Approval deferred. Return to Settings to retry."
             }
             PackageInstaller.STATUS_SUCCESS -> "Android finished. Check the installed version on restart."
-            PackageInstaller.STATUS_FAILURE_ABORTED -> "Installation cancelled. Retry while parked."
+            PackageInstaller.STATUS_FAILURE_ABORTED -> "Installation cancelled."
             PackageInstaller.STATUS_FAILURE_STORAGE -> UpdateStatus.StorageLow.description()
             PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> UpdateStatus.Incompatible.description()
             else -> "Android declined the update. Check permissions and retry."

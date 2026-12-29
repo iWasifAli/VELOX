@@ -114,7 +114,7 @@ class VoiceTest {
         }
         val panel = target.copy(local = false)
         assertFalse(Proposal("driver", panel, LocalCommand.Next, 1).valid("driver", panel, 2))
-        assertTrue(Page.Assistant.mustReturnToDrive(false, false))
-        assertTrue(Page.Assistant.mustReturnToDrive(true, true))
+        assertFalse(Page.Assistant.mustReturnToDrive(audioBusy = false))
+        assertTrue(Page.Assistant.mustReturnToDrive(audioBusy = true))
     }
 }

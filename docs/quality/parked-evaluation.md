@@ -19,7 +19,7 @@ apksigner verify --verbose --print-certs velox-preview.apk
 ## Try the cockpit
 
 - Start without an account. Check that all eight controls fit and that Android Home returns to the factory launcher. Stop if factory controls, audio warnings or the camera become unavailable.
-- For parked Settings, enable precise GPS in a place with a clear sky. Wait for at least 15 seconds of steady readings, then confirm parking. If a reliable fix is unavailable, leave restricted tools locked. An em dash indicates unknown speed.
+- Starting with alpha.2, open Settings, Apps and My garage with location denied. No parking prompt or delay should appear. Tap **Enable GPS** if you want supplemental speed. An em dash indicates unknown speed. Alpha.1 still required a stationary fix.
 - Open **Settings → Panel check** and record which features your unit supports. Choose a local driver. Try a theme in **Appearance** and a car in **My garage**. Use a fictional plate number. Return to Apps and reopen VELOX to check saved settings.
 - Try the voice orb with “volume down”. Android 10 and 11 require the [optional English speech pack](../../android/VOICE.md#install-optional-offline-english). Local wake listening also needs the pack. Keep the assistant off when you do not want the microphone active. Test a greeting with **Preview** in **Welcome greeting**.
 - When testing an installed media or map app, review the exact recognized title or destination before sending it. Stop navigation and close the test app before leaving the parking spot. Connected VELOX accounts and stable updates are disabled.
@@ -43,4 +43,4 @@ adb install -r velox-preview-x86_64.apk
 adb shell am start -W -n work.velox.launcher.preview/work.velox.launcher.MainActivity
 ```
 
-The separate test package launches from Apps where the system image permits regular activities. Some Automotive launchers filter the app list. If the image blocks third-party activities, use an unlocked, parked Automotive test image that supports them. A simulated GPS point may be marked as mock and cannot authorize parked controls. No physical panel qualification or reliable in-car microphone test can be inferred from the emulator.
+The separate test package launches from Apps where the system image permits regular activities. Some Automotive launchers filter the app list. If the image blocks third-party activities, use an unlocked, parked Automotive test image that supports them. In alpha.2 a simulated or missing fix never blocks the controls. Mock data may be excluded from the speed readout. No physical panel qualification or reliable in-car microphone test can be inferred from the emulator.

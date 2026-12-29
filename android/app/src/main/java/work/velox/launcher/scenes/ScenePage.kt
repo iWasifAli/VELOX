@@ -103,7 +103,7 @@ private fun DriveScene.summary(screen: Screen, tuning: TuningState, music: Music
     playlist?.let { id ->
         val list = music.book.lists.find { it.id == id }
         add(if (list == null || list.songs.none { music.book.tracks[it]?.available == true })
-            "Playlist unavailable" else "Play ${list.name} while parked")
+            "Playlist unavailable" else "Play ${list.name}")
     }
     shortcut?.let { id ->
         val app = screen.applications.find { it.component == id }
@@ -113,7 +113,7 @@ private fun DriveScene.summary(screen: Screen, tuning: TuningState, music: Music
             else -> "Favorite · ${app.title}"
         })
     }
-    if (startTrip) add("Start trip while parked")
+    if (startTrip) add("Start trip")
     if (suggestRain) add("Suggest for regional rain")
     suggestHour?.let { add("Suggest at ${it.toString().padStart(2, '0')}:00") }
 }
@@ -257,7 +257,7 @@ fun ScenePage(cockpit: Cockpit) {
                             onClick = { draft = scene.copy(suggestRain = !scene.suggestRain) },
                             label = { Text("Suggest for regional rain") }
                         )
-                        Text("Uses only fresh weather you check in the parked departure brief. " +
+                        Text("Uses only fresh weather you check in the departure brief. " +
                             "Applies appearance, sound or favorites after your tap. No extra requests.")
                         FlowRow(horizontalArrangement = spacing) {
                             Button(enabled = ready && scene.hasActions &&

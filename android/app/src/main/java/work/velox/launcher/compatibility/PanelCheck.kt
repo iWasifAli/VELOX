@@ -162,14 +162,14 @@ fun PanelCheck(screen: Screen, cockpit: Cockpit) {
                             snapshot != null -> snapshot.system
                             else -> "Panel details unavailable. Use factory controls or try again."
                         })
-                        Button(enabled = !busy, onClick = { cockpit.parked { check++ } }) { Text("Recheck this panel") }
+                        Button(enabled = !busy, onClick = { cockpit.edit { check++ } }) { Text("Recheck this panel") }
                     }
                 }
                 if (cockpit.owner != null) item {
                     OutlinedButton(onClick = { cockpit.open(Page.Phone) }) { Text("Phone and Bluetooth") }
                 }
                 if (snapshot != null) items(snapshot.facts.report(
-                    screen.preciseLocation, screen.motion.speedMps != null, screen.motion.stationary,
+                    screen.preciseLocation, screen.motion.speedMps != null,
                     tuningReady = cockpit.music.screen.value.local && audio.attached && audio.levels.isNotEmpty(),
                     driver = cockpit.owner != null
                 )) {

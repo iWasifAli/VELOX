@@ -59,6 +59,7 @@ if (parkedPreview) require(updatePem.isEmpty() && signerPin.isEmpty() && provide
 val garageAssets = layout.buildDirectory.dir("generated/garageAssets")
 val bundleGarage by tasks.registering(Sync::class) {
     into(garageAssets)
+    from(rootProject.file("../web/site/public/alpine.webp"))
     from(rootProject.file("../assets/vehicles")) {
         include("pakistan.json", "artwork.json", "plates.json", "plate-styles.json")
         into("garage")

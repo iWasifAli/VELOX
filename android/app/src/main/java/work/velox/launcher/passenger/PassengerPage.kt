@@ -80,7 +80,7 @@ fun PassengerPage(cockpit: Cockpit) {
                 }
                 Text(text, color = MaterialTheme.colorScheme.error)
                 if (issue == LinkProblem.UnlockRequired) OutlinedButton(onClick = {
-                    cockpit.parked {
+                    cockpit.edit {
                         val intent = activity.getSystemService(KeyguardManager::class.java)
                             ?.createConfirmDeviceCredentialIntent("Unlock VELOX", "Return to passenger settings after unlocking.")
                         try {
@@ -92,7 +92,7 @@ fun PassengerPage(cockpit: Cockpit) {
         }
         if (session == null) {
             item {
-                Text("Link a driver account and start a trip. Select a collection while parked and approve each browser.")
+                Text("Link a driver account and start a trip. Select a collection and approve each browser.")
                 OutlinedButton(enabled = !screen.busy, onClick = host::recover) { Text("Close previous session") }
                 if (!trip) Text("Start a trip before inviting passengers.")
                 if (!available) Text("Play a local song to make a queue available. Panel audio cannot accept requests.")

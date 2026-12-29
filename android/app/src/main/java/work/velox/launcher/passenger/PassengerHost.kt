@@ -39,7 +39,7 @@ class PassengerHost internal constructor(
     private val link: PanelLink?,
     private val scope: CoroutineScope,
     val trip: () -> Boolean,
-    private val parked: () -> Boolean,
+    private val editing: () -> Boolean,
     private val unlocked: () -> Boolean,
     private val canQueue: () -> Boolean,
     private val enqueue: suspend (UUID, UUID, String?, () -> Boolean) -> Boolean?,
@@ -49,9 +49,9 @@ class PassengerHost internal constructor(
 ) {
     constructor(
         app: Application, owner: String?, music: Music, scope: CoroutineScope, trip: () -> Boolean,
-        parked: () -> Boolean, canQueue: () -> Boolean
+        editing: () -> Boolean, canQueue: () -> Boolean
     ) : this(
-        PanelLink.create(app, owner), scope, trip, parked,
+        PanelLink.create(app, owner), scope, trip, editing,
         { app.getSystemService(KeyguardManager::class.java)?.run { isDeviceSecure && !isDeviceLocked && !isKeyguardLocked } == true },
         canQueue, music::passengerRequest, music::clearDecisions, SystemClock::elapsedRealtime
     )
@@ -71,15 +71,15 @@ class PassengerHost internal constructor(
     private fun eligible(session: HostSession) = trip() && unlocked() &&
         now().isBefore(session.expiresAt) && elapsed() < deadline
 
-    // A panel operation can wait behind another network call. Recheck parking
+    // A panel operation can wait behind another network call. Recheck editor eligibility
     // on the cockpit dispatcher after the client acquires its transport lock.
     private suspend fun authorized(epoch: Long) = withContext(scope.coroutineContext.minusKey(Job)) {
-        generation == epoch && parked() && trip() && unlocked() && elapsed() < deadline
+        generation == epoch && editing() && trip() && unlocked() && elapsed() < deadline
     }
 
     internal fun start(catalog: SharedCatalog) {
         val api = link ?: return
-        if (!parked() || !trip() || !catalog.eligible || ui.session != null || ui.busy || ui.checkClosure) return
+        if (!editing() || !trip() || !catalog.eligible || ui.session != null || ui.busy || ui.checkClosure) return
         if (!unlocked()) {
             ui = ui.copy(problem = LinkProblem.LockRequired)
             return
@@ -95,7 +95,7 @@ class PassengerHost internal constructor(
                 ui = PassengerScreen(problem = error.problem, checkClosure = uncertain)
                 return@launch
             }
-            if (epoch != generation || !parked() || !eligible(session)) {
+            if (epoch != generation || !editing() || !eligible(session)) {
                 // DriverHost can cancel this entire scope as soon as busy becomes false.
                 clear(session.sessionId)
                 close(session)
@@ -109,7 +109,7 @@ class PassengerHost internal constructor(
 
     fun invite() = action { api, session, epoch ->
         val code = api.invite(session.sessionId) { authorized(epoch) }
-        if (parked() && active(session)) ui = ui.copy(invitation = code)
+        if (editing() && active(session)) ui = ui.copy(invitation = code)
     }
 
     fun hideCode() { ui = ui.copy(invitation = null) }
@@ -127,7 +127,7 @@ class PassengerHost internal constructor(
     ) {
         val api = link ?: return
         val session = ui.session ?: return
-        if (ui.busy || !parked() || !active(session)) return
+        if (ui.busy || !editing() || !active(session)) return
         val epoch = ++generation // invalidate any older admission and queue snapshot
         ui = ui.copy(busy = true, problem = null, invitation = null)
         scope.launch {
@@ -198,7 +198,7 @@ class PassengerHost internal constructor(
     }
 
     fun recover() {
-        if (link == null || !parked() || ui.busy || ui.session != null) return
+        if (link == null || !editing() || ui.busy || ui.session != null) return
         ui = PassengerScreen(busy = true)
         close(null)
     }

@@ -260,7 +260,7 @@ class RegionsTest {
         assertEquals(1, store.active("demo")?.edition)
     }
 
-    @Test fun cancelledOrNoLongerParkedRemovalLeavesTheRegionAvailable() = runBlocking {
+    @Test fun cancelledOrNoLongerAuthorizedRemovalLeavesTheRegionAvailable() = runBlocking {
         val store = Regions(temp.root, setOf(region().entry), 1, testData = true)
         store.install(region(), source)
         assertFalse(store.remove("demo") { false })

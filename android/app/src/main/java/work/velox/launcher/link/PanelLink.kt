@@ -272,7 +272,7 @@ class PanelLink internal constructor(
         }
     }
 
-    // Check the parked screen before and after network IO. An abandoned exchange can
+    // Check the active screen before and after network IO. An abandoned exchange can
     // still return a credential, which must be revoked rather than saved off-screen.
     suspend fun exchange(pairing: Pairing, allowed: suspend () -> Boolean): LinkedPanel? = operation {
         if (pairing.scan.remainingSeconds(now(), nanos()) == 0L) fail(LinkProblem.Expired)

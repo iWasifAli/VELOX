@@ -1,14 +1,9 @@
 package work.velox.launcher.garage
 
-import work.velox.launcher.Motion
-
-// This permission can only continue an explicitly confirmed parking period.
-// It cannot open an editor or grant access to any driving control.
-internal fun parkedPreview(
-    confirmed: Boolean, visible: Boolean, unlocked: Boolean, motion: Motion,
-    busy: Boolean, listening: Boolean, guidance: Boolean, reduced: Boolean
-) = confirmed && visible && unlocked && motion.stationary && motion.speedMps?.let { it in 0f..0.2f } == true &&
-    !busy && !listening && !guidance && !reduced
+// The short camera settle is decorative and yields to foreground interactions.
+internal fun homePreview(
+    visible: Boolean, unlocked: Boolean, busy: Boolean, listening: Boolean, guidance: Boolean, reduced: Boolean
+) = visible && unlocked && !busy && !listening && !guidance && !reduced
 
 internal fun permitRendering(lowMemory: Boolean, powerSave: Boolean, thermal: Int, animations: Boolean) =
     !lowMemory && !powerSave && thermal in 0..1 && animations

@@ -145,7 +145,7 @@ internal class SceneSuggestions {
     private var offeredRain = false
     private var event: Int? = null
     private val dismissed = mutableSetOf<String>()
-    // A dismissal in the parked brief carries through the trip that follows.
+    // A dismissal in the departure brief carries through the trip that follows.
     fun trip(id: String?) {
         if (active != null && active != id) endTrip()
         active = id

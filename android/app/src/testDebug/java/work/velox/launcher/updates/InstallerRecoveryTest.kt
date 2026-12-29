@@ -26,7 +26,7 @@ class InstallerRecoveryTest {
         assertFalse(prefs.contains("session"))
         assertFalse(prefs.contains("message"))
 
-        val current = "Checked for updates while parked"
+        val current = "Checked for updates"
         prefs.edit().putString("message", current).commit()
         assertFalse(UpdateController(app).installer.busy)
         assertEquals(current, prefs.getString("message", null))
@@ -60,7 +60,7 @@ class InstallerRecoveryTest {
         assertFalse(prefs.contains("submittedVersion"))
     }
 
-    @Test fun aParkedDriverCanCancelAnOrphanedPromptButCannotCancelFromTheRoad() {
+    @Test fun onlyAnAuthorizedDriverCanCancelAnOrphanedPrompt() {
         val id = pendingPrompt(app.packageName)
         val installer = UpdateController(app).installer
         assertTrue(installer.busy)

@@ -15,7 +15,6 @@ fun duration(ms: Long): String {
 }
 
 data class Position(val latitude: Double, val longitude: Double, val elapsedMs: Long) {
-    fun usable(now: Long, parked: Boolean) = parked && fresh(now)
     internal fun fresh(now: Long) = now - elapsedMs in 0..MotionWindow.FRESH_MS &&
         latitude in -90.0..90.0 && longitude in -180.0..180.0
 }

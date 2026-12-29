@@ -110,9 +110,8 @@ class SceneTest {
         assertEquals(scene, hours.offer(20, choices))
     }
 
-    @Test fun losingMotionEvidenceOrReceivingACallClosesTheEditor() {
-        assertTrue(Page.Scenes.mustReturnToDrive(stationary = false, audioBusy = false))
-        assertTrue(Page.Scenes.mustReturnToDrive(stationary = true, audioBusy = true))
-        assertFalse(Page.Scenes.mustReturnToDrive(stationary = true, audioBusy = false))
+    @Test fun receivingACallClosesTheEditor() {
+        assertTrue(Page.Scenes.mustReturnToDrive(audioBusy = true))
+        assertFalse(Page.Scenes.mustReturnToDrive(audioBusy = false))
     }
 }

@@ -117,7 +117,7 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
     private fun decode(data: StoredPreferences) = Layout(
         navigator = data[navigator]?.takeIf { it.isNotBlank() },
         theme = Theme.entries.firstOrNull { it.name == data[theme] } ?: Theme.Modern,
-        light = LightMode.entries.firstOrNull { it.name == data[light] } ?: LightMode.System,
+        light = LightMode.entries.firstOrNull { it.name == data[light] } ?: LightMode.Night,
         reducedMotion = data[motion] == "reduced",
         brightness = data[brightness]?.toIntOrNull()?.takeIf { it in brightnessChoices },
         rightDriver = data[side] == "right",

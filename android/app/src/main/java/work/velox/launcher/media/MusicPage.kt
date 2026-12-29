@@ -49,8 +49,8 @@ fun MusicPage(cockpit: Cockpit, pick: () -> Unit) {
     var forgetting by remember { mutableStateOf<Folder?>(null) }
     var deleting by remember { mutableStateOf(false) }
     val selected = book.lists.find { it.id == playlistId }
-    fun change(apply: (MusicBook) -> MusicBook) = cockpit.parked { player.update(apply(player.screen.value.book)) }
-    fun sequence(index: Int, delta: Int?) = cockpit.parked {
+    fun change(apply: (MusicBook) -> MusicBook) = cockpit.edit { player.update(apply(player.screen.value.book)) }
+    fun sequence(index: Int, delta: Int?) = cockpit.edit {
         val edit = QueueEdit(index, delta)
         if (tab == Tab.Queue) player.editQueue(book, edit)
         else if (player.screen.value.book === book && selected != null)
@@ -94,7 +94,7 @@ fun MusicPage(cockpit: Cockpit, pick: () -> Unit) {
                         Slider(value = drag ?: state.cursor.position.coerceIn(0, total).toFloat(),
                             valueRange = 0f..total.toFloat(), onValueChange = { drag = it },
                             onValueChangeFinished = {
-                                drag?.let { cockpit.parked { player.seek(it.toLong()) } }
+                                drag?.let { cockpit.edit { player.seek(it.toLong()) } }
                                 drag = null
                             })
                     }
@@ -110,11 +110,11 @@ fun MusicPage(cockpit: Cockpit, pick: () -> Unit) {
                 }) { Text("Resume saved queue") }
             }
             if (state.local) Strip {
-                TextButton(onClick = { cockpit.parked { player.shuffle() } }) {
+                TextButton(onClick = { cockpit.edit { player.shuffle() } }) {
                     Text(if (state.cursor.shuffle) "Shuffle on" else "Shuffle off")
                 }
-                TextButton(onClick = { cockpit.parked { player.repeat() } }) { Text("Repeat · ${state.cursor.loop}") }
-                OutlinedButton(onClick = { cockpit.parked { player.panelSource() } }) { Text("Use panel player") }
+                TextButton(onClick = { cockpit.edit { player.repeat() } }) { Text("Repeat · ${state.cursor.loop}") }
+                OutlinedButton(onClick = { cockpit.edit { player.panelSource() } }) { Text("Use panel player") }
             }
             Strip {
                 Tab.entries.forEach { page ->
@@ -126,19 +126,19 @@ fun MusicPage(cockpit: Cockpit, pick: () -> Unit) {
                 Text("${folder.source} · ${folder.label}. Allow read access for this music folder on this panel?")
                 Strip {
                     Button(enabled = !state.scanning && state.ready, onClick = {
-                        cockpit.parked { player.confirmFolder(); tab = Tab.Library }
+                        cockpit.edit { player.confirmFolder(); tab = Tab.Library }
                     }) { Text("Save access and scan") }
                     TextButton(onClick = { player.cancelFolder() }) { Text("Cancel") }
                 }
             }
             when (tab) {
                 Tab.Folders -> {
-                    Text("Choose a music folder from panel storage or USB. After choosing, return to parked Music to confirm.")
+                    Text("Choose a music folder from panel storage or USB. After choosing, return to Music to confirm.")
                     Text("The library belongs to this driver. Playing music can appear in Android media controls.")
                     Strip {
                         Button(enabled = state.ready && !state.scanning, onClick = pick) { Text("Choose folder") }
                         OutlinedButton(enabled = state.ready && !state.scanning && book.folders.isNotEmpty(),
-                            onClick = { cockpit.parked { player.refresh() } }) { Text("Refresh") }
+                            onClick = { cockpit.edit { player.refresh() } }) { Text("Refresh") }
                     }
                     book.folders.forEach { folder ->
                         Text("${folder.source} · ${folder.label}", fontWeight = FontWeight.Bold)
@@ -147,7 +147,7 @@ fun MusicPage(cockpit: Cockpit, pick: () -> Unit) {
                             Strip {
                                 TextButton(onClick = { forgetting = null }) { Text("Keep") }
                                 Button(enabled = !state.scanning, onClick = {
-                                    cockpit.parked { player.forget(folder); forgetting = null }
+                                    cockpit.edit { player.forget(folder); forgetting = null }
                                 }) { Text("Forget folder") }
                             }
                         } else TextButton(onClick = { forgetting = folder }) { Text("Forget access") }
@@ -260,7 +260,7 @@ fun PlayingTrack(music: Music, busy: Boolean, playing: Boolean, tall: Boolean) {
             state.local -> "Local music stopped"
             playing -> "Panel audio playing"
             else -> "No playback"
-        }, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -40,7 +40,7 @@ class OpenAiVoice internal constructor(
     private val scope: CoroutineScope, private val provider: Provider = VoiceTransport
 ) {
     companion object {
-        // Called by the parked owner-removal path after cancelling work for the outgoing driver.
+        // Called by the owner-removal path after cancelling work for the outgoing driver.
         suspend fun clearProfile(context: Context, owner: String): Boolean = withContext(Dispatchers.IO) {
             owner.isNotBlank() && VoiceVault(context, owner).clear()
         }

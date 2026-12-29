@@ -27,7 +27,7 @@ def encoded(path):
 def test_release(folder):
     # Isolate build output from both normal development and the signing material.
     source = folder / "source"
-    for part in ("android", "assets/vehicles", "web/site/public/models"):
+    for part in ("android", "assets/vehicles", "web/site/public"):
         shutil.copytree(ROOT / part, source / part, ignore=shutil.ignore_patterns(
             "build", ".gradle", ".kotlin", "*.jks", "*.keystore", "*.pem", "*.key", "*.p12", "*.pfx",
             "local.properties", ".env*"))

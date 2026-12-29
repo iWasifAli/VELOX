@@ -55,16 +55,16 @@ class DockLayoutTest {
         assertEquals(layout.copy(order = Dock.entries, pins = emptyList()), layout.restoreDock())
     }
 
-    @Test fun shortcutsAlwaysNeedTheSameParkedDriverAndExplicitLatestSelection() {
-        fun enabled(parked: Boolean = true, unlocked: Boolean = true, current: Boolean = true,
+    @Test fun shortcutsAlwaysNeedTheSameActiveDriverAndExplicitLatestSelection() {
+        fun enabled(editable: Boolean = true, unlocked: Boolean = true, current: Boolean = true,
             page: Page = Page.Apps, listening: Boolean = false) =
-            mayLaunchApp(page, parked, unlocked, current, listening)
+            mayLaunchApp(page, editable, unlocked, current, listening)
         assertTrue(enabled())
         assertFalse(enabled(false))
         assertFalse(enabled(unlocked = false))
         assertFalse(enabled(current = false))
         assertFalse(enabled(page = Page.Drive))
-        assertFalse(enabled(page = Page.Parking))
+        assertFalse(enabled(page = Page.Location))
         assertFalse(enabled(listening = true))
     }
 }

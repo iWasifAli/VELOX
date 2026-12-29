@@ -292,7 +292,7 @@ class BackupClient internal constructor(
     }
 
     private fun selected(s: Session, category: Category) = s.cache.getValue(category).also {
-        if (!it.enabled) throw Failure(400, "Select this category while parked before transferring it.")
+        if (!it.enabled) throw Failure(400, "Select this category before transferring it.")
     }
 
     private suspend fun run(category: Category?, action: suspend Work.(Session?) -> String): BackupState {

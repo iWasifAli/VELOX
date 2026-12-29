@@ -110,7 +110,7 @@ fun HomeVehicle(car: Choice, catalog: Catalog, modifier: Modifier, live: Boolean
 @Composable
 private fun Picker(label: String, value: String, choices: List<String>, select: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    // A focusable popup would dismiss the parked page on window focus loss.
+    // A focusable popup would dismiss the page on window focus loss.
     Column {
         OutlinedButton(onClick = { open = !open }, enabled = choices.size > 1) { Text("$label · $value") }
         if (open) LazyColumn(Modifier.widthIn(min = 120.dp, max = 260.dp).heightIn(max = 192.dp)) {

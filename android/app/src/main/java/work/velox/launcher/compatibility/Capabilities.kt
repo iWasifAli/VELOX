@@ -29,7 +29,7 @@ data class PanelFacts(
     val parkedPreview: Boolean = false
 ) {
     fun report(
-        precise: Boolean, fresh: Boolean, stationary: Boolean,
+        precise: Boolean, fresh: Boolean,
         tuningReady: Boolean = false, driver: Boolean = true
     ): List<Capability> {
         val position = when {
@@ -43,14 +43,9 @@ data class PanelFacts(
             if (parkedPreview) Capability("Home selection", Access.Unsupported,
                 "Open the parked test from Apps. Your current Home app stays in place.")
             else Capability("Home selection", handoff(home),
-                "While parked, open Android Home settings to select VELOX or restore the original launcher."),
+                "Open Android Home settings to select VELOX or restore the original launcher."),
             Capability("Position and speed", position,
                 "Precise GPS is required. A missing reading never counts as zero speed."),
-            Capability("Parking", when {
-                position != Access.ReadOnly -> position
-                !stationary -> Access.Offline
-                else -> Access.ReadOnly
-            }, "No verified gear input. Needs 15 seconds of steady GPS, readings within 2 seconds and confirmation."),
             Capability("Navigation", handoff(mapApp),
                 "External maps use an installed app. Check Offline maps for supported local regions."),
             Capability("Music volume", when (volumeFixed) {
@@ -59,7 +54,7 @@ data class PanelFacts(
                 null -> Access.Offline
             }, if (volumeFixed == false) "Android music stream only." else "Use factory audio controls."),
             Capability("Local music", if (driver) Access.Direct else Access.Offline,
-                "Select a driver and choose a readable music folder while parked."),
+                "Select a driver and choose a readable music folder."),
             Capability("External players", Access.Handoff, "Android sends media keys to the active player."),
             Capability("Local sound tuning", if (driver && tuningReady) Access.Direct else Access.Offline,
                 "Needs active VELOX playback and a detected equalizer. Factory audio stays separate."),
@@ -85,7 +80,7 @@ data class PanelFacts(
                 null -> Access.Unknown
                 false -> Access.Permission
                 true -> Access.Handoff
-            }, "Android controls installation. A signed release and parked confirmation are still required."),
+            }, "Android controls installation. A signed release and your approval are required."),
             Capability("Steering controls", Access.Unknown, "Use the panel's factory button mappings."),
             Capability("Phone projection", Access.Unknown,
                 "Look in Apps for an existing Android Auto or CarPlay connection app."),

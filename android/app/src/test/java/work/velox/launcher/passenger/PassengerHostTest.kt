@@ -25,7 +25,7 @@ class PassengerHostTest {
     private val expires = clock.plusSeconds(20000)
     private val saved = Credential(LinkedPanel(UUID.randomUUID(), expires), "vpx_" + "a".repeat(43))
     private val calls = CopyOnWriteArrayList<String>()
-    private var parked = true
+    private var editing = true
     private var trip = true
     private var unlocked = true
     private var noCall = true
@@ -96,7 +96,7 @@ class PassengerHostTest {
     }, vault, { clock })
 
     private fun CoroutineScope.host() = PassengerHost(
-        link, this, { trip }, { parked }, { unlocked }, { noCall },
+        link, this, { trip }, { editing }, { unlocked }, { noCall },
         { id, song, file, active ->
             beforeAppend()
             if (!active()) null else {
@@ -110,11 +110,11 @@ class PassengerHostTest {
         withTimeout(10000L) { while (!ready()) delay(10) }
     }
 
-    @Test fun requiresParkingTripAndDeviceSecurityBeforeMakingANetworkCall() = runBlocking {
+    @Test fun requiresEditorTripAndDeviceSecurityBeforeMakingANetworkCall() = runBlocking {
         val host = host()
-        parked = false
+        editing = false
         host.start(catalog)
-        parked = true
+        editing = true
         trip = false
         host.start(catalog)
         trip = true
@@ -133,7 +133,7 @@ class PassengerHostTest {
         assertTrue(decisions.queue.isEmpty())
         host.invite()
         waitFor { host.screen.value.problem == LinkProblem.UnlockRequired }
-        parked = false
+        editing = false
         noCall = true
         waitFor { status == "queued" }
         assertEquals(listOf(track.id), decisions.queue)

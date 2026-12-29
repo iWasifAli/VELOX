@@ -19,7 +19,7 @@ class DashboardJourneyTest {
     @get:Rule(order = 0) internal val receiver = GrantReceiver()
     @get:Rule(order = 1) val panel = createAndroidComposeRule<MainActivity>()
 
-    @Test fun firstLaunchKeepsTheDockAvailableAndProtectsParkedSettingsWithoutGps() {
+    @Test fun firstLaunchKeepsTheDockAndOpensSettingsAndAppsWithoutGps() {
         panel.onNodeWithText("Settings").assertIsDisplayed()
         panel.onNodeWithTag("idle-voice-orb", useUnmergedTree = true).assertIsDisplayed()
         panel.onNodeWithContentDescription("Voice command")
@@ -29,36 +29,38 @@ class DashboardJourneyTest {
             panel.onNodeWithContentDescription(label).assertIsDisplayed().assertHasClickAction()
         }
         panel.onNodeWithText("Settings").performClick()
-        panel.onNodeWithText("GPS speed and parking").assertIsDisplayed()
-        panel.onNodeWithText("Allow GPS").assertHasClickAction()
-        panel.onNodeWithText("Appearance").assertDoesNotExist()
+        panel.onNodeWithText("Done").assertIsDisplayed()
+        panel.onNodeWithText("Allow GPS").assertDoesNotExist()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        panel.onNodeWithText("Done").assertIsDisplayed()
         panel.onNodeWithText("Done").performClick()
         panel.onNodeWithText("Settings").assertIsDisplayed()
         panel.onNodeWithText("Apps").performClick()
-        panel.onNodeWithText("GPS speed and parking").assertIsDisplayed()
-        panel.onNodeWithContentDescription("Home").performClick()
+        panel.onNodeWithText("Done").assertIsDisplayed()
+        panel.onNodeWithText("Allow GPS").assertDoesNotExist()
+        panel.onNodeWithText("Done").performClick()
         panel.onNodeWithText("Apps").assertIsDisplayed()
     }
 
-    @Test fun lockTransitionDismissesThePermissionPageAndRejectsNewParkedTools() {
+    @Test fun lockTransitionClosesSettingsAndBlocksNewEditors() {
         val keyguard = panel.activity.getSystemService(KeyguardManager::class.java)!!
         val shadow = shadowOf(keyguard)
         panel.onNodeWithText("Settings").performClick()
-        panel.onNodeWithText("GPS speed and parking").assertIsDisplayed()
+        panel.onNodeWithText("Done").assertIsDisplayed()
         panel.runOnUiThread { shadow.setIsDeviceLocked(true) }
         // The cockpit polls the keyguard every 250 ms on Dispatchers.Main.
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
-        panel.onNodeWithText("GPS speed and parking").assertDoesNotExist()
+        panel.onNodeWithText("Done").assertDoesNotExist()
         panel.onNodeWithText("Apps").performClick()
-        panel.onNodeWithText("GPS speed and parking").assertDoesNotExist()
+        panel.onNodeWithText("Done").assertDoesNotExist()
         panel.runOnUiThread {
             shadow.setIsDeviceLocked(false)
             shadow.setKeyguardLocked(true)
         }
         panel.onNodeWithText("Settings").performClick()
-        panel.onNodeWithText("GPS speed and parking").assertDoesNotExist()
+        panel.onNodeWithText("Done").assertDoesNotExist()
         panel.runOnUiThread { shadow.setKeyguardLocked(false) }
         panel.onNodeWithText("Settings").performClick()
-        panel.onNodeWithText("GPS speed and parking").assertIsDisplayed()
+        panel.onNodeWithText("Done").assertIsDisplayed()
     }
 }

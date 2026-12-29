@@ -72,13 +72,12 @@ class TripTest {
         assertEquals("1.00 mi", distance(1609.344, true))
     }
 
-    @Test fun parkingRequiresAFreshAndUsableConfirmedStationaryFix() {
+    @Test fun savingAParkingSpotRequiresFreshValidCoordinates() {
         val point = Position(32.1, 74.1, 1000)
-        assertTrue(point.usable(3000, true))
-        assertFalse(point.usable(3001, true))
-        assertFalse(point.usable(950, true))
-        assertFalse(point.usable(1050, false))
-        assertFalse(point.copy(latitude = Double.NaN).usable(1050, true))
-        assertFalse(point.copy(longitude = -182.0).usable(1050, true))
+        assertTrue(point.fresh(3000))
+        assertFalse(point.fresh(3001))
+        assertFalse(point.fresh(950))
+        assertFalse(point.copy(latitude = Double.NaN).fresh(1050))
+        assertFalse(point.copy(longitude = -182.0).fresh(1050))
     }
 }

@@ -191,7 +191,7 @@ class SceneControls internal constructor(
     private fun activate(id: String, allowed: () -> Boolean) {
         if (current.pending || !allowed()) return
         val scene = current.book?.all?.find { it.id == id } ?: return cockpit.notify("Scene unavailable")
-        val parked = cockpit.sceneEditorAllowed()
+        val fromEditor = cockpit.sceneEditorAllowed()
         val shortcut = cockpit.screen.value.applications.any { it.component == scene.shortcut }
         val key = ++activation
         current = current.copy(pending = true, suggestion = null)
@@ -228,11 +228,11 @@ class SceneControls internal constructor(
             if (scene.startTrip) {
                 when {
                     cockpit.trips.running -> skipped += "trip already active"
-                    activation == key && parked && cockpit.sceneTripAllowed() -> {
+                    activation == key && fromEditor && cockpit.sceneTripAllowed() -> {
                         cockpit.trips.start()
                         if (cockpit.trips.running) changed += "trip" else skipped += "trip unavailable"
                     }
-                    else -> skipped += "trip (open Scenes while parked)"
+                    else -> skipped += "trip (open Scenes)"
                 }
             }
             scene.playlist?.let { playlist ->
@@ -241,7 +241,7 @@ class SceneControls internal constructor(
                 val first = list?.songs?.firstNotNullOfOrNull { music.book.tracks[it]?.takeIf { track -> track.available } }
                 when {
                     list == null || first == null || music.connecting || music.scanning -> skipped += "playlist unavailable"
-                    activation != key || !parked || !cockpit.sceneEditorAllowed() -> skipped += "playlist (open Scenes while parked)"
+                    activation != key || !fromEditor || !cockpit.sceneEditorAllowed() -> skipped += "playlist (open Scenes)"
                     else -> {
                         cockpit.music.play(first, list.songs) { key == activation && cockpit.sceneEditorAllowed() }
                         requested += "playlist"

@@ -1,25 +1,22 @@
 package work.velox.launcher
 
+import android.graphics.Paint as TextPaint
+import android.graphics.Typeface
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.cos
@@ -53,15 +50,27 @@ internal fun Theme.colors(dark: Boolean): ColorScheme {
         Theme.Sport -> if (dark) 0xFF100F12 else 0xFFF0EDEC
     })
     val ink = if (dark) Color.White else Color(0xFF090E16)
+    val second = when (this) {
+        Theme.Modern -> if (dark) Color(0xFF88B7FF) else Color(0xFF2147A5)
+        Theme.Futuristic -> if (dark) Color(0xFF7CDAFF) else Color(0xFF00566E)
+        else -> accent
+    }
     val surface = if (dark) lerp(base, ink, .055f) else Color.White
     val container = lerp(surface, accent, .16f)
     return (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = accent, onPrimary = if (dark) Color.Black else Color.White,
-        secondary = accent, onSecondary = if (dark) Color.Black else Color.White,
+        secondary = second, onSecondary = if (dark) Color.Black else Color.White,
         primaryContainer = container, onPrimaryContainer = ink,
         secondaryContainer = container, onSecondaryContainer = ink,
         background = base, onBackground = ink, surface = surface, onSurface = ink,
-        onSurfaceVariant = lerp(surface, ink, .78f), outline = lerp(surface, ink, .60f)
+        surfaceTint = accent, surfaceVariant = lerp(surface, second, .09f),
+        surfaceContainerLowest = if (dark) base else surface,
+        surfaceContainerLow = lerp(surface, second, .025f),
+        surfaceContainer = lerp(surface, second, .045f),
+        surfaceContainerHigh = lerp(surface, second, .075f),
+        surfaceContainerHighest = lerp(surface, second, .10f),
+        onSurfaceVariant = lerp(surface, ink, .78f),
+        outline = lerp(surface, ink, .60f), outlineVariant = lerp(surface, ink, .38f)
     )
 }
 
@@ -74,19 +83,45 @@ internal val Theme.corner get() = when (this) {
     Theme.Sport -> 6.dp
 }
 
-private fun unitAt(fraction: Float): Offset {
+internal enum class DialScale(val miles: Boolean, val step: Int, val units: String) {
+    Metric(false, 20, "km/h"), Imperial(true, 10, "mph");
+
+    // Twelve intervals on the bezel. Never pin a faster reading to a misleading end stop.
+    fun position(motion: Motion): Float? =
+        motion.speed(miles)?.div(12 * step)?.takeIf { it in 0f..1f }
+}
+
+private fun direction(fraction: Float): Offset {
     val angle = Math.toRadians(135.0 + 270.0 * fraction)
     return Offset(cos(angle).toFloat(), sin(angle).toFloat())
 }
 
-// Numbers always show the current reading. Only a fresh scale may interpolate.
+private fun lettering(face: Typeface, px: Float, ink: Color) = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
+    typeface = face
+    textAlign = TextPaint.Align.CENTER
+    textSize = px
+    color = ink.toArgb()
+    fontFeatureSettings = "tnum"
+}
+
+private fun Theme.numerals() = when (this) {
+    Theme.Elegant -> Typeface.SERIF
+    Theme.Clean -> Typeface.create("sans-serif-light", Typeface.NORMAL)
+    Theme.Futuristic -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    Theme.Sport -> Typeface.create("sans-serif-black", Typeface.ITALIC)
+    Theme.Simple -> Typeface.create("sans-serif-black", Typeface.NORMAL)
+    Theme.Modern -> Typeface.DEFAULT_BOLD
+}
+
+// Static geometry, lettering and glass highlights are cached at the actual panel size.
+// The readout updates directly. Only the short arc transition schedules extra draws.
 @Composable
 internal fun Speedometer(layout: Layout, motion: Motion, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     val theme = layout.theme
-    val speed = motion.displaySpeed(layout.miles)
-    val units = if (layout.miles) "mph" else "km/h"
-    val value = motion.speedMps?.let { (it * 3.6f / 200f).coerceIn(0f, 1f) }
+    val scale = if (layout.miles) DialScale.Imperial else DialScale.Metric
+    val speed = motion.displaySpeed(scale.miles)
+    val position = scale.position(motion)
     val duration = when (theme) {
         Theme.Clean -> 90
         Theme.Modern -> 120
@@ -95,109 +130,116 @@ internal fun Speedometer(layout: Layout, motion: Motion, modifier: Modifier = Mo
         Theme.Simple -> 0
         Theme.Sport -> 80
     }
-    val animated = if (layout.reducedMotion || value == null || duration == 0) null else key(theme) {
-        animateFloatAsState(value, tween(duration), label = "Speed scale")
+    val animated = if (layout.reducedMotion || position == null || duration == 0) null else key(theme, scale) {
+        animateFloatAsState(position, tween(duration), label = "Speed scale")
     }
-    val ticks = remember(theme) {
-        val count = when (theme) {
-            Theme.Futuristic -> 60
-            Theme.Elegant, Theme.Sport -> 40
-            else -> return@remember emptyList<Offset>()
+    Spacer(modifier.clearAndSetSemantics {
+        contentDescription = if (motion.speedMps == null) "Speed unavailable" else "$speed ${scale.units}"
+    }.drawWithCache {
+        val d = size.minDimension
+        if (d <= 0f) return@drawWithCache onDrawBehind { }
+        val origin = size.center
+        val r = d * .456f
+        val compact = d < 106.dp.toPx()
+        val radial = !compact && theme != Theme.Simple && theme != Theme.Clean
+        val labeled = radial && d >= 215.dp.toPx() && 10.sp.toPx() <= .106f * r
+        val light = c.primary
+        val ink = c.onSurface
+        val soft = c.onSurfaceVariant
+        val blue = c.secondary
+        val bezel = Brush.linearGradient(
+            listOf(blue, light, lerp(light, ink, .55f), light, blue),
+            origin - Offset(r, 0f), origin + Offset(r, 0f)
+        )
+        val glass = Brush.radialGradient(
+            0f to c.background, .52f to lerp(c.background, blue, .075f),
+            .72f to c.surface, .86f to c.background, .95f to lerp(c.background, blue, .24f),
+            1f to c.background, center = origin, radius = r
+        )
+        val rim = Stroke(r * if (theme == Theme.Elegant) .032f else .015f)
+        val outerGlow = Stroke(r * .09f)
+        val innerGlow = Stroke(r * .044f)
+        val fine = Stroke(maxOf(1f, r * .004f))
+        val track = Stroke(r * if (theme == Theme.Sport) .072f else .032f, cap = StrokeCap.Round)
+        val radius = r * .958f
+        val top = origin - Offset(radius, radius)
+        val arc = Size(radius * 2, radius * 2)
+
+        val major = Path()
+        val minor = Path()
+        val legends = Array(if (labeled) 13 else 0) { (it * scale.step).toString() }
+        val points = Array(legends.size) { origin + direction(it / 12f) * (r * .72f) }
+        val segments = if (theme == Theme.Futuristic) 5 else if (labeled) 10 else 2
+        if (radial) for (i in 0..12 * segments) {
+            val u = direction(i / (12f * segments)) * r
+            val isMajor = i % segments == 0
+            val path = if (isMajor) major else minor
+            val a = origin + u * if (isMajor) .827f else .876f
+            val b = origin + u * .918f
+            path.moveTo(a.x, a.y)
+            path.lineTo(b.x, b.y)
         }
-        List(count + 1) { unitAt(it.toFloat() / count) }
-    }
-    BoxWithConstraints(
-        modifier.clip(RoundedCornerShape(theme.corner)).clearAndSetSemantics {
-            contentDescription = if (value == null) "Speed unavailable" else "$speed $units"
-        }, contentAlignment = Alignment.Center
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            if (size.minDimension <= 0f) return@Canvas
-            val fraction = animated?.value ?: value
-            val r = size.minDimension * .415f
-            val arc = Size(2 * r, 2 * r)
-            val top = center - Offset(r, r)
-            val muted = c.onSurface.copy(.18f)
-            val accent = c.primary
-            drawRect(c.surface)
-            when (theme) {
-                Theme.Simple -> {
-                    drawRect(c.onSurface, style = Stroke(4.dp.toPx()))
-                    return@Canvas
+        val block = theme == Theme.Futuristic
+        val majors = Stroke(r * if (block) .045f else .013f)
+        val minors = Stroke(maxOf(1f, r * if (block) .029f else .006f))
+        val legend = lettering(Typeface.DEFAULT_BOLD, maxOf(10.sp.toPx(), .098f * r), soft)
+        val legendBaseline = -(legend.ascent() + legend.descent()) / 2
+
+        // Reserve the same width for all three-digit readings, including enlarged system text.
+        val textWidth = when {
+            labeled -> r * 1.02f
+            radial -> r * 1.36f
+            else -> d * .84f
+        }
+        val type = lettering(theme.numerals(), d * if (radial) .33f else .44f, ink).apply {
+            val width = measureText("888")
+            if (width > textWidth) textSize *= textWidth / width
+            letterSpacing = -.035f
+        }
+        val unitSize = maxOf(14.sp.toPx(), d * .059f).coerceAtMost(d * if (radial) .102f else .19f)
+        val unit = lettering(Typeface.DEFAULT_BOLD, unitSize, if (theme == Theme.Simple) ink else light)
+        val numberY = origin.y - (type.ascent() + type.descent() + unitSize) * .5f
+        val unitY = origin.y + type.textSize * .43f + unitSize * .56f
+
+        onDrawBehind {
+            val fraction = animated?.value ?: position
+            if (radial) {
+                drawCircle(glass, r)
+                drawCircle(blue.copy(.08f), r, style = outerGlow)
+                drawCircle(blue.copy(.2f), r, style = innerGlow)
+                drawCircle(bezel, r, style = rim)
+                drawCircle(soft.copy(.38f), radius, style = fine)
+                drawCircle(light.copy(.23f), r * if (labeled) .59f else .76f, style = fine)
+                drawArc(blue.copy(.23f), 135f, 270f, false, top, arc, style = track)
+                drawPath(minor, blue.copy(.70f), style = minors)
+                drawPath(major, ink, style = majors)
+                if (labeled) for (i in points.indices) {
+                    val p = points[i]
+                    drawContext.canvas.nativeCanvas.drawText(legends[i], p.x, p.y + legendBaseline, legend)
                 }
-                Theme.Clean -> {
-                    val span = size.width * .34f
-                    val start = center + Offset(-span, r * .78f)
-                    drawLine(muted, start, start + Offset(span * 2, 0f), 1.dp.toPx())
-                    if (fraction != null)
-                        drawLine(accent, start, start + Offset(span * 2 * fraction, 0f), 2.dp.toPx())
-                    return@Canvas
-                }
-                Theme.Modern -> {
-                    drawRect(Brush.radialGradient(listOf(accent.copy(.13f), Color.Transparent),
-                        center - Offset(r * .45f, r * .55f), r * 1.8f))
-                    val ring = Stroke(.065f * r, cap = StrokeCap.Round)
-                    drawArc(muted, 135f, 270f, false, top, arc, style = ring)
-                    if (fraction != null)
-                        drawArc(accent, 135f, fraction * 270f, false, top, arc, style = ring)
-                    return@Canvas
-                }
-                Theme.Futuristic -> {
-                    drawRect(Brush.verticalGradient(listOf(accent.copy(.14f), Color.Transparent, accent.copy(.07f))))
-                    for (edge in listOf(-1f, 1f)) {
-                        val a = center + Offset(edge * size.width * .44f, 0f)
-                        drawLine(accent, a - Offset(0f, r * .16f), a + Offset(0f, r * .16f), 2.dp.toPx())
+                if (fraction != null) {
+                    val end = direction(fraction)
+                    if (theme == Theme.Elegant) {
+                        drawLine(light, origin + end * r * .84f, origin + end * radius, r * .045f)
+                    } else {
+                        drawArc(bezel, 135f, 270f * fraction, false, top, arc, style = track)
                     }
+                    drawCircle(light, r * .035f, origin + end * radius)
+                    drawCircle(ink, r * .018f, origin + end * radius)
                 }
-                Theme.Elegant -> {
-                    drawCircle(Brush.linearGradient(listOf(accent, muted, accent)), r, style = Stroke(.04f * r))
-                    drawCircle(accent.copy(.6f), r * .76f, style = Stroke(1.dp.toPx()))
-                    if (fraction != null) {
-                        val unit = unitAt(fraction)
-                        drawLine(accent, center + unit * r * .65f, center + unit * r * .97f, r * .032f)
-                    }
-                }
-                Theme.Sport -> {
-                    val gap = 12.dp.toPx()
-                    var x = 0f
-                    while (x <= size.width + size.height * .5f) {
-                        drawLine(c.onSurface.copy(.04f), Offset(x, 0f),
-                            Offset(x - size.height * .5f, size.height), gap * .33f)
-                        x += gap
-                    }
-                    val ring = Stroke(r * .105f)
-                    drawArc(muted, 135f, 270f, false, top, arc, style = ring)
-                    if (fraction != null)
-                        drawArc(accent, 135f, fraction * 270f, false, top, arc, style = ring)
-                }
+            } else if (!compact && theme == Theme.Clean) {
+                val start = origin + Offset(-r * .8f, r * .85f)
+                val span = Offset(r * 1.6f, 0f)
+                drawLine(soft.copy(.35f), start, start + span, 1.dp.toPx())
+                if (fraction != null) drawLine(light, start, start + span * fraction, 2.dp.toPx())
+            } else if (theme == Theme.Simple) {
+                val topLeft = origin - Offset(r, r)
+                val box = Size(2 * r, 2 * r)
+                drawRect(c.background, topLeft, box)
+                drawRect(ink, topLeft, box, style = Stroke(.02f * r))
             }
-            ticks.forEachIndexed { index, direction ->
-                val major = index % 5 == 0
-                val lit = theme == Theme.Futuristic && fraction != null && index < fraction * ticks.lastIndex
-                val color = if (lit) accent else if (major) c.onSurface.copy(.55f) else muted
-                val start = if (major) .79f else .86f
-                drawLine(color, center + direction * r * start, center + direction * r * .93f,
-                    if (theme == Theme.Futuristic) r * .037f else 1.dp.toPx())
-            }
+            drawContext.canvas.nativeCanvas.drawText(speed, origin.x, numberY, type)
+            drawContext.canvas.nativeCanvas.drawText(scale.units, origin.x, unitY, unit)
         }
-        val size = minOf(maxWidth, maxHeight).value
-        val face = when (theme) {
-            Theme.Elegant -> FontFamily.Serif
-            Theme.Futuristic -> FontFamily.Monospace
-            else -> FontFamily.SansSerif
-        }
-        val weight = when (theme) {
-            Theme.Clean -> FontWeight.Light
-            Theme.Elegant -> FontWeight.Normal
-            Theme.Simple, Theme.Sport -> FontWeight.Black
-            else -> FontWeight.Bold
-        }
-        val number = (size * if (theme == Theme.Simple) .37f else .27f).coerceIn(34f, 160f)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(speed, fontSize = number.sp, lineHeight = (number * 1.04f).sp, color = c.onSurface,
-                fontFamily = face, fontWeight = weight, maxLines = 1,
-                fontStyle = if (theme == Theme.Sport) FontStyle.Italic else FontStyle.Normal)
-            Text(units, fontSize = 16.sp, color = c.onSurfaceVariant, fontWeight = FontWeight.Bold)
-        }
-    }
+    })
 }

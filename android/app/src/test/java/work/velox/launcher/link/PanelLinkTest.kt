@@ -296,7 +296,7 @@ class PanelLinkTest {
         assertTrue(calls.isEmpty())
     }
 
-    @Test fun movementOrStorageFailureRevokesBeforeSaving() = runBlocking {
+    @Test fun editorExitOrStorageFailureRevokesBeforeSaving() = runBlocking {
         val pending = begin()
         approve()
         reply(204)
@@ -462,7 +462,7 @@ class PanelLinkTest {
         assertTrue(calls.all { it.auth == bearer })
     }
 
-    @Test fun delayedGuestActionsRecheckParkingBeforeUsingTheConnection() = runBlocking {
+    @Test fun delayedGuestActionsRecheckEligibilityBeforeUsingTheConnection() = runBlocking {
         saved = Credential(panel, bearer)
         val catalog = listOf(SharedTrack("item_1", "Song", "Artist"))
         expect(LinkProblem.Denied) { client.start("Car", catalog) { false } }
@@ -504,7 +504,7 @@ class PanelLinkTest {
         assertFalse(calls.any { it.body.toString().contains("sensitive") })
     }
 
-    @Test fun codeExpiryAndMotionPreventRegistration() = runBlocking {
+    @Test fun codeExpiryAndLossOfAccessPreventRegistration() = runBlocking {
         expect(LinkProblem.Denied) { client.sendCode("driver@example.test", "Car") { false } }
         reply(200)
         val pending = client.sendCode("driver@example.test", "Car") { true }
@@ -517,7 +517,7 @@ class PanelLinkTest {
         assertNull(saved)
     }
 
-    @Test fun voiceOrMotionInterruptionAfterEmailVerificationDoesNotLinkThePanel() = runBlocking {
+    @Test fun interruptionAfterEmailVerificationDoesNotLinkThePanel() = runBlocking {
         reply(200)
         val pending = client.sendCode("driver@example.test", "Car") { true }
         reply(200, "access_token" to "part.payload.signature")
