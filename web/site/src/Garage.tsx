@@ -44,6 +44,11 @@ function Badge({ make }: { make: string }) {
   )
 }
 
+function exitStudio(stage: HTMLElement | null | undefined) {
+  if (stage && document.fullscreenElement === stage)
+    void document.exitFullscreen().catch(() => stage.querySelector('canvas')?.focus())
+}
+
 function Viewer({ asset, label, choice, onFail, onWheels }: {
   asset: string
   label: string
@@ -71,13 +76,16 @@ function Viewer({ asset, label, choice, onFail, onWheels }: {
       .catch(() => {
         if (!controller.signal.aborted) onFail()
       })
+    const stage = display?.parentElement
     function fullscreen() {
-      enlarge(Boolean(document.fullscreenElement))
+      enlarge(!!stage && document.fullscreenElement === stage)
     }
+    fullscreen()
     document.addEventListener('fullscreenchange', fullscreen)
     return () => {
       document.removeEventListener('fullscreenchange', fullscreen)
       display?.removeEventListener('webglcontextlost', onFail)
+      exitStudio(stage)
       controller.abort()
     }
   }, [asset, onFail, onWheels])
@@ -113,11 +121,11 @@ function Viewer({ asset, label, choice, onFail, onWheels }: {
               className="icon"
               aria-label={large ? 'Exit full screen' : 'Full screen'}
               onClick={() => {
-                if (large) void document.exitFullscreen()
-                else
-                  void canvas.current?.parentElement
-                    ?.requestFullscreen()
-                    .catch(() => canvas.current?.focus())
+                const stage = canvas.current?.parentElement
+                if (large) exitStudio(stage)
+                else void stage?.requestFullscreen()
+                  .then(() => { if (!canvas.current) exitStudio(stage) })
+                  .catch(() => canvas.current?.focus())
               }}
             >
               {large ? <Minimize2 /> : <Maximize2 />}

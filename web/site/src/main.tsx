@@ -136,9 +136,17 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   }
 }
 
+// A client-side route change cannot grant or revoke the document's camera policy.
+const cameraPage = routePath(location.pathname) === '/scan'
+
 function Site() {
   const { pathname: path, hash, key } = useLocation()
   const pathname = routePath(path)
+  const reload = import.meta.env.PROD && import.meta.env.MODE !== 'pages' &&
+    cameraPage !== (pathname === '/scan')
+  useEffect(() => {
+    if (reload) window.location.reload()
+  }, [reload])
   useEffect(() => {
     document.title = 'VELOX — ' + (pages[pathname] || 'Page not found')
     const target = pathname === '/' && hash ? document.getElementById(hash.slice(1)) : null
@@ -151,6 +159,7 @@ function Site() {
       document.getElementById('main')?.focus({ preventScroll: true })
     }
   }, [key, hash, pathname])
+  if (reload) return null
   return (
     <>
       <a className="skip" href="#main">

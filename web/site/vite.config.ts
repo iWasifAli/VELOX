@@ -1,5 +1,6 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { connections } from '../connect-policy'
 import { pages } from './src/routes'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -10,8 +11,8 @@ import vehicles from '../../assets/vehicles/pakistan.json'
 export default defineConfig(({ mode }) => {
   // Brand marks are for internal identification until cleared individually for release.
   const preview = mode === 'pages'
-  const permissions = preview ? [] : loadEnv(mode, '.')
-    .VITE_BADGE_MAKES?.split(',')
+  const env: Record<string, string> = preview ? {} : loadEnv(mode, '.')
+  const permissions = preview ? [] : env.VITE_BADGE_MAKES?.split(',')
     .map((name) => name.trim())
   const badges: Record<string, string> = {}
   for (const make of new Set(vehicles.map((car) => car.make))) {
@@ -28,6 +29,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwind(),
+      connections(env.VITE_API_ORIGIN, env.VITE_SUPABASE_URL),
       preview && {
         name: 'velox-pages',
         writeBundle({ dir }) {

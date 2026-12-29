@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { existsSync } from 'node:fs'
 
 test('static project routes survive refresh and load both models below /VELOX/', async ({ page, baseURL }) => {
+  test.slow() // SwiftShader composites both real models and a fullscreen transition.
   expect(existsSync('dist-pages/VELOX/.nojekyll')).toBe(true)
   expect(existsSync('dist-pages/VELOX/licenses.txt')).toBe(true)
   const failures: string[] = []
@@ -44,6 +45,13 @@ test('static project routes survive refresh and load both models below /VELOX/',
     await expect(page.locator('canvas.orbit')).toBeVisible()
   }
   expect(models).toEqual(['/VELOX/models/civic-x.glb', '/VELOX/models/cultus-2007.glb'])
+  await page.getByRole('button', { name: 'Full screen', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Exit full screen' })).toBeVisible({ timeout: 30000 })
+  await page.locator('canvas.orbit').dispatchEvent('webglcontextlost')
+  await expect(page.getByRole('alert')).toContainText('3D unavailable', { timeout: 30000 })
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement === null), {
+    timeout: 30000,
+  }).toBe(true)
   await header.getByRole('link', { name: 'VELOX home' }).click()
   await expect(page).toHaveURL(baseURL!)
   await expect(page.locator('.landscape')).toBeVisible()
