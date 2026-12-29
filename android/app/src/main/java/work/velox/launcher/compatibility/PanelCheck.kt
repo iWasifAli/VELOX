@@ -1,11 +1,7 @@
 package work.velox.launcher.compatibility
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.ActivityManager
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,8 +10,6 @@ import android.media.AudioManager
 import android.os.Build
 import android.provider.Settings
 import android.speech.SpeechRecognizer
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,33 +22,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import work.velox.launcher.Cockpit
 import work.velox.launcher.Screen
+import work.velox.launcher.Page
+import work.velox.launcher.calls.PhoneBridge
 
 private inline fun <T> probe(action: () -> T): T? =
     try { action() } catch (_: RuntimeException) { null }
-
-@SuppressLint("MissingPermission")
-private fun paired(context: Context): PhoneStatus {
-    if (Build.VERSION.SDK_INT >= 31 &&
-        context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
-    ) return PhoneStatus(Access.Permission)
-    return try {
-        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
-            ?: return PhoneStatus(Access.Unsupported)
-        if (adapter.state != BluetoothAdapter.STATE_ON) return PhoneStatus(Access.Offline)
-        // Never include hardware addresses. The public profile API reports aggregate
-        // state, not which paired phone is assigned a particular role by the head unit.
-        val names = adapter.bondedDevices.map {
-            it.name?.replace(Regex("[\\p{Cc}\\p{Cf}]"), "")?.trim()?.take(64)
-                ?.takeIf(String::isNotBlank) ?: "Unnamed device"
-        }.sorted()
-        fun connection(profile: Int) = connectionName(probe { adapter.getProfileConnectionState(profile) } ?: -1)
-        PhoneStatus(Access.ReadOnly, names, connection(BluetoothProfile.A2DP), connection(BluetoothProfile.HEADSET))
-    } catch (_: SecurityException) {
-        PhoneStatus(Access.Permission)
-    } catch (_: RuntimeException) {
-        PhoneStatus(Access.Offline)
-    }
-}
 
 private data class Inspection(val facts: PanelFacts, val system: String)
 
@@ -85,7 +57,12 @@ private fun inspect(context: Context): Inspection {
             SpeechRecognizer.isOnDeviceRecognitionAvailable(context) },
         microphone = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
         installer = probe { pm.canRequestPackageInstalls() },
-        phones = paired(context)
+        phones = PhoneStatus(when {
+            !PhoneBridge(context).supported -> Access.Unknown
+            context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED ->
+                Access.Permission
+            else -> Access.Handoff
+        })
     ), system)
 }
 
@@ -94,9 +71,6 @@ fun PanelCheck(screen: Screen, cockpit: Cockpit) {
     val context = LocalContext.current
     var check by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Inspection?>(null) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        cockpit.notify(if (it) "Reopen Panel check while parked" else "Use Android Bluetooth settings")
-    }
     LaunchedEffect(check, context) {
         result = null
         result = withContext(Dispatchers.IO) { inspect(context) }
@@ -107,7 +81,6 @@ fun PanelCheck(screen: Screen, cockpit: Cockpit) {
         return
     }
     val facts = snapshot.facts
-    val phones = facts.phones
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -118,27 +91,8 @@ fun PanelCheck(screen: Screen, cockpit: Cockpit) {
             Text("Unverified panel · Local checks only. A detected setting cannot verify factory safety systems.")
             Button(onClick = { cockpit.parked { check++ } }) { Text("Recheck this panel") }
         }
-        item {
-            Text("Paired devices · ${phones.access.label}", color = MaterialTheme.colorScheme.primary)
-            if (phones.access == Access.ReadOnly) {
-                Text("At last check · Android A2DP ${phones.music} · Headset ${phones.calls}")
-                Text("These profiles cannot verify which phone handles calls or music. Check the factory app.")
-                if (phones.paired.isEmpty()) Text("No Android pairings found.")
-            } else if (phones.access == Access.Permission && Build.VERSION.SDK_INT >= 31) {
-                Text("Allow nearby devices to read paired names and profile status on this panel.")
-                OutlinedButton(onClick = {
-                    cockpit.parked { permission.launch(Manifest.permission.BLUETOOTH_CONNECT) }
-                }) { Text("Allow nearby devices") }
-            } else {
-                Text("Android cannot read pairings. Check the radio and the factory Bluetooth app.")
-            }
-        }
-        items(phones.paired) { Text(it) }
-        item {
-            OutlinedButton(onClick = { cockpit.settings(false) }) { Text("Open Bluetooth settings") }
-            if (facts.dialer) {
-                OutlinedButton(onClick = { cockpit.openDialer() }) { Text("Open phone app") }
-            }
+        if (cockpit.owner != null) item {
+            OutlinedButton(onClick = { cockpit.open(Page.Phone) }) { Text("Phone and Bluetooth") }
         }
         items(facts.report(screen.preciseLocation, screen.motion.speedMps != null, screen.motion.stationary)) {
             Column {

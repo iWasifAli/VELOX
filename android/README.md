@@ -33,6 +33,7 @@ adb shell am start -n work.velox.launcher/.MainActivity
 - **Voice** uses the Android on-device recognizer when available on Android 12 or later. Grant microphone permission in parked Settings. Tap Voice to start or stop. Try “next song”, “turn it down”, “mute”, “unmute”, “pause”, “play” or “open maps”. Recognition ends on interruption or timeout. There is no continuous listening or automatic cloud fallback. [Optional OpenAI voice](VOICE.md) requires a personal key, a successful test and explicit consent. Say “Ask OpenAI” before a supported request, then confirm the proposed action on screen.
 
 - **Drivers** manages [local drivers, optional PINs and Guest](DRIVERS.md).
+- **Phone and Bluetooth** offers [parked device checks, an empty Android dialer and an optional in-call shortcut](CALLING.md). Android or the factory app controls phone selection and calls.
 - **Trips and parking** offers [manual trips, local summaries and a parking spot](TRIPS.md). A timer and measured distance accompany GPS speed.
 - **[Offline maps](MAPS.md)** manages verified region downloads and updates without an account. The approved catalog is currently empty.
 - **Map app** sets a preferred external navigator from installed launchers with a maps or geographic intent handler. The Maps control and local voice command use this choice. If the app disappears, select another while parked. Android default restores system selection. VELOX sends no route or coordinates to launch the app.
@@ -42,9 +43,9 @@ adb shell am start -n work.velox.launcher/.MainActivity
 
 ## Panel check
 
-Open **Settings → Panel check and paired devices** while parked. Review the local firmware build, Android level, display, RAM, graphics and available handoffs. Recheck after changing permissions or connecting a phone. Results are a local snapshot. They cannot qualify a panel or certify its safety equipment.
+Open **Settings → Panel check** while parked. Review the local firmware build, Android level, display, RAM, graphics and available handoffs. Recheck after changing permissions or connecting a phone. Results are a local snapshot. They cannot qualify a panel or certify its safety equipment.
 
-Android 12 and later require the optional nearby devices permission to read pairing names. System prompts can interrupt parking confirmation. Reopen the page while safely parked. Android Bluetooth profiles report aggregate state only. A connected headset profile cannot confirm the factory phone or music assignment. A vendor Bluetooth module can be invisible to Android. Use the system or factory app for pairing, switching, calls and disconnection. **Open phone app** opens an empty dialer where available. VELOX stores no device names, hardware addresses, contacts or call history from this check.
+For paired accessories, select **Settings → Phone and Bluetooth** in an unlocked driver profile. Android 12 and later require optional Nearby devices access. The Android call shortcut requires a separate phone-state permission and personal opt-in. Check the [phone guide](CALLING.md) for Bluetooth reporting limits and call handoffs.
 
 ## Offline garage
 
@@ -69,7 +70,7 @@ Run the [acceptance journeys](../docs/product/user-journeys.md) on a stationary 
 
 ## Remaining work
 
-More dedicated models are deferred. Licensed badges, custom wheels, integrated offline navigation, passenger queue integration, multi-profile protection, advanced assistant, paired devices and hosted services remain outstanding. External maps and factory audio use Android handoff. The [release gates](../docs/quality/release-criteria.md) remain open.
+More dedicated models are deferred. Licensed badges, custom wheels, verified offline navigation, additional assistant providers, factory phone routing and hosted services remain outstanding. External maps and factory audio use Android handoff. The [release gates](../docs/quality/release-criteria.md) remain open.
 
 ## Verification of this slice
 

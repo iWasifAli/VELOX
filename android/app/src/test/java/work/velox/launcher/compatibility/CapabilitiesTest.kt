@@ -43,6 +43,14 @@ class CapabilitiesTest {
         assertEquals(Access.Offline, panel.copy(volumeFixed = null).access("Music volume"))
     }
 
+    @Test fun callScreenAvailabilityNeverClaimsFactoryControl() {
+        for (access in listOf(Access.Permission, Access.Handoff, Access.Unknown)) {
+            val status = panel.copy(phones = PhoneStatus(access))
+            assertEquals(access, status.access("Android call screen"))
+            assertEquals(Access.Handoff, status.access("Phone application"))
+        }
+    }
+
     @Test fun bluetoothDoesNotTurnUnknownOrPendingIntoConnected() {
         assertEquals("Unknown", connectionName(-1))
         assertEquals("Disconnected", connectionName(0))

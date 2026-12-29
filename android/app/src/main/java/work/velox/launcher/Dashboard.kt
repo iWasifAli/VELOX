@@ -101,6 +101,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                     when (s.page) {
                         Page.Drive -> Instruments(s, cockpit)
                         Page.Regions -> work.velox.launcher.navigation.RegionPage(cockpit)
+                        Page.Phone -> work.velox.launcher.calls.PhonePage(cockpit)
                         Page.PanelCheck -> work.velox.launcher.compatibility.PanelCheck(s, cockpit)
                         Page.Garage -> GaragePage(s, cockpit)
                         Page.Passengers -> work.velox.launcher.passenger.PassengerPage(cockpit)
@@ -146,6 +147,7 @@ private fun Header(s: Screen, cockpit: Cockpit) {
     val prompt = assistant.confirm
     val confirmationId = assistant.confirmationId
     val message = when {
+        s.phone.busy -> s.status ?: s.phone.label
         s.listening -> "Listening… Tap Voice to stop"
         assistant.processing -> "OpenAI · Tap Voice to cancel"
         else -> s.status
@@ -165,7 +167,7 @@ private fun Header(s: Screen, cockpit: Cockpit) {
         val compact = maxWidth < 560.dp
         val sharing by cockpit.passengers.screen.collectAsState()
         val shared = s.page == Page.Drive && sharing.session != null
-        val stack = compact && (home || shared) || prompt != null && maxWidth < 760.dp
+        val stack = compact && (home || shared) || (prompt != null || s.phone.managed) && maxWidth < 760.dp
         Column {
             if (stack) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 feedback(compact)
@@ -181,8 +183,12 @@ private fun Header(s: Screen, cockpit: Cockpit) {
                         TextButton(onClick = cockpit::systemHome) { Text("System Home") }
                         if (stack) Spacer(Modifier.weight(1f))
                     }
-                    TextButton(onClick = { cockpit.open(Page.Apps) }) { Text("Apps") }
-                    TextButton(onClick = { cockpit.open(Page.Settings) }) { Text("Settings") }
+                    if (s.phone.managed) {
+                        FilledTonalButton(onClick = cockpit::callControls) { Text("Call controls") }
+                    } else {
+                        TextButton(onClick = { cockpit.open(Page.Apps) }) { Text("Apps") }
+                        TextButton(onClick = { cockpit.open(Page.Settings) }) { Text("Settings") }
+                    }
                 } else {
                     TextButton(onClick = cockpit::drive) { Text("Done") }
                 }

@@ -12,12 +12,7 @@ enum class Access(val label: String) {
 
 data class Capability(val name: String, val access: Access, val detail: String)
 
-data class PhoneStatus(
-    val access: Access,
-    val paired: List<String> = emptyList(),
-    val music: String = "Unknown",
-    val calls: String = "Unknown"
-)
+data class PhoneStatus(val access: Access)
 
 data class PanelFacts(
     val home: Boolean,
@@ -62,6 +57,8 @@ data class PanelFacts(
                 "Pair, switch or forget devices in the panel's own settings."),
             Capability("Phone application", handoff(dialer),
                 "Use the dialer or factory phone controls. No private contacts are read."),
+            Capability("Android call screen", phones.access,
+                "Optional per-driver shortcut for Android-managed calls. Factory Bluetooth calls may be invisible."),
             Capability("Local voice", when (localSpeech) {
                 null -> Access.Offline
                 false -> Access.Unsupported

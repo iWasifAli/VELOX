@@ -16,6 +16,24 @@ import org.junit.rules.TemporaryFolder
 class PreferencesTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun callIndicatorRequiresAnIndependentChoiceForEachDriver() = runBlocking {
+        val job = SupervisorJob()
+        fun driver(name: String) = Preferences(PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + job)
+        ) { temp.root.resolve("$name.preferences_pb") })
+        val one = driver("first")
+        val two = driver("second")
+        try {
+            assertFalse(one.callIndicator.first())
+            one.setCallIndicator(true)
+            one.save { it.copy(rightDriver = true) }
+            assertTrue(one.callIndicator.first())
+            assertFalse(two.callIndicator.first())
+            one.setCallIndicator(false)
+            assertFalse(one.callIndicator.first())
+        } finally { job.cancelAndJoin() }
+    }
+
     @Test fun rapidEditsApplyToTheLatestStoredLayout() = runBlocking {
         val job = SupervisorJob()
         val store = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) {

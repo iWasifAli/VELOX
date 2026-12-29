@@ -29,6 +29,12 @@ Verify both the detached signature on the [stable notice](../architecture/contra
 - Treat speech, AI outputs, QR contents and scene actions as requests. Confirm outgoing calls and voluntary itinerary changes against an exact target. Cancel expired requests, ambiguity, competing driver changes or interruptions without replay. Automatic recalculation toward the same stops and deliberately answering a call retain their existing behavior.
 - Activate the local wake phrase only after opt-in while VELOX is visible, unlocked and call-free. Release capture when that state changes. Keep ambient speech on device. Send only necessary, previously authorized context directly to the selected AI provider after activation. No silent fallback to another provider.
 
+## Phone and Bluetooth permissions
+
+Android grants permissions to the whole application. The [phone controls](../../android/CALLING.md) require separate driver consent to show the system call shortcut. Request `READ_PHONE_STATE` only from parked setup when the panel exposes Android Telecom. Check only for a managed call while the opted-in driver is unlocked and VELOX is visible. Disabling the shortcut stops observation for that driver. Revoke Android permission from app settings to withdraw it for every driver. The dialer and Bluetooth settings handoffs remain independent.
+
+Request Nearby devices access on Android 12 or later only to inspect paired accessories. Keep their names in memory on the protected screen. No phone number, contact, call log, device identifier or Bluetooth pairing record belongs in cloud backup or diagnostics. Check permission denial, revocation, calls on a factory-only panel and Guest behavior before each release.
+
 ## Web, camera and network
 
 Use verified TLS for remote connections. A keyless service on the panel’s own loopback interface is the only cleartext AI exception. Never send credentials to a different host following a redirect. Protect cloud databases, backups and private objects with managed encryption at rest. Signing in restores selected content without an additional recovery key. State this account-based recovery model clearly to users.

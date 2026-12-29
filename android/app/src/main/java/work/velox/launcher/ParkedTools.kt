@@ -74,11 +74,11 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                 item { Choice("Trips and parking") { cockpit.open(Page.Trips) } }
                 if (cockpit.owner != null) item { Choice("Sound presets") { cockpit.open(Page.Sound) } }
                 item { Choice("Drive scenes and pins") { cockpit.open(Page.Scenes) } }
-                item { Choice("Panel check and paired devices") { cockpit.open(Page.PanelCheck) } }
+                item { Choice("Panel check") { cockpit.open(Page.PanelCheck) } }
                 item { Choice("My garage") { cockpit.open(Page.Garage) } }
                 item { Choice("Map app  ·  " + (s.preferredMaps?.title ?:
                     if (layout.navigator == null) "Android default" else "Unavailable")) { cockpit.open(Page.Navigator) } }
-                item { Choice("Android Home selection") { cockpit.settings(true) } }
+                item { Choice("Android Home selection") { cockpit.homeSettings() } }
                 item { Choice("Installed apps and factory launchers") { cockpit.open(Page.Apps) } }
                 item { Choice("Appearance  ·  ${layout.theme.name}") { cockpit.open(Page.Appearance) } }
                 item { Choice("Reorder controls") { cockpit.open(Page.Layout) } }
@@ -92,7 +92,9 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                         cockpit.save { it.copy(miles = !it.miles) }
                     }
                 }
-                item { Choice("Android Bluetooth settings") { cockpit.settings(false) } }
+                if (cockpit.owner != null) item {
+                    Choice("Phone and Bluetooth") { cockpit.open(Page.Phone) }
+                }
                 item {
                     Text("Voice uses on-device English speech when available on Android 12 or later. Tap Voice to start or stop.")
                 }
@@ -124,7 +126,7 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                 }
             }
             Page.Apps -> {
-                item { Choice("Change Android Home") { cockpit.settings(true) } }
+                item { Choice("Change Android Home") { cockpit.homeSettings() } }
                 if (s.applications.isEmpty()) item { Text("No launchable apps found") }
                 items(layout.pins, key = { "pin:$it" }) { pin ->
                     val app = s.applications.find { it.component == pin }

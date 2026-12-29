@@ -27,6 +27,14 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
         store.edit { it[vehicles] = change(catalog.restore(it[vehicles])).encode() }
     }
 
+    private val phoneKey = stringPreferencesKey("call-indicator")
+    val callIndicator = store.data.map { it[phoneKey] == "enabled" }.distinctUntilChanged().catch {
+        if (it is IOException) emit(false) else throw it
+    }
+    suspend fun setCallIndicator(enabled: Boolean) {
+        store.edit { if (enabled) it[phoneKey] = "enabled" else it.remove(phoneKey) }
+    }
+
     private val navigator = stringPreferencesKey("external-navigation")
     private val scenesKey = stringPreferencesKey("scenes-v1")
     val scenes = store.data.map { it[scenesKey] }.distinctUntilChanged().map { SceneBook.decode(it) }

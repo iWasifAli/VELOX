@@ -39,7 +39,9 @@ class Panel(private val context: Application) {
     val playing get() = audio?.isMusicActive == true
     val voiceAvailable get() = Build.VERSION.SDK_INT >= 31 &&
         SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-    val busy get() = audio?.mode != AudioManager.MODE_NORMAL
+    internal val audioMode get() = try { audio?.mode } catch (_: RuntimeException) { null }
+    internal var managedCall = false
+    val busy get() = managedCall || audioMode != AudioManager.MODE_NORMAL
 
     private fun granted(permission: String) =
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -107,8 +109,7 @@ class Panel(private val context: Application) {
 
     fun maps(): Intent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MAPS)
 
-    fun settings(home: Boolean): Intent =
-        Intent(if (home) Settings.ACTION_HOME_SETTINGS else Settings.ACTION_BLUETOOTH_SETTINGS)
+    fun homeSettings() = Intent(Settings.ACTION_HOME_SETTINGS)
 
     fun app(link: AppLink): Intent? = ComponentName.unflattenFromString(link.component)?.let {
         if (link.home) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setComponent(it)

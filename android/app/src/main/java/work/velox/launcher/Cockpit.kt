@@ -21,6 +21,7 @@ import org.json.JSONException
 import work.velox.launcher.garage.Catalog
 import work.velox.launcher.garage.Garage
 import work.velox.launcher.audio.SoundTuning
+import work.velox.launcher.calls.*
 import work.velox.launcher.voice.OpenAiVoice
 import work.velox.launcher.sync.Category
 import work.velox.launcher.sync.PortableSettings
@@ -50,7 +51,9 @@ data class Screen(
     val listening: Boolean = false,
     val preciseLocation: Boolean = false,
     val applications: List<AppLink> = emptyList(),
-    val status: String? = null
+    val status: String? = null,
+    val phone: PhoneState = PhoneState(),
+    val callIndicator: Boolean = false
 ) {
     val preferredMaps get() = applications.singleOrNull {
         it.navigator && !it.home && it.component == layout.navigator
@@ -65,6 +68,7 @@ class Cockpit internal constructor(
 ) : AndroidViewModel(app) {
     internal val owner = driver?.id
     private val panel = Panel(app)
+    private val calls = PhoneBridge(app)
     val music = Music.get(app, owner)
     val trips = Trips(owner?.let { RoomJournal(app, it) }, viewModelScope)
     private val keyguard = app.getSystemService(KeyguardManager::class.java)
@@ -93,6 +97,9 @@ class Cockpit internal constructor(
     val scenes = SceneControls(this, preferences, viewModelScope)
 
     init {
+        if (owner != null) viewModelScope.launch {
+            preferences.callIndicator.collect { now = now.copy(callIndicator = it) }
+        }
         viewModelScope.launch {
             preferences.layouts.collect { now = now.copy(layout = it) }
         }
@@ -149,7 +156,8 @@ class Cockpit internal constructor(
         trips.lost(nowMs())
         message?.cancel()
         drive()
-        now = now.copy(motion = Motion(), status = null)
+        panel.managedCall = false
+        now = now.copy(motion = Motion(), status = null, phone = PhoneState(), audioBusy = false)
     }
 
     private fun tick() {
@@ -159,19 +167,29 @@ class Cockpit internal constructor(
         }
         trips.tick(nowMs())
         if ((now.page == Page.Trips || now.page == Page.Scenes) && keyguard?.isKeyguardLocked != false) drive()
+        val phone = calls.sample(panel.audioMode, phoneAccess())
+        panel.managedCall = phone.managed
+        if (phone.startsAfter(now.phone)) {
+            stopListening()
+            music.cancelPendingPlay()
+            message?.cancel()
+            now = now.copy(status = null)
+            if (music.screen.value.local) music.transport(Transport.Pause, true)
+        }
+        if (now.page == Page.Phone && !phoneAllowed()) drive()
         if ((now.page == Page.Assistant || now.page == Page.Backups) && !unlocked()) drive()
         if (now.listening && (!panel.microphoneGranted || !unlocked())) stopListening()
         assistant.tick()
         val motion = window.current(nowMs())
         if (!window.observing) origin = null
-        val busy = panel.busy
+        val busy = phone.busy
         if (now.page.mustReturnToDrive(motion.stationary, busy)) drive()
         if (busy && now.listening) stopListening()
         scenes.tick()
         now = now.copy(
             motion = motion, preciseLocation = panel.locationGranted,
             playing = if (music.screen.value.local) music.screen.value.playRequested else panel.playing,
-            audioBusy = busy, volume = panel.volume, maximum = panel.maximum, muted = panel.muted
+            audioBusy = busy, phone = phone, volume = panel.volume, maximum = panel.maximum, muted = panel.muted
         )
     }
 
@@ -252,8 +270,12 @@ class Cockpit internal constructor(
     }
 
     fun open(page: Page) {
-        if (owner == null && page in listOf(Page.Library, Page.Sound, Page.Passengers, Page.Account, Page.Assistant, Page.Backups)) {
+        if (owner == null && page in listOf(Page.Library, Page.Sound, Page.Passengers, Page.Account, Page.Assistant, Page.Backups, Page.Phone)) {
             notify("Select a driver to use personal controls")
+            return
+        }
+        if (page == Page.Phone && voiceProfile() == null) {
+            notify("Select and unlock a driver to use phone tools")
             return
         }
         if (page == Page.Drive) return drive()
@@ -360,9 +382,41 @@ class Cockpit internal constructor(
         if (journalAllowed()) launch?.invoke(chooser)
     }
 
-    fun openDialer() = parked { launch?.invoke(Intent(Intent.ACTION_DIAL)) }
+    internal fun phoneAccess() = calls.access(
+        owner?.takeUnless { trips.screen.value.journal?.guest == true }, unlocked(), foreground, now.callIndicator
+    )
 
-    fun settings(home: Boolean) = parked { launch?.invoke(panel.settings(home)) }
+    internal fun phoneAllowed() = phoneAccess().configure(
+        now.page == Page.Phone && confirmed && canEdit() && !now.listening, panel.busy
+    )
+
+    internal fun phoneSetup(action: () -> Unit) {
+        if (phoneAllowed() && !calls.sample(panel.audioMode, phoneAccess()).busy) action()
+        else {
+            drive()
+            notify("Park safely and unlock the driver profile to use phone settings")
+        }
+    }
+
+    internal fun setCallIndicator(enabled: Boolean) = phoneSetup {
+        val access = phoneAccess()
+        if (enabled && !(access.telecom && access.granted)) return@phoneSetup
+        viewModelScope.launch {
+            try { preferences.setCallIndicator(enabled) }
+            catch (_: IOException) { notify("Could not save phone settings") }
+        }
+    }
+
+    internal fun phoneDestination(destination: PhoneDestination) = phoneSetup {
+        launch?.invoke(destination.intent(getApplication()))
+    }
+
+    internal fun callControls() {
+        val requested = calls.handoff(phoneAccess(), now.page == Page.Drive && now.phone.managed)
+        notify(if (requested) "Call controls requested" else "Use the factory phone controls")
+    }
+
+    fun homeSettings() = parked { launch?.invoke(panel.homeSettings()) }
 
     fun select(link: AppLink) = parked {
         panel.app(link)?.let { launch?.invoke(it) }
@@ -472,11 +526,14 @@ class Cockpit internal constructor(
                 if (panel.busy || !panel.microphoneGranted || !unlocked() || profile != voiceProfile()) return@result
                 val query = phrase?.let(::afterActivation)
                 val local = query ?: phrase
+                val phone = local?.let(::phoneRequest)
                 val command = local?.let(::localCommand)
                 when {
                     local?.trim()?.lowercase()?.trimEnd('.', '?', '!') in listOf("cancel", "never mind") ->
                         notify("Voice cancelled")
                     command != null -> performVoice(command)
+                    phone == PhoneRequest.Tools -> open(Page.Phone)
+                    phone == PhoneRequest.NoDial -> notify("Choose a recipient in the phone app while parked")
                     profile != null && local != null && scenes.hear(local) -> Unit
                     query != null -> assistant.ask(query)
                     else -> notify("Try “mute”, “next song” or “scene Night drive”")
