@@ -89,7 +89,7 @@ internal fun LinkProblem.explanation() = when (this) {
 @Suppress("DEPRECATION")
 fun PanelLinkPage(cockpit: Cockpit) {
     val activity = LocalActivity.current ?: return
-    val link = remember(activity) { PanelLink.create(activity) }
+    val link = remember(activity, cockpit.owner) { PanelLink.create(activity, cockpit.owner) }
     val screen = activity.window
     DisposableEffect(screen) {
         val flag = WindowManager.LayoutParams.FLAG_SECURE

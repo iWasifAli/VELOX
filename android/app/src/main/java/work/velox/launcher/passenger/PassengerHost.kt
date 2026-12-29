@@ -47,10 +47,10 @@ class PassengerHost internal constructor(
     private val now: () -> Instant = Instant::now
 ) {
     constructor(
-        app: Application, music: Music, scope: CoroutineScope, trip: () -> Boolean,
+        app: Application, owner: String?, music: Music, scope: CoroutineScope, trip: () -> Boolean,
         parked: () -> Boolean, canQueue: () -> Boolean
     ) : this(
-        PanelLink.create(app), scope, trip, parked,
+        PanelLink.create(app, owner), scope, trip, parked,
         { app.getSystemService(KeyguardManager::class.java)?.run { isDeviceSecure && !isDeviceLocked } == true },
         canQueue, music::passengerRequest, music::clearDecisions, SystemClock::elapsedRealtime
     )

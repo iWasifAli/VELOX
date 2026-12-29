@@ -62,11 +62,14 @@ fun ParkedTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit) {
                     Text("Local panel  ·  Android ${Build.VERSION.RELEASE}  ·  ${Build.MODEL}")
                     Text("GPS speed is supplemental. Always follow the vehicle instruments.")
                 }
-                item { Choice("Link driver account") { cockpit.open(Page.Account) } }
-                item { Choice("Passenger requests") { cockpit.open(Page.Passengers) } }
-                item { Choice("Music library") { cockpit.open(Page.Library) } }
+                item {
+                    Choice("Drivers  ·  " + (cockpit.driver?.name ?: "Guest")) { cockpit.open(Page.Profiles) }
+                }
+                if (cockpit.owner != null) item { Choice("Link driver account") { cockpit.open(Page.Account) } }
+                if (cockpit.owner != null) item { Choice("Passenger requests") { cockpit.open(Page.Passengers) } }
+                if (cockpit.owner != null) item { Choice("Music library") { cockpit.open(Page.Library) } }
                 item { Choice("Trips and parking") { cockpit.open(Page.Trips) } }
-                item { Choice("Sound presets") { cockpit.open(Page.Sound) } }
+                if (cockpit.owner != null) item { Choice("Sound presets") { cockpit.open(Page.Sound) } }
                 item { Choice("Drive scenes and pins") { cockpit.open(Page.Scenes) } }
                 item { Choice("Panel check and paired devices") { cockpit.open(Page.PanelCheck) } }
                 item { Choice("My garage") { cockpit.open(Page.Garage) } }

@@ -18,6 +18,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import java.util.UUID
@@ -39,23 +41,58 @@ data class MusicState(
     val source get() = song?.let(book::folder)?.source ?: "Local"
 }
 
-// One owner for the application process, including playback while the cockpit is covered.
-class Music private constructor(private val app: Application) : Player.Listener {
+// The current driver owns both the controller and the Media3 session.
+class Music private constructor(private val app: Application, private val owner: String?) : Player.Listener {
     companion object {
         @Volatile private var instance: Music? = null
-        fun get(app: Application) = instance ?: synchronized(this) {
-            instance ?: Music(app).also { instance = it }
+        @Volatile private var retiring: Job? = null
+        private val grants = Mutex()
+        private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        internal val activeOwner get() = instance?.owner
+
+        // Called on the main thread. Old callbacks stay bound to the departing instance.
+        fun get(app: Application, owner: String?): Music {
+            val driver = owner?.takeIf { mediaKeys(it) != null }
+            instance?.let { if (it.owner == driver) return it }
+            instance?.leave()
+            return Music(app, driver).also { instance = it }
+        }
+
+        private fun preferences(app: Application) = app.getSharedPreferences("music-v1", Context.MODE_PRIVATE)
+
+        private fun reconcile(app: Application, storage: Storage): Boolean = try {
+            val saved = savedMusicRoots(preferences(app).all)
+            val active = instance?.screen?.value?.book?.folders.orEmpty()
+            saved != null && storage.reconcile(saved + active)
+        } catch (_: RuntimeException) { false }
+
+        suspend fun erase(app: Application, owner: String): Boolean = withContext(Dispatchers.IO) {
+            val keys = mediaKeys(owner) ?: return@withContext false
+            if (activeOwner == owner) return@withContext false
+            retiring?.join()
+            grants.withLock {
+                if (activeOwner == owner) return@withLock false
+                try {
+                    keys.erase({ names ->
+                        val editor = preferences(app).edit()
+                        names.forEach(editor::remove)
+                        editor.commit()
+                    }) { reconcile(app, Storage(app)) }
+                } catch (_: RuntimeException) { false }
+            }
         }
     }
 
+    private val keys = mediaKeys(owner)
+    private val previous = retiring
     private val state = MutableStateFlow(MusicState())
     val screen = state.asStateFlow()
     private var current: MusicState
         get() = state.value
-        set(value) { state.value = value }
+        set(value) { if (keys != null && scope.isActive) state.value = value }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val storage = Storage(app)
-    private val prefs by lazy { app.getSharedPreferences("music-v1", Context.MODE_PRIVATE) }
+    private val prefs by lazy { preferences(app) }
     private data class Snapshot(val version: Long, val book: MusicBook)
     private val writes = Channel<Snapshot>(Channel.CONFLATED)
     private val persisted = MutableStateFlow(0L to true)
@@ -88,11 +125,13 @@ class Music private constructor(private val app: Application) : Player.Listener 
         }
     }
 
-    init {
-        scope.launch(Dispatchers.IO) {
+    // Drain accepted snapshots after leaving, before a new driver reads or erases storage.
+    private val writer = keys?.let { fields ->
+        io.launch {
+            previous?.join()
             for (snapshot in writes) {
                 val saved = try {
-                    prefs.edit().putString("book", snapshot.book.encode()).commit()
+                    prefs.edit().putString(fields.book, snapshot.book.encode()).commit()
                 } catch (_: RuntimeException) { false }
                 persisted.value = snapshot.version to saved
                 if (!saved) withContext(Dispatchers.Main) {
@@ -100,16 +139,25 @@ class Music private constructor(private val app: Application) : Player.Listener 
                 }
             }
         }
+    }
+
+    init {
         scope.launch {
+            previous?.join()
+            if (keys == null) {
+                // Recover abandoned grants even when the first session after a crash is Guest.
+                withContext(Dispatchers.IO) { grants.withLock { reconcile(app, storage) } }
+                return@launch
+            }
             val restored = withContext(Dispatchers.IO) {
-                val book = MusicBook.decode(prefs.getString("book", null))
+                val book = MusicBook.decode(prefs.getString(keys.book, null))
                 val cursor = Cursor(
-                    prefs.getString("last", null)?.takeIf { it in book.queue },
-                    prefs.getLong("position", 0).coerceAtLeast(0),
-                    prefs.getBoolean("shuffle", false),
-                    Loop.entries.getOrElse(prefs.getInt("loop", 0)) { Loop.Off }
+                    prefs.getString(keys.last, null)?.takeIf { it in book.queue },
+                    prefs.getLong(keys.position, 0).coerceAtLeast(0),
+                    prefs.getBoolean(keys.shuffle, false),
+                    Loop.entries.getOrElse(prefs.getInt(keys.loop, 0)) { Loop.Off }
                 )
-                val checked = storage.reconcile(book.folders)
+                val checked = grants.withLock { reconcile(app, storage) }
                 MusicState(book, cursor, ready = true,
                     message = if (checked) "" else "Could not check folder access. Review Android permissions.")
             }
@@ -127,9 +175,32 @@ class Music private constructor(private val app: Application) : Player.Listener 
         }
     }
 
+    fun leave() {
+        if (instance !== this) return
+        waitingForPicker = false
+        cancelPendingPlay()
+        player?.let { snapshot(it) }
+        player?.removeListener(this)
+        player?.release()
+        player = null
+        PlaybackService.stopPlayback()
+        if (current.ready) app.unregisterReceiver(volumes)
+        scope.cancel()
+        writes.close()
+        state.value = MusicState()
+        persisted.value = Long.MAX_VALUE to false
+        retiring = io.launch {
+            previous?.join()
+            scope.coroutineContext.job.join()
+            writer?.join()
+            grants.withLock { reconcile(app, storage) }
+        }
+        instance = null
+    }
+
     private fun message(text: String) { current = current.copy(message = text) }
     fun cancelPendingPlay() { connectionEpoch++ }
-    fun requestingFolder() { waitingForPicker = true }
+    fun requestingFolder() { waitingForPicker = current.ready }
     fun receivedFolder(uri: Uri?) {
         if (!waitingForPicker) return
         waitingForPicker = false
@@ -152,12 +223,17 @@ class Music private constructor(private val app: Application) : Player.Listener 
             try {
                 for (folder in folders) {
                     try {
-                        scanWithGrant(
-                            acquireRead = { requesting && storage.acquireRead(folder) },
-                            scan = { storage.scan(folder) },
-                            accept = { update(current.book.scanned(folder, it)) },
-                            release = { storage.release(folder) }
-                        )
+                        if (requesting) grants.withLock {
+                            scanWithGrant(
+                                acquireRead = { storage.acquireRead(folder) },
+                                scan = { storage.scan(folder) },
+                                accept = { update(current.book.scanned(folder, it)) },
+                                release = { reconcile(app, storage) }
+                            )
+                        } else {
+                            val tracks = withContext(Dispatchers.IO) { storage.scan(folder) }
+                            update(current.book.scanned(folder, tracks))
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -178,10 +254,14 @@ class Music private constructor(private val app: Application) : Player.Listener 
         if (current.scanning || folder !in current.book.folders) return
         current = current.copy(scanning = true)
         update(current.book.forget(folder))
+        val target = revision
         scope.launch {
-            try { withContext(Dispatchers.IO) { storage.release(folder) } }
-            catch (_: RuntimeException) { message("Check folder permissions after restarting VELOX.") }
-            finally { current = current.copy(scanning = false) }
+            val saved = persisted.first { it.first >= target }.second
+            val checked = saved && withContext(Dispatchers.IO) {
+                grants.withLock { reconcile(app, storage) }
+            }
+            if (!checked) message("Check folder permissions after restarting VELOX.")
+            current = current.copy(scanning = false)
         }
     }
 
@@ -240,7 +320,7 @@ class Music private constructor(private val app: Application) : Player.Listener 
         if (current.book.outcome(session, request) == null) {
             val readable = song != null && current.book.tracks[song]?.available == true &&
                 withContext(Dispatchers.IO) { storage.readable(song) }
-            if (!active()) return null
+            if (!current.ready || !active()) return null
             val controller = player
             val supported = current.local && !current.connecting && controller != null &&
                 controller.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) &&
@@ -259,7 +339,7 @@ class Music private constructor(private val app: Application) : Player.Listener 
     }
 
     fun play(track: Track, queue: List<String>, resume: Boolean = false, occurrence: Int = 0, allowed: () -> Boolean) {
-        if (current.connecting || !track.available || !allowed()) return
+        if (!current.ready || current.connecting || current.book.tracks[track.id] != track || !track.available || !allowed()) return
         val epoch = ++connectionEpoch
         fun start(controller: MediaController) {
             if (!allowed()) return
@@ -388,9 +468,10 @@ class Music private constructor(private val app: Application) : Player.Listener 
     }
 
     private fun persistPosition() {
+        if (keys == null || !current.ready) return
         val cursor = current.cursor
-        prefs.edit().putString("last", cursor.track).putLong("position", cursor.position)
-            .putBoolean("shuffle", cursor.shuffle).putInt("loop", cursor.loop.ordinal).apply()
+        prefs.edit().putString(keys.last, cursor.track).putLong(keys.position, cursor.position)
+            .putBoolean(keys.shuffle, cursor.shuffle).putInt(keys.loop, cursor.loop.ordinal).apply()
         lastWrite = SystemClock.elapsedRealtime()
     }
 }

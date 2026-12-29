@@ -134,7 +134,7 @@ fun MusicPage(cockpit: Cockpit, pick: () -> Unit) {
             when (tab) {
                 Tab.Folders -> {
                     Text("Choose a music folder from panel storage or USB. After choosing, return to parked Music to confirm.")
-                    Text("Track names, playlists and the queue are shared on this panel. Playing music can appear in Android media controls.")
+                    Text("The library belongs to this driver. Playing music can appear in Android media controls.")
                     Strip {
                         Button(enabled = state.ready && !state.scanning, onClick = pick) { Text("Choose folder") }
                         OutlinedButton(enabled = state.ready && !state.scanning && book.folders.isNotEmpty(),

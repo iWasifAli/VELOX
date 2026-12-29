@@ -52,13 +52,18 @@ data class Screen(
     val systemHome get() = applications.singleOrNull { it.home && it.system }
 }
 
-class Cockpit(app: Application) : AndroidViewModel(app) {
+class Cockpit internal constructor(
+    app: Application,
+    internal val drivers: work.velox.launcher.profile.DriverHost,
+    internal val driver: work.velox.launcher.profile.Driver?
+) : AndroidViewModel(app) {
+    internal val owner = driver?.id
     private val panel = Panel(app)
-    val music = Music.get(app)
-    val trips = Trips(RoomJournal(app, "local"), viewModelScope)
+    val music = Music.get(app, owner)
+    val trips = Trips(owner?.let { RoomJournal(app, it) }, viewModelScope)
     private val keyguard = app.getSystemService(KeyguardManager::class.java)
-    val tuning = SoundTuning.get(app)
-    private val preferences = Preferences(app)
+    val tuning = SoundTuning.get(app, owner)
+    private val preferences = Preferences(app, owner)
     private val window = MotionWindow()
     private val state = MutableStateFlow(Screen())
     val screen = state.asStateFlow()
@@ -182,6 +187,9 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
     private fun canEdit() = foreground && panel.locationGranted &&
         !panel.busy && window.current(nowMs()).stationary
 
+    internal fun driversAllowed() = now.page == Page.Profiles && confirmed && canEdit() &&
+        !now.listening && keyguard?.isKeyguardLocked == false
+
     fun musicAllowed() = now.page == Page.Library && confirmed && canEdit() && !now.listening
 
     internal fun sceneEditorAllowed() = now.page == Page.Scenes && confirmed && canEdit() && !now.listening
@@ -215,7 +223,7 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
     }
 
     val passengers = work.velox.launcher.passenger.PassengerHost(
-        getApplication(), music, viewModelScope, { trips.running }, ::passengersAllowed,
+        getApplication(), owner, music, viewModelScope, { trips.running }, ::passengersAllowed,
         { !panel.busy }
     )
 
@@ -235,6 +243,10 @@ class Cockpit(app: Application) : AndroidViewModel(app) {
     }
 
     fun open(page: Page) {
+        if (owner == null && page in listOf(Page.Library, Page.Sound, Page.Passengers, Page.Account)) {
+            notify("Select a driver to use personal controls")
+            return
+        }
         if (page == Page.Drive) return drive()
         if (!foreground) return
         stopListening()

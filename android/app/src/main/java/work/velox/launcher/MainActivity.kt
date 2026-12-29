@@ -15,7 +15,8 @@ import work.velox.launcher.updates.PanelUpdater
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
-    private val cockpit by viewModels<Cockpit>()
+    private val drivers by viewModels<work.velox.launcher.profile.DriverHost>()
+    private val cockpit get() = drivers.cockpit
     private val musicFolder = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -40,36 +41,42 @@ class MainActivity : ComponentActivity() {
         PanelUpdater.start(application)
         enableEdgeToEdge()
         setContent {
-            val screen = cockpit.screen.collectAsStateWithLifecycle().value
-            BackHandler(enabled = screen.page != Page.Drive || screen.listening) { cockpit.drive() }
-            Dashboard(
-                screen, cockpit,
-                requestLocation = {
-                    cockpit.requestLocation {
-                        location.launch(arrayOf(
-                            Manifest.permission.ACCESS_COARSE_LOCATION,
-                            Manifest.permission.ACCESS_FINE_LOCATION
-                        ))
-                    }
-                },
-                pickMusic = {
-                    cockpit.parked {
-                        cockpit.music.requestingFolder()
-                        try {
-                            musicFolder.launch(null)
-                        } catch (_: ActivityNotFoundException) {
-                            cockpit.music.receivedFolder(null)
-                            cockpit.notify("No folder picker on this panel")
-                        } catch (_: SecurityException) {
-                            cockpit.music.receivedFolder(null)
-                            cockpit.notify("Folder picker blocked by this panel")
-                        }
-                    }
-                },
-                requestVoice = {
-                    cockpit.parked { microphone.launch(Manifest.permission.RECORD_AUDIO) }
+            val selected = drivers.cockpit
+            androidx.compose.runtime.key(selected) {
+                androidx.compose.runtime.LaunchedEffect(selected) {
+                    if (hasWindowFocus() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) activate()
                 }
-            )
+                val screen = selected.screen.collectAsStateWithLifecycle().value
+                BackHandler(enabled = screen.page != Page.Drive || screen.listening) { selected.drive() }
+                Dashboard(
+                    screen, selected,
+                    requestLocation = {
+                        selected.requestLocation {
+                            location.launch(arrayOf(
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                                Manifest.permission.ACCESS_FINE_LOCATION
+                            ))
+                        }
+                    },
+                    pickMusic = {
+                        selected.parked {
+                            selected.music.requestingFolder()
+                            try {
+                                musicFolder.launch(null)
+                            } catch (_: ActivityNotFoundException) {
+                                selected.music.receivedFolder(null)
+                                selected.notify("No folder picker on this panel")
+                            } catch (_: SecurityException) {
+                                selected.music.receivedFolder(null)
+                                selected.notify("Folder picker blocked by this panel")
+                            }
+                        }
+                    },
+                    requestVoice = {
+                        selected.parked { microphone.launch(Manifest.permission.RECORD_AUDIO) }
+                    }
+                )
+            }
         }
     }
 

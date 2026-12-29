@@ -5,7 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences as StoredPreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import work.velox.launcher.profile.driverPreferences
 import java.io.IOException
 import work.velox.launcher.scenes.LayoutChange
 import work.velox.launcher.scenes.SceneBook
@@ -16,10 +16,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import work.velox.launcher.garage.Catalog
 import work.velox.launcher.garage.Garage
 
-private val Context.preferences by preferencesDataStore("cockpit")
-
 class Preferences(private val store: DataStore<StoredPreferences>) {
-    constructor(context: Context) : this(context.preferences)
+    constructor(context: Context, owner: String?) : this(context.driverPreferences(owner))
 
     private val vehicles = stringPreferencesKey("garage-v1")
     fun garage(catalog: Catalog) = store.data.map { it[vehicles] }.distinctUntilChanged()

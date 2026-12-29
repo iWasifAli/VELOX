@@ -338,14 +338,19 @@ class PanelLink internal constructor(
     companion object {
         private val lock = Mutex()
 
-        fun create(context: Context): PanelLink? {
+        internal suspend fun clearProfile(context: Context, owner: String) = lock.withLock {
+            AndroidVault(context.applicationContext, "", owner).clear()
+        }
+
+        fun create(context: Context, owner: String?): PanelLink? {
+            if (owner == null) return null
             val api = BuildConfig.VELOX_API_ORIGIN
             val site = BuildConfig.VELOX_SITE_ORIGIN
             if (!origin(api) || !origin(site)) return null
             val provider = BuildConfig.VELOX_SUPABASE_ORIGIN.takeIf(::origin)?.let {
                 HttpsTransport(it, BuildConfig.VELOX_SUPABASE_PUBLISHABLE_KEY)
             }
-            return PanelLink(site, HttpsTransport(api), AndroidVault(context.applicationContext, "$api|$site"),
+            return PanelLink(site, HttpsTransport(api), AndroidVault(context.applicationContext, "$api|$site", owner),
                 auth = provider)
         }
     }

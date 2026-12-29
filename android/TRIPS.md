@@ -1,6 +1,6 @@
 # Local trips and parking
 
-Open **Settings → Trips and parking** after confirming that the car is parked. The current development build has one local driver. Anyone who can unlock this panel and enter the parked tools can read its journal. Use the temporary mode when protection is unavailable. Avoid saving personal journeys on a shared test panel.
+Open **Settings → Trips and parking** after confirming that the car is parked. Each [local driver](DRIVERS.md) has a separate journal. Set a driver PIN before sharing this panel. Anyone with panel access can select a driver without a PIN. Guest trips are temporary.
 
 ## During a drive
 
@@ -20,4 +20,4 @@ When saving is enabled, the app writes recovery checkpoints at the start of a dr
 
 ## Verification
 
-The release unit suite covers GPS gaps, timing, restart, stale parking samples, temporary trips, favorites, deletion, share-card privacy, encrypted record binding and write failure. Verify Room recovery after abrupt power loss, Android Keystore availability, signal quality, share cancellation and screen re-locking on real stationary hardware before support. Per-driver unlock, optional exact tracks, favorite itineraries, departure briefs and cloud backup require separate integration.
+The release unit suite covers GPS gaps, timing, restart, stale parking samples, temporary trips, favorites, deletion, share-card privacy, encrypted record binding and write failure. Verify Room recovery after abrupt power loss, Android Keystore availability, signal quality, share cancellation and screen re-locking on real stationary hardware before support. Optional exact tracks, favorite itineraries, departure briefs and cloud backup require separate integration.

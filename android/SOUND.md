@@ -18,7 +18,7 @@ The editor closes if parking evidence expires, the panel reports a call or the a
 - A change in the set of available output devices, loss of effect control or replacement of a local session releases the equalizer. There is no automatic reapplication on reconnect. Some head units change physical routes without reporting device changes. These need hardware checks.
 - A preset changes neither media stream volume nor mute. Calls, guidance, factory radio, warnings and balance or fader are outside this effect’s scope. The system controls any mixing or ducking. Effects reported as enabled before VELOX acquires the session are left alone.
 - To recall an existing preset, resolve its stable ID from `cockpit.tuning.state.value.presets` and call `cockpit.recallPreset(id)` on the main thread. Display the returned feedback including skipped bands. Unknown IDs and unavailable sessions fail closed. Voice commands should match one exact preset name.
-- The app stores preset IDs, names and band values in private preferences. It does not sync presets, store audio samples or request new permissions. Unreadable data blocks writes to protect the previous file.
+- The app stores preset IDs, names and band values in private preferences for each driver. Guest has no saved presets. Switching drivers or locking a protected profile releases the effect and clears the current preset list. Deleting a driver removes that driver’s saved presets. It does not sync presets, store audio samples or request new permissions. Unreadable data blocks writes to protect the previous file.
 
 ## Verification
 

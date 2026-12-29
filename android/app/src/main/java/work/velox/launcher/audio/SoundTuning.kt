@@ -12,6 +12,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import work.velox.launcher.media.mediaKeys
 import kotlinx.coroutines.withContext
 
 data class TuningState(
@@ -28,17 +32,35 @@ data class TuningState(
     val revision: Int = 0
 )
 
-// Owned by the app process so the confirmed effect follows local playback behind another screen.
-class SoundTuning private constructor(app: Application) {
+// A confirmed setting follows local playback only for this driver.
+class SoundTuning private constructor(app: Application, private val driver: String?) {
     companion object {
         @Volatile private var instance: SoundTuning? = null
-        fun get(app: Application) = instance ?: synchronized(this) {
-            instance ?: SoundTuning(app).also { instance = it }
+        private val storage = Mutex()
+
+        fun get(app: Application, owner: String?): SoundTuning {
+            val driver = owner?.takeIf { mediaKeys(it) != null }
+            instance?.let { if (it.driver == driver) return it }
+            instance?.leave()
+            return SoundTuning(app, driver).also { instance = it }
+        }
+
+        internal fun active(driver: String) = instance?.takeIf { it.driver == driver }
+
+        private fun preferences(app: Application) = app.getSharedPreferences("local-sound", Application.MODE_PRIVATE)
+
+        suspend fun erase(app: Application, owner: String): Boolean = withContext(Dispatchers.IO) {
+            val key = mediaKeys(owner)?.presets ?: return@withContext false
+            storage.withLock {
+                if (active(owner) != null) return@withLock false
+                try { preferences(app).edit().remove(key).commit() } catch (_: RuntimeException) { false }
+            }
         }
     }
 
+    private val key = mediaKeys(driver)?.presets
     private val audio = app.getSystemService(AudioManager::class.java)
-    private val prefs by lazy { app.getSharedPreferences("local-sound", Application.MODE_PRIVATE) }
+    private val prefs by lazy { preferences(app) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val live = MutableStateFlow(TuningState())
     val state = live.asStateFlow()
@@ -57,13 +79,25 @@ class SoundTuning private constructor(app: Application) {
     }
 
     init {
-        scope.launch {
+        if (key != null) scope.launch {
             val saved = withContext(Dispatchers.IO) {
-                try { decodePresets(prefs.getString("presets", "[]") ?: "[]") } catch (_: Exception) { null }
+                storage.withLock {
+                    try { decodePresets(prefs.getString(key, "[]") ?: "[]") } catch (_: Exception) { null }
+                }
             }
             current = if (saved == null) current.copy(message = "Could not read saved presets.")
                 else current.copy(presets = saved, loaded = true)
         }
+    }
+
+    fun leave() {
+        if (instance !== this) return
+        instance = null
+        scope.cancel()
+        owner = null
+        sessionId = null
+        detach("")
+        current = TuningState()
     }
 
     private fun devices(): Set<Int>? = try {
@@ -79,6 +113,7 @@ class SoundTuning private constructor(app: Application) {
 
     // Late callbacks from a previous player cannot disconnect a replacement player.
     internal fun bind(source: Any, session: Int?) {
+        if (instance !== this || key == null) return
         val next = session?.takeIf { it > 0 }
         if (next == null && owner !== source) return
         if (sessionId == next && owner === source) return
@@ -195,12 +230,15 @@ class SoundTuning private constructor(app: Application) {
     internal fun delete(id: String) { persist(current.presets.filterNot { it.id == id }) }
 
     private fun persist(next: List<SoundPreset>) {
-        if (!current.loaded || current.saving) return
+        if (key == null || instance !== this || !current.loaded || current.saving) return
         cancelPreview()
         current = current.copy(saving = true)
         scope.launch {
             val stored = withContext(Dispatchers.IO) {
-                try { prefs.edit().putString("presets", next.encode()).commit() } catch (_: RuntimeException) { false }
+                storage.withLock {
+                    if (instance !== this@SoundTuning) return@withLock false
+                    try { prefs.edit().putString(key, next.encode()).commit() } catch (_: RuntimeException) { false }
+                }
             }
             if (stored) {
                 val previous = current.presets.find { it.id == current.activeId }

@@ -1,0 +1,20 @@
+# Drivers on a shared panel
+
+Open **Settings → Drivers** while parked and unlocked. A new installation starts offline with **Driver**. The original local driver retains the pre-profile layout, garage, music, sound presets, journal and linked panel credential. A separate driver gets a fresh cockpit with a new private identifier.
+
+## Set up a family panel
+
+1. Open **Set a PIN** to protect the current driver. Enter the same six to ten digits twice. Drivers without a PIN are selectable by anyone using the panel. Do not reuse a banking or phone PIN.
+2. Tap **Add a driver** and choose a distinct display name. The name is visible in the driver picker. Provide a PIN if desired, then select **Create and switch**. Changing or removing an existing PIN requires its current value.
+3. Select **Switch to guest** before lending the car. Guest controls, theme changes, garage previews and trips are temporary. The guest cannot open a personal library, saved presets, account link or passenger host. Returning to a driver starts a fresh cockpit without automatically resuming local audio.
+4. Finish the current trip and resolve pending writes or passenger closure before changing drivers. A shared or PIN-protected panel opens in Guest after a cold start or screen-off event. A single unprotected driver may reopen without a prompt unless Guest was explicitly selected.
+
+The PIN controls local access inside VELOX. Android app isolation, a non-exportable Android Keystore key and per-driver authentication checks protect the verifier. Five consecutive incorrect attempts pause that driver for 30 seconds. Further failures increase the wait up to one hour. VELOX stores the retry state across restarts. An incorrect panel clock can affect the wait. Keep the screen lock enabled. Cloud credentials still require the [secure panel link](PANEL_LINK.md). A profile PIN alone does not enable cloud sign-in on unsupported hardware.
+
+## Remove a driver
+
+Revoke the panel link from the website or sign out in the account settings first. Open the driver, tap **Remove this driver**, enter the current PIN if protected and confirm local removal. This removes the local preferences, journal entries, linked credential, library, playback progress and sound presets for that driver. Source audio, other drivers, cloud copies and external apps remain independent. A deletion marker lets VELOX retry incomplete removal without reopening that driver. Guest controls remain available if private storage cannot be read.
+
+## Verify a shared panel
+
+Use two test drivers with distinct themes, vehicles, favorites, playlists, sound presets and trips. Change one while offline, restart and confirm the other stays unchanged. Check a failed unlock, screen-off during playback, Android media controls, a folder shared between the two drivers and a failed deletion followed by recovery. Check lock and screen-off reporting on each panel model. Local unit tests cannot establish how a particular vendor handles suspend, background media or Android Keystore.

@@ -19,14 +19,15 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 
-private const val ALIAS = "velox.panel.device.v1"
 private const val KEYSTORE = "AndroidKeyStore"
 private const val AUTH_SECONDS = 300
 
-internal class AndroidVault(context: Context, binding: String) : Vault {
+internal class AndroidVault(context: Context, binding: String, owner: String) : Vault {
+    private val suffix = if (owner == "local") "" else ".$owner"
+    private val alias = "velox.panel.device.v1$suffix"
     private val guard = context.getSystemService(KeyguardManager::class.java)
-    private val data = AtomicFile(context.noBackupFilesDir.resolve("linked-panel.v1"))
-    private val aad = "$ALIAS|$binding".toByteArray()
+    private val data = AtomicFile(context.noBackupFilesDir.resolve("linked-panel.v1$suffix"))
+    private val aad = "$alias|$binding".toByteArray()
 
     private fun keyStore() = KeyStore.getInstance(KEYSTORE).apply { load(null) }
 
@@ -35,10 +36,10 @@ internal class AndroidVault(context: Context, binding: String) : Vault {
         if (guard?.isDeviceSecure != true) fail(LinkProblem.LockRequired)
         if (guard.isDeviceLocked) fail(LinkProblem.UnlockRequired)
         val store = keyStore()
-        val existing = store.getKey(ALIAS, null) as? SecretKey
+        val existing = store.getKey(alias, null) as? SecretKey
         val key = if (existing != null) existing else {
             if (data.baseFile.exists()) fail(LinkProblem.Unreadable)
-            val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setRandomizedEncryptionRequired(true)
@@ -101,7 +102,7 @@ internal class AndroidVault(context: Context, binding: String) : Vault {
 
     override fun clear() = protect {
         data.delete()
-        keyStore().deleteEntry(ALIAS)
+        keyStore().deleteEntry(alias)
         if (data.baseFile.exists()) fail(LinkProblem.Storage)
     }
 }

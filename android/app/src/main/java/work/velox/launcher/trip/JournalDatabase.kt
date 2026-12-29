@@ -19,6 +19,9 @@ internal interface Records {
     @Query("SELECT * FROM journal WHERE owner = :owner")
     suspend fun list(owner: String): List<Record>
 
+    @Query("DELETE FROM journal WHERE owner = :owner")
+    suspend fun erase(owner: String)
+
     @Upsert suspend fun put(records: List<Record>)
 
     @Query("DELETE FROM journal WHERE owner = :owner AND slot IN (:slots)")
