@@ -117,6 +117,9 @@ private fun Header(s: Screen, cockpit: Cockpit) {
     val assistant by cockpit.assistant.state.collectAsState()
     val prompt = assistant.confirm
     val confirmationId = assistant.confirmationId
+    val fuel = cockpit.navigation.fuel?.takeIf {
+        !s.listening && s.page == Page.Drive && !s.phone.busy && !assistant.active
+    }
     val message = when {
         s.phone.busy -> s.status ?: s.phone.label
         s.listening -> "Listening… Tap Voice to stop"
@@ -125,7 +128,22 @@ private fun Header(s: Screen, cockpit: Cockpit) {
     }
     @Composable
     fun RowScope.feedback(compact: Boolean) {
-        if (prompt == null) StatusLine(message, compact, Modifier.weight(1f))
+        if (fuel != null) {
+            val station = fuel.offer?.pick
+            if (fuel.heard && station != null) {
+                FilledTonalButton(modifier = Modifier.weight(1f),
+                    onClick = { cockpit.navigation.decideFuel(fuel, true) }) {
+                    Text("Add ${station.caption}?", maxLines = 2,
+                        overflow = TextOverflow.Ellipsis)
+                }
+            } else {
+                val state = if (station == null) "Finding fuel…" else "Reviewing stop…"
+                StatusLine(listOfNotNull(fuel.volume, state).joinToString(" · "), compact, Modifier.weight(1f))
+            }
+            TextButton(onClick = { cockpit.navigation.decideFuel(fuel, false) }) {
+                Text(if (fuel.heard) "No" else "Cancel")
+            }
+        } else if (prompt == null) StatusLine(message, compact, Modifier.weight(1f))
         else {
             FilledTonalButton(modifier = Modifier.weight(1f), onClick = { cockpit.assistant.confirm(confirmationId) }) {
                 Text("${assistant.providerLabel} · " + work.velox.launcher.voice.labels.getValue(prompt) + "?", maxLines = 2)
@@ -138,7 +156,7 @@ private fun Header(s: Screen, cockpit: Cockpit) {
         val compact = maxWidth < 560.dp
         val sharing by cockpit.passengers.screen.collectAsState()
         val shared = s.page == Page.Drive && sharing.session != null
-        val stack = compact && (home || shared) || (prompt != null || s.phone.managed) && maxWidth < 760.dp
+        val stack = compact && (home || shared) || (prompt != null || fuel != null || s.phone.managed) && maxWidth < 760.dp
         Column {
             if (stack) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 feedback(compact)

@@ -52,6 +52,7 @@ class GuidanceSpeaker(context: Context) : Closeable {
     private var offline: Voice? = null
     private var focus: AudioFocusRequest? = null
     private var closed = false
+    private var fuelDone: ((Boolean) -> Unit)? = null
     private var serial = 0L
     private val timeout = Runnable { stop() }
 
@@ -91,18 +92,21 @@ class GuidanceSpeaker(context: Context) : Closeable {
         main.post {
             if (id == serial.toString() && !closed) {
                 if (failed) offline = null
+                val completed = fuelDone
+                fuelDone = null
                 stop()
+                completed?.invoke(!failed)
             }
         }
     }
 
-    private fun speak(prompt: Prompt, id: Long): Boolean {
+    private fun speak(phrase: String, id: Long): Boolean {
         val engine = tts ?: return false
         val chosen = offline ?: return false
         return try {
             val voice = engine.voice
             voice != null && voice.name == chosen.name && voice.installed() &&
-                engine.speak(prompt.phrase, TextToSpeech.QUEUE_FLUSH, null, id.toString()) == TextToSpeech.SUCCESS
+                engine.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, id.toString()) == TextToSpeech.SUCCESS
         } catch (_: RuntimeException) { false }
     }
 
@@ -110,11 +114,27 @@ class GuidanceSpeaker(context: Context) : Closeable {
     fun update(prompt: Prompt?, allowed: Boolean) {
         if (closed) return
         if (!allowed || prompt == Prompt.Quiet) return stop()
-        if (prompt == null && focus == null) return
+        play(prompt, prompt?.phrase)
+    }
+
+    // Never interrupt a maneuver or substitute a stock turn clip. Only the
+    // completed, locally spoken review may unlock the matching confirmation.
+    internal fun review(pick: FuelPick, volume: String?, done: (Boolean) -> Unit) {
+        if (closed || focus != null || offline == null) return done(false)
+        play(null, if (volume != null) "$volume. ${pick.speech}" else pick.speech)
+        if (focus == null) done(false) else fuelDone = done
+    }
+
+    internal fun stopReview() {
+        if (fuelDone != null) stop()
+    }
+
+    private fun play(prompt: Prompt?, phrase: String?) {
+        if (phrase == null && focus == null) return
         val manager = audio ?: return
         try {
             if (manager.mode != AudioManager.MODE_NORMAL) return stop()
-            if (prompt == null) return
+            if (phrase == null) return
             stop()
             val id = ++serial
             val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
@@ -124,12 +144,13 @@ class GuidanceSpeaker(context: Context) : Closeable {
                 }, main).build()
             if (manager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
             focus = request
-            if (!speak(prompt, id)) {
+            if (!speak(phrase, id)) {
+                if (prompt == null) return stop()
                 val clip = clips[prompt] ?: return stop()
                 stream = pool?.play(clip, 1f, 1f, 1, 0, 1f) ?: 0
                 if (stream == 0) return stop()
             }
-            main.postDelayed(timeout, if (stream != 0) 2_500 else 4_500)
+            main.postDelayed(timeout, if (prompt == null) 9_000 else if (stream != 0) 2_500 else 4_500)
         } catch (_: RuntimeException) { stop() }
     }
 
@@ -143,6 +164,9 @@ class GuidanceSpeaker(context: Context) : Closeable {
         } catch (_: RuntimeException) { /* A disappearing engine cannot be resumed. */ }
         stream = 0
         try { audio?.abandonAudioFocusRequest(request) } catch (_: RuntimeException) { }
+        val interrupted = fuelDone
+        fuelDone = null
+        interrupted?.invoke(false)
     }
 
     override fun close() {

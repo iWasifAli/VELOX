@@ -14,7 +14,7 @@ import mapbox_vector_tile as mvt
 import osmium
 from pmtiles.tile import Compression, TileType, zxy_to_tileid
 from pmtiles.writer import write
-from shapely.geometry import LineString, box
+from shapely.geometry import LineString, Polygon, box
 import valhalla
 
 from region import (
@@ -29,12 +29,13 @@ def search_index(path, places):
         db.executescript("""
             CREATE TABLE places(id INTEGER PRIMARY KEY, name TEXT, address TEXT,
                                 locality TEXT, lat REAL, lon REAL);
-            CREATE VIRTUAL TABLE places_fts USING fts4(name,address,locality,tokenize=unicode61);
+            CREATE VIRTUAL TABLE places_fts USING fts4(name,address,locality,category,tokenize=unicode61);
             CREATE VIRTUAL TABLE places_geo USING rtree(id,minLon,maxLon,minLat,maxLat);
         """)
         with db:
-            db.executemany("INSERT INTO places VALUES (?,?,?,?,?,?)", places)
-            db.execute("INSERT INTO places_fts(docid,name,address,locality) SELECT id,name,address,locality FROM places")
+            db.executemany("INSERT INTO places VALUES (?,?,?,?,?,?)", (row[:6] for row in places))
+            db.executemany("INSERT INTO places_fts(docid,name,address,locality,category) VALUES (?,?,?,?,?)",
+                           (row[:4] + (row[6],) for row in places))
             db.execute("INSERT INTO places_geo SELECT id,lon,lon,lat,lat FROM places")
     finally:
         db.close()
@@ -50,19 +51,38 @@ def add_road(tiles, way):
                 tiles[x, y].append({"geometry": piece, "properties": {}})
 
 
+def index_place(places, item, bounds):
+    tags = item.tags
+    if item.is_node():
+        lon, lat = item.location.lon, item.location.lat
+        require(inside(bounds, [lon, lat]), "Source exceeds declared bounds")
+    address = " ".join(filter(None, (tags.get("addr:housenumber"), tags.get("addr:street"))))
+    name = tags.get("name", "")
+    if not address and not (name and ("amenity" in tags or "shop" in tags)):
+        return
+    if item.is_way():
+        if tags.get("area") == "no" or len(item.nodes) < 4 or not item.is_closed():
+            return
+        polygon = Polygon([(node.lon, node.lat) for node in item.nodes])
+        if not polygon.is_valid or polygon.is_empty:
+            return
+        # A centroid can fall outside a concave shop or forecourt.
+        point = polygon.representative_point()
+        lon, lat = point.x, point.y
+    public = all(tags.get(key, "yes") in ("yes", "permissive", "customers", "designated")
+                 and key + ":conditional" not in tags
+                 for key in ("access", "vehicle", "motor_vehicle", "motorcar"))
+    category = "fuel" if name and tags.get("amenity") == "fuel" and public else ""
+    places.append((len(places) + 1, name, address, tags.get("addr:city", ""), lat, lon, category))
+
+
 def map_and_search(pbf, out, recipe):
     tiles = defaultdict(list)
     places = []
     for item in osmium.FileProcessor(str(pbf)).with_locations():
-        tags = item.tags
-        if item.is_node():
-            lon, lat = item.location.lon, item.location.lat
-            require(inside(recipe["bounds"], [lon, lat]), "Source exceeds declared bounds")
-            address = " ".join(filter(None, (tags.get("addr:housenumber"), tags.get("addr:street"))))
-            name = tags.get("name", "")
-            if address or (name and ("amenity" in tags or "shop" in tags)):
-                places.append((len(places) + 1, name, address, tags.get("addr:city", ""), lat, lon))
-        elif item.is_way() and "highway" in tags and len(item.nodes) >= 2:
+        if item.is_node() or item.is_way():
+            index_place(places, item, recipe["bounds"])
+        if item.is_way() and "highway" in item.tags and len(item.nodes) >= 2:
             add_road(tiles, item)
     require(places and tiles, "Empty map or search index")
     search_index(out / "search.sqlite", places)

@@ -2,6 +2,8 @@
 
 Tap **Voice** on a supported Android 12 or newer panel and speak one short command. Tap again to cancel. “Volume down”, “mute”, “next track”, “show dashboard”, scene names and other supported local commands work with the on-device recognizer. Touch controls remain available without microphone access, a compatible recognizer or internet. Online interpretation starts disabled.
 
+“Find a petrol station on my route” uses the current offline map and local speech. A [fuel stop review](MAPS.md#ask-for-a-fuel-stop) requires active offline guidance and explicit approval after the spoken proposal. Each follow-up needs another tap on **Voice**. The search works independently of provider configuration or key validity.
+
 ## Choose one provider
 
 Park, unlock the panel and select a personal driver. Open **Settings → Voice providers**. Choose one provider and enter a model ID available to you. No VELOX account is required. The panel sends requests directly to the selected service, which may charge you and retain your requests.
@@ -33,4 +35,4 @@ A different computer on your own network still requires trusted HTTPS. Only a ke
 
 ## Verification
 
-The release unit suite uses synthetic responses for all five protocols. Run `./gradlew --offline --max-workers=1 :app:testReleaseUnitTest` with the Android build cache available. Before release, verify model compatibility with an authorized test account, on-panel loopback behavior, TLS failures, cancellation, screen locking, microphone interruptions, hardware-backed key access, restart and driver removal on stationary hardware. Wake detection, wheel activation, multi-step dialogue and general-purpose dictation remain separate work.
+The release unit suite uses synthetic responses for all five protocols. Run `./gradlew --offline --max-workers=1 :app:testReleaseUnitTest` with the Android build cache available. Before release, verify model compatibility with an authorized test account, on-panel loopback behavior, TLS failures, cancellation, screen locking, microphone interruptions, hardware-backed key access, restart and driver removal on stationary hardware. Wake detection, wheel activation, open-ended dialogue and general-purpose dictation remain separate work.

@@ -1,6 +1,6 @@
 package work.velox.launcher.navigation
 
-/** Only these fixed prompts may enter a speech engine. No coordinates, names or road text. */
+/** Fixed maneuver cues contain no coordinates, names or road text. */
 enum class Prompt(val phrase: String) {
     Quiet(""),
     Left("Prepare to turn left."),
@@ -134,6 +134,26 @@ class Guidance(plan: RoutePlan) {
             else -> null
         }
         return GuidanceUpdate(cue)
+    }
+
+    /** Apply only the reviewed plan, from a current fix still on its approach. */
+    internal fun addFuelStop(offer: FuelOffer, now: Long): Boolean {
+        val here = position ?: return false
+        val step = progress ?: return false
+        if (pending != null || now - measured !in 0..2000 || !offer.current(plan, step, now)) return false
+        val pick = offer.pick
+        val remaining = plan.itinerary.remaining(pick.search.origin, step.completedStops)
+        if (pick.route.regionDigest != plan.regionDigest ||
+            pick.route.itinerary != remaining.copy(stops = listOf(pick.station.point) + remaining.stops)) return false
+        val traveled = (pick.search.progress.remainingMeters - step.remainingMeters).coerceAtLeast(0.0)
+        val next = pick.route.progress(here, limitMeters = 120.0 + traveled * 1.6)
+        if (next.offRoute || next.arrived || next.completedStops != 0 || next.maneuverMeters < 200 ||
+            next.maneuverIndex != pick.route.progress(pick.search.origin, limitMeters = 100.0).maneuverIndex ||
+            next.remainingSeconds - step.remainingSeconds > pick.minutes * 60) return false
+        plan = pick.route
+        spoken = -1
+        follow(next, 0.0)
+        return true
     }
 
     /** A failed, late or elective alternative never replaces the selected route. */

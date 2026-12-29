@@ -1,6 +1,7 @@
 """Offline integration tests. The six-node fixture has no real-world coverage."""
 from pathlib import Path
 import shutil
+import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -60,6 +61,46 @@ class RegionTests(unittest.TestCase):
             route(self.first, bounds, [a, [0.13, 0.1]])
         with self.assertRaisesRegex(ValueError, "road coverage"):
             route(self.first, bounds, [a, [0.124, 0.114]])
+
+    def test_fuel_search_only_returns_tagged_stations(self):
+        # Check both text hits and a name which contains no fuel-related words.
+        with sqlite3.connect(self.staged / "search.sqlite") as db:
+            db.execute("INSERT INTO places VALUES (3, 'Fuel Station Road', '', '', 0.1, 0.11)")
+            db.execute("INSERT INTO places_fts(docid,name,category) VALUES (3,'Fuel Station Road','')")
+            db.execute("INSERT INTO places_geo VALUES (3,0.11,0.11,0.1,0.1)")
+            rows = db.execute("""
+                SELECT p.name FROM places_fts JOIN places p ON p.id = places_fts.docid
+                JOIN places_geo g ON g.id = p.id
+                WHERE places_fts MATCH ? AND places_fts.category = 'fuel'
+                  AND g.minLon <= 0.13 AND g.maxLon >= 0.09
+            """, ('"fuel*"',))
+            self.assertEqual(rows.fetchall(), [("Voyage Station",)])
+
+    def test_area_search_uses_an_interior_point_and_excludes_private_fuel_suggestions(self):
+        source = self.root / "area.osm"
+        # Include a concave forecourt whose bounds center is outside the site.
+        extra = "".join(
+            f'<node id="{key}" lon="{0.101 + x / 1000}" lat="{0.101 + y / 1000}"/>'
+            for key, (x, y) in enumerate([(0, 0), (4, 0), (4, 1), (1, 1), (1, 4), (0, 4)], 7)
+        )
+        extra += ('<node id="13" lat="0.102" lon="0.101"><tag k="name" v="Private gas"/>'
+                  '<tag k="amenity" v="fuel"/><tag k="access" v="private"/></node>')
+        rings = "".join(f'<nd ref="{i}"/>' for i in [7, 8, 9, 10, 11, 12, 7])
+        site = (f'<way id="99">{rings}<tag k="name" v="Harbour Pump"/>'
+                '<tag k="amenity" v="fuel"/></way>')
+        source.write_text((HERE / "pilot.osm").read_text().replace('<way id="11"', extra + '<way id="11"')
+                          .replace('</osm>', site + '</osm>'))
+        recipe = load_json(HERE / "pilot.json")
+        recipe["source"]["sha256"] = digest(source)
+        meta = self.root / "area.json"
+        meta.write_bytes(encode(recipe))
+        folder = self.root / "area"
+        build(source, meta, folder)
+        with sqlite3.connect(folder / "search.sqlite") as db:
+            self.assertEqual(db.execute("SELECT name FROM places_fts WHERE category='fuel' ORDER BY name").fetchall(),
+                             [("Harbour Pump",), ("Voyage Station",)])
+            lat, lon = db.execute("SELECT lat,lon FROM places WHERE name='Harbour Pump'").fetchone()
+            self.assertTrue(.101 < lat < .105 and .101 < lon < .105 and min(lat, lon) < .102)
 
     def test_untrusted_source_no_publish(self):
         source = self.root / "damaged.osm"

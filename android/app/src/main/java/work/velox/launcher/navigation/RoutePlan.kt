@@ -112,6 +112,37 @@ class RoutePlan internal constructor(
         for (i in time.indices) time[i] *= seconds / elapsed
     }
 
+    // Rank only the untraveled part of the current leg. A nearer road behind us,
+    // another leg, or a point beyond the end of this leg must not appear ahead.
+    internal fun fuelAhead(point: GeoPoint, progress: RouteProgress): Double? {
+        val end = ends.getOrNull(progress.completedStops) ?: return null
+        val traveled = meters - progress.remainingMeters
+        val scale = METERS * cos(point.lat * PI / 180)
+        var nearest = Double.POSITIVE_INFINITY
+        var ahead = 0.0
+        for (i in progress.positionIndex until end) {
+            if (length[i] - traveled > 10_000) break
+            val a = shape[i]
+            val b = shape[i + 1]
+            val dx = (b.lon - a.lon) * scale
+            val dy = (b.lat - a.lat) * METERS
+            val x = (point.lon - a.lon) * scale
+            val y = (point.lat - a.lat) * METERS
+            val t = (x * dx + y * dy) / (dx * dx + dy * dy)
+            if (!t.isFinite()) continue
+            val fraction = t.coerceIn(0.0, 1.0)
+            val distance = hypot(x - fraction * dx, y - fraction * dy)
+            if (distance < nearest) {
+                nearest = distance
+                // An earlier segment's clamped endpoint may also be within
+                // range of a station beyond the next planned stop.
+                ahead = if (i + 1 == end && t > 1) 0.0
+                    else length[i] + (length[i + 1] - length[i]) * fraction - traveled
+            }
+        }
+        return ahead.takeIf { nearest <= 1000 && ahead in 300.0..10_000.0 }
+    }
+
     /**
      * Supply a fresh reliable fix and the previous positionIndex. A projection
      * cannot skip across the next unvisited stop, even on a road used twice.

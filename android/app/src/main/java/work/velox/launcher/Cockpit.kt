@@ -1,6 +1,8 @@
 package work.velox.launcher
 
 import android.app.Application
+import work.velox.launcher.navigation.FuelCommand
+import work.velox.launcher.navigation.fuelCommand
 import android.app.KeyguardManager
 import work.velox.launcher.trip.Position
 import work.velox.launcher.trip.RoomJournal
@@ -252,9 +254,13 @@ class Cockpit internal constructor(
     internal fun routeEditorAllowed() = now.page == Page.Route && confirmed && canEdit() &&
         unlocked() && !now.listening && drivers.cockpit === this
 
-    internal fun routeVoiceAllowed() = now.page == Page.Drive && foreground && !panel.busy &&
-        !now.listening && !assistant.state.value.active && panel.locationGranted &&
-        unlocked() && !calls.sample(panel.audioMode, phoneAccess()).busy
+    private fun routeAvailable() = now.page == Page.Drive && foreground && !panel.busy &&
+        !assistant.state.value.active && panel.locationGranted && unlocked() &&
+        !calls.sample(panel.audioMode, phoneAccess()).busy
+
+    internal fun routeVoiceAllowed() = !now.listening && routeAvailable()
+
+    internal fun fuelAllowed() = drivers.cockpit === this && panel.microphoneGranted && routeAvailable()
 
     fun musicAllowed() = now.page == Page.Library && confirmed && canEdit() && !now.listening
 
@@ -571,7 +577,8 @@ class Cockpit internal constructor(
         notify("Voice cancelled")
     }
 
-    private fun stopListening() {
+    private fun stopListening(keepFuel: Boolean = false) {
+        if (!keepFuel) navigation.cancelFuel()
         assistant.close()
         request++
         voiceTimeout?.cancel()
@@ -582,6 +589,9 @@ class Cockpit internal constructor(
     }
 
     private fun listen() {
+        val pending = navigation.fuel?.takeIf { it.heard }
+        val route = navigation.active?.plan
+        if (pending == null) navigation.cancelFuel()
         navigation.silence()
         if (!unlocked()) return notify("Unlock this panel to use voice")
         val profile = voiceProfile()
@@ -598,15 +608,26 @@ class Cockpit internal constructor(
         try {
             voice = panel.listen result@{ phrase ->
                 if (started != request || !foreground) return@result
-                stopListening()
-                if (panel.busy || !panel.microphoneGranted || !unlocked() || profile != voiceProfile()) return@result
+                stopListening(keepFuel = true)
+                if (panel.busy || !panel.microphoneGranted || !unlocked() || profile != voiceProfile() ||
+                    drivers.cockpit !== this) return@result navigation.cancelFuel()
                 val query = phrase?.let(::afterActivation)
                 val local = query?.text ?: phrase
                 val phone = local?.let(::phoneRequest)
                 val command = local?.let(::localCommand)
+                val fuel = local?.let(::fuelCommand)
+                if (fuel == null) navigation.cancelFuel()
                 when {
                     local?.trim()?.lowercase()?.trimEnd('.', '?', '!') in listOf("cancel", "never mind") ->
                         notify("Voice cancelled")
+                    fuel != null -> {
+                        if (now.page != Page.Drive || calls.sample(panel.audioMode, phoneAccess()).busy)
+                            return@result navigation.cancelFuel()
+                        val volume = if (fuel == FuelCommand.FindQuieter)
+                            panel.adjust(AudioManager.ADJUST_LOWER) else null
+                        if (volume != null) tick()
+                        navigation.handleFuel(fuel, pending, route, volume)
+                    }
                     command != null -> performVoice(command)
                     phone == PhoneRequest.Tools -> open(Page.Phone)
                     phone == PhoneRequest.NoDial -> notify("Choose a recipient in the phone app while parked")

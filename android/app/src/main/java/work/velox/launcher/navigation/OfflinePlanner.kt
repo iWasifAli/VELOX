@@ -21,7 +21,7 @@ internal fun literalQuery(text: String): String {
     return words.joinToString(" ") { "\"${it}*\"" }
 }
 
-internal const val LOCAL_SEARCH = """
+private const val PLACE_QUERY = """
     SELECT p.id,p.name,p.address,p.locality,p.lat,p.lon
       FROM places_fts
       JOIN places AS p ON p.id=places_fts.docid
@@ -31,17 +31,26 @@ internal const val LOCAL_SEARCH = """
        AND g.minLon<=CAST(? AS REAL) AND g.minLat<=CAST(? AS REAL)
        AND p.lon BETWEEN CAST(? AS REAL) AND CAST(? AS REAL)
        AND p.lat BETWEEN CAST(? AS REAL) AND CAST(? AS REAL)
-     ORDER BY p.id LIMIT 25
 """
+internal const val LOCAL_SEARCH = PLACE_QUERY + " ORDER BY p.id LIMIT 25"
+// A name like "Fuel Station Road" is not evidence that a place sells fuel.
+// An older edition without categories fails closed for this query alone.
+internal const val FUEL_SEARCH = PLACE_QUERY + " AND places_fts.category = 'fuel' ORDER BY p.id LIMIT 96"
 
-private fun localPlaces(file: File, region: Region, text: String): List<Place> {
-    val (west, south, east, north) = region.bounds.map(Double::toString)
+private fun localPlaces(file: File, region: Region, text: String, fuelNear: GeoPoint? = null): List<Place> {
+    val bounds = if (fuelNear == null) region.bounds else {
+        val lat = fuelNear.lat
+        val lon = fuelNear.lon
+        val dx = .11 / kotlin.math.cos(Math.toRadians(lat)).coerceAtLeast(.001)
+        listOf(lon - dx, lat - .11, lon + dx, lat + .11)
+    }
+    val (west, south, east, north) = bounds.map(Double::toString)
     val args = arrayOf(literalQuery(text), west, south, east, north, west, east, south, north)
     val flags = SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS
     // The default Android corruption handler deletes files. Never change the
     // pinned edition. A failed read must leave recovery to the region manager.
     return SQLiteDatabase.openDatabase(file.path, null, flags, DatabaseErrorHandler {}).use { db ->
-        db.rawQuery(LOCAL_SEARCH, args).use { cursor ->
+        db.rawQuery(if (fuelNear == null) LOCAL_SEARCH else FUEL_SEARCH, args).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
                     checkRoute(!cursor.isNull(4) && !cursor.isNull(5))
@@ -124,6 +133,10 @@ class OfflinePlanner internal constructor(
 
     suspend fun search(text: String): List<Place> = read {
         localPlaces(File(lease.directory, "search.sqlite"), region, text)
+    }
+
+    internal suspend fun stations(position: GeoPoint): List<Place> = read {
+        localPlaces(File(lease.directory, "search.sqlite"), region, "fuel", position)
     }
 
     suspend fun routes(itinerary: Itinerary): List<RoutePlan> {
