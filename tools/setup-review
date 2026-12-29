@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+if hooks=$(git config --get core.hooksPath); then
+  if [ "$hooks" != .githooks ]; then
+    echo "Existing core.hooksPath found. Chain the .githooks scripts without replacing your hook path." >&2
+    exit 1
+  fi
+else
+  for hook in "$(git rev-parse --git-path hooks)"/*; do
+    case "$hook" in *.sample) continue ;; esac
+    if [ -f "$hook" ] && [ -x "$hook" ]; then
+      echo "Existing hook $hook found. Chain the .githooks scripts to preserve existing checks." >&2
+      exit 1
+    fi
+  done
+fi
+if [ ! -x .venv/bin/python ]; then uv venv .venv; fi
+uv pip install --python .venv/bin/python 'graphifyy==0.9.137'
+git config --local core.hooksPath .githooks

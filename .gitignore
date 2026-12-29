@@ -10,3 +10,14 @@ local.properties
 __pycache__/
 .venv/
 /build/
+
+# Website dependencies and generated output
+node_modules/
+web/site/dist/
+web/site/.vite/
+web/site/test-results/
+web/site/playwright-report/
+.vercel/
+
+# Local Graphify output and staged review receipts
+/graphify-out/

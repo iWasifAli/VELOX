@@ -1,0 +1,10 @@
+.agents/
+.specify/
+third-party/
+node_modules/
+dist/
+build/
+.venv/
+graphify-out/
+web/site/public/
+web/site/test-results/

@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+while read -r source tip target base; do
+    case "$tip" in *[!0]*) ;; *) continue ;; esac
+    case "$base" in
+        *[!0]*) commits=$(git rev-list "$base..$tip") ;;
+        *) commits=$(git rev-list "$tip" --not --remotes="$1") ;;
+    esac
+    for commit in $commits; do
+        if [ ! -f "graphify-out/passes/$commit.1" ] || [ ! -f "graphify-out/passes/$commit.2" ]; then
+            echo "Independent review missing for $commit. Follow AGENTS.md before pushing." >&2
+            exit 1
+        fi
+    done
+done
