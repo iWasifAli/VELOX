@@ -30,6 +30,40 @@ internal fun abandonedRoots(saved: List<Folder>, grants: List<Folder>): List<Fol
     return grants.filterNot { it.uri in retained }
 }
 
+internal const val MAX_DIRECTORIES = 1_024
+internal const val MAX_ROWS = 25_000
+internal const val MAX_FILES = 20_000
+internal const val MAX_TRACKS = 5_000
+
+internal class ScanLimit : IllegalStateException()
+
+// A refresh shares one budget across every root. Count malformed and repeated
+// rows before accessing provider columns, and audio candidates before metadata.
+internal class ScanBudget {
+    private var directories = 0
+    private var rows = 0
+    private var files = 0
+    private var tracks = 0
+    fun directory() { if (++directories > MAX_DIRECTORIES) throw ScanLimit() }
+    fun row() { if (++rows > MAX_ROWS) throw ScanLimit() }
+    fun file() { if (++files > MAX_FILES) throw ScanLimit() }
+    fun audio() { if (++tracks > MAX_TRACKS) throw ScanLimit() }
+}
+
+internal class ScanQueue(root: String, private val budget: ScanBudget) {
+    private val seen = mutableSetOf<String>()
+    private val pending = ArrayDeque<String>()
+    init { add(root) }
+
+    fun add(directory: String) {
+        if (directory in seen) return
+        budget.directory()
+        seen.add(directory)
+        pending.add(directory)
+    }
+    fun next() = pending.removeFirstOrNull()
+}
+
 class Storage(private val app: Context) {
     private val resolver = app.contentResolver
     private val fields = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
@@ -64,28 +98,30 @@ class Storage(private val app: Context) {
         catch (_: SecurityException) { /* Permission was already revoked. */ }
     }
 
-    suspend fun scan(folder: Folder): List<Track> {
+    internal suspend fun scan(folder: Folder, budget: ScanBudget): List<Track> {
         val grant = Uri.parse(folder.uri)
         check(folderFor(grant) == folder)
         if (resolver.persistedUriPermissions.none { it.uri == grant && it.isReadPermission }) throw SecurityException()
         val root = DocumentsContract.getTreeDocumentId(grant)
-        val pending = ArrayDeque<String>().apply { add(root) }
-        val seen = mutableSetOf<String>()
+        val directories = ScanQueue(root, budget)
         val songs = mutableListOf<Track>()
-        while (pending.isNotEmpty()) {
+        while (true) {
             currentCoroutineContext().ensureActive()
-            val parent = pending.removeFirst()
-            if (!seen.add(parent)) continue
+            val parent = directories.next() ?: break
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(grant, parent)
             val cursor = resolver.query(children, fields, null, null, null) ?: throw IOException()
             cursor.use {
                 while (it.moveToNext()) {
                     currentCoroutineContext().ensureActive()
-                    val id = it.getString(0) ?: continue
-                    val name = it.getString(1) ?: continue
+                    budget.row()
                     val mime = it.getString(2) ?: continue
-                    if (mime == Document.MIME_TYPE_DIR) pending.add(id)
+                    if (mime != Document.MIME_TYPE_DIR) budget.file()
+                    val id = it.getString(0) ?: continue
+                    if (id.length > 4096) throw ScanLimit()
+                    if (mime == Document.MIME_TYPE_DIR) directories.add(id)
                     else if (mime.startsWith("audio/")) {
+                        budget.audio()
+                        val name = it.getString(1) ?: continue
                         val uri = DocumentsContract.buildDocumentUriUsingTree(grant, id)
                         songs.add(track(uri, name, folder))
                     }

@@ -38,11 +38,21 @@ data class MusicBook(
     val decisions: QueueDecisions? = null
 ) {
     // Never discard a playlist entry because a device was absent during a scan.
-    fun scanned(folder: Folder, found: List<Track>): MusicBook {
+    fun scanned(folder: Folder, found: List<Track>) = scanned(mapOf(folder to found))
+
+    // Merge every folder once, keeping unavailable references and the previous book on failure.
+    internal fun scanned(results: Map<Folder, List<Track>>): MusicBook {
+        val roots = results.keys.mapTo(mutableSetOf()) { it.uri }
         val next = tracks.toMutableMap()
-        next.values.filter { it.folder == folder.uri }.forEach { next[it.id] = it.copy(available = false) }
-        found.filter { it.folder == folder.uri }.forEach { next[it.id] = it }
-        return copy(folders = folders.filterNot { it.uri == folder.uri } + folder, tracks = next)
+        for ((id, track) in tracks) {
+            if (track.available && track.folder in roots) next[id] = track.copy(available = false)
+        }
+        for ((folder, found) in results) for (track in found) {
+            if (track.folder != folder.uri) continue
+            if (track.id !in next && next.size >= MAX_TRACKS) throw ScanLimit()
+            next[track.id] = track
+        }
+        return copy(folders = folders.filterNot { it.uri in roots } + results.keys, tracks = next)
     }
 
     fun unavailable(id: String): MusicBook {

@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
@@ -61,6 +62,8 @@ class Music private constructor(private val app: Application, private val owner:
 
         private fun preferences(app: Application) = app.getSharedPreferences("music-v1", Context.MODE_PRIVATE)
 
+        private fun playback(app: Application) = app.getSharedPreferences("music-playback-v1", Context.MODE_PRIVATE)
+
         private fun reconcile(app: Application, storage: Storage): Boolean = try {
             val saved = savedMusicRoots(preferences(app).all)
             val active = instance?.screen?.value?.book?.folders.orEmpty()
@@ -74,11 +77,9 @@ class Music private constructor(private val app: Application, private val owner:
             grants.withLock {
                 if (activeOwner == owner) return@withLock false
                 try {
-                    keys.erase({ names ->
-                        val editor = preferences(app).edit()
-                        names.forEach(editor::remove)
-                        editor.commit()
-                    }) { reconcile(app, Storage(app)) }
+                    keys.erase(playback(app)::removeFields, preferences(app)::removeFields) {
+                        reconcile(app, Storage(app))
+                    }
                 } catch (_: RuntimeException) { false }
             }
         }
@@ -94,6 +95,7 @@ class Music private constructor(private val app: Application, private val owner:
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val storage = Storage(app)
     private val prefs by lazy { preferences(app) }
+    private val positions by lazy { playback(app) }
     private data class Snapshot(val version: Long, val book: MusicBook)
     private val writes = Channel<Snapshot>(Channel.CONFLATED)
     private val persisted = MutableStateFlow(0L to true)
@@ -153,12 +155,8 @@ class Music private constructor(private val app: Application, private val owner:
             }
             val restored = withContext(Dispatchers.IO) {
                 val book = MusicBook.decode(prefs.getString(keys.book, null))
-                val cursor = Cursor(
-                    prefs.getString(keys.last, null)?.takeIf { it in book.queue },
-                    prefs.getLong(keys.position, 0).coerceAtLeast(0),
-                    prefs.getBoolean(keys.shuffle, false),
-                    Loop.entries.getOrElse(prefs.getInt(keys.loop, 0)) { Loop.Off }
-                )
+                val cursor = keys.restoreCursor(book.queue, positions.all, prefs.all,
+                    { positions.edit().putCursor(keys, it).commit() }, { prefs.removeFields(it) })
                 val checked = grants.withLock { reconcile(app, storage) }
                 MusicState(book, cursor, ready = true,
                     message = if (checked) "" else "Could not check folder access. Review Android permissions.")
@@ -236,6 +234,8 @@ class Music private constructor(private val app: Application, private val owner:
         if (current.scanning || !current.ready || folders.isEmpty()) return
         current = current.copy(scanning = true, proposed = null, message = "Reading music folders…")
         scanJob = scope.launch {
+            val budget = ScanBudget()
+            val results = mutableMapOf<Folder, List<Track>>()
             var lost = false
             try {
                 for (folder in folders) {
@@ -243,24 +243,29 @@ class Music private constructor(private val app: Application, private val owner:
                         if (requesting) grants.withLock {
                             scanWithGrant(
                                 acquireRead = { storage.acquireRead(folder) },
-                                scan = { storage.scan(folder) },
+                                scan = { storage.scan(folder, budget) },
                                 accept = { update(current.book.scanned(folder, it)) },
                                 release = { reconcile(app, storage) }
                             )
                         } else {
-                            val tracks = withContext(Dispatchers.IO) { storage.scan(folder) }
-                            update(current.book.scanned(folder, tracks))
+                            results[folder] = withContext(Dispatchers.IO) { storage.scan(folder, budget) }
                         }
                     } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: ScanLimit) {
                         throw e
                     } catch (e: Exception) {
                         if (e !is IOException && e !is RuntimeException) throw e
                         lost = true
-                        if (folder in current.book.folders) update(current.book.scanned(folder, emptyList()))
+                        if (folder in current.book.folders) results[folder] = emptyList()
                     }
                 }
+                // Never adopt a partial refresh. Start with the latest user edits.
+                if (results.isNotEmpty()) update(current.book.scanned(results))
                 message(if (lost) "Folder unavailable. Reconnect the drive or grant access again."
                     else "${current.book.tracks.values.count { it.available }} playable tracks.")
+            } catch (_: ScanLimit) {
+                message("Scan limit reached. Library unchanged. Choose a smaller folder or forget an unused one.")
             } finally {
                 current = current.copy(scanning = false)
             }
@@ -495,10 +500,19 @@ class Music private constructor(private val app: Application, private val owner:
     private fun persistPosition() {
         if (keys == null || !current.ready) return
         val cursor = current.cursor
-        prefs.edit().putString(keys.last, cursor.track).putLong(keys.position, cursor.position)
-            .putBoolean(keys.shuffle, cursor.shuffle).putInt(keys.loop, cursor.loop.ordinal).apply()
+        positions.edit().putCursor(keys, cursor).apply()
         lastWrite = SystemClock.elapsedRealtime()
     }
+}
+
+private fun SharedPreferences.Editor.putCursor(keys: MediaKeys, cursor: Cursor) =
+    putString(keys.last, cursor.track).putLong(keys.position, cursor.position)
+        .putBoolean(keys.shuffle, cursor.shuffle).putInt(keys.loop, cursor.loop.ordinal)
+
+private fun SharedPreferences.removeFields(names: List<String>): Boolean {
+    val writer = edit()
+    names.forEach(writer::remove)
+    return writer.commit()
 }
 
 private fun Loop.playerMode() = when (this) {

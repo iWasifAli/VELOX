@@ -45,15 +45,18 @@ class MediaKeysTest {
         val other = mediaKeys(second)!!
         val files = mutableMapOf(target.book to MusicBook(listOf(root)).encode(), other.book to "broken")
         var reconciled = false
-        assertFalse(target.erase({ false }) { reconciled = true; true })
+        assertFalse(target.erase({ false }, { fail("Playback not erased"); false }) { reconciled = true; true })
+        assertFalse(target.erase({ true }, { false }) { reconciled = true; true })
         assertFalse(reconciled)
-        assertTrue(target.erase({ keys -> files.keys.removeAll(keys.toSet()) }) {
+        val positions = mutableMapOf(target.last to "song", other.last to "other", target.position to "10")
+        assertTrue(target.erase({ positions.keys.removeAll(it.toSet()) }, { keys -> files.keys.removeAll(keys.toSet()) }) {
             reconciled = true
             assertFalse(target.book in files)
             savedMusicRoots(files) != null
         })
         assertTrue(reconciled)
         assertEquals(mapOf(other.book to "broken"), files)
-        assertTrue(target.erase({ true }) { throw SecurityException() })
+        assertEquals(mapOf(other.last to "other"), positions)
+        assertTrue(target.erase({ true }, { true }) { throw SecurityException() })
     }
 }

@@ -4,6 +4,12 @@ Open **Settings → Music library** after the panel confirms stationary evidence
 
 The player accepts Android's local external-storage document provider, including removable drives exposed there. The app requests persistent read access to selected folders. It does not require all-files access or a broad audio permission. Cloud document providers and unmounted drives are unavailable. **Forget folder** removes that folder from the current driver’s music collection. Other drivers keep their own saved access. VELOX leaves the source files untouched.
 
+## Scan size
+
+One import or full refresh can visit up to 1,024 directories, including the selected roots, 25,000 provider rows, 20,000 files and 5,000 audio candidates. The player counts directories as soon as they enter the queue. The saved library holds up to 5,000 distinct tracks per driver, including missing entries kept for playlists. Older, larger libraries remain stored.
+
+If a limit is reached, VELOX stops without adopting a partial scan or marking existing tracks missing. Try a smaller folder. **Forget folder** removes that folder’s library entries and references, so check your playlists first. Restored entries need a successful refresh before playback.
+
 ## Playback and storage
 
 - Search by title, artist or album, filter by panel or removable storage and order the list. Missing titles use file names. Search is local. A damaged file or disconnected drive can make a song unavailable.
@@ -11,6 +17,8 @@ The player accepts Android's local external-storage document provider, including
 - The first explicit local playback starts a private Android Media3 session. The dock and local voice commands target that source. Choose **Use panel player** while parked to stop local playback and return transport controls to Android. There is no automatic switch to a competing player.
 - Playback can continue behind a map or other app. Finishing the launcher task closes the player. Media3 requests audio focus and responds to noisy-output events. Android may display the current track in system media controls. The library itself is private to the application.
 - Each driver has a private library, playback position, queue, favorites and passenger request history. The original local driver keeps the existing library. Guest has no saved library. Changing profiles or locking a protected profile ends the local player and clears its track information. [Passenger requests](PASSENGERS.md) optionally share the selected titles and artists online. Distinct approved requests may repeat a queue entry. Restoring saved state never starts playback. Grant availability is checked again. Use **Refresh** if a drive reappears without a mount event.
+
+Playback position, last track, shuffle and repeat are saved separately from the catalog. On first use after upgrading, VELOX copies each driver's old playback state before retiring those fields in the library file. Removing a driver clears both sets of private preferences.
 
 Android shares persistent folder permissions across the app. When a driver forgets a folder or deletes a profile, VELOX checks every saved library before releasing access. On restart it also drops abandoned grants from interrupted imports. An unreadable library defers automatic cleanup to protect other drivers’ access. Removing the selected driver can still finish. The player retries the permission check on startup and reports failures in Music.
 
