@@ -45,10 +45,10 @@ internal fun Brand(compact: Boolean = false) {
 }
 
 internal enum class Symbol(val path: String) {
-    Apps("M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z"),
-    Controls("M3 6H8M12 6H21M3 12H14M18 12H21M3 18H6M10 18H21M8 4H12V8H8ZM14 10H18V14H14ZM6 16H10V20H6Z"),
-    Garage("M3 7L12 2L21 7V17L12 22L3 17ZM3 7L12 12L21 7M12 12V22"),
-    Sound("M2 10V14M6 6V18M10 3V21M14 8V16M18 5V19M22 10V14"),
+    Apps("M5 3H8Q10 3 10 5V8Q10 10 8 10H5Q3 10 3 8V5Q3 3 5 3ZM16 3H19Q21 3 21 5V8Q21 10 19 10H16Q14 10 14 8V5Q14 3 16 3ZM5 14H8Q10 14 10 16V19Q10 21 8 21H5Q3 21 3 19V16Q3 14 5 14ZM17.5 14V21M14 17.5H21"),
+    Controls("M3 7H6M12 7H21M3 17H13M19 17H21M6 7A3 3 0 1 0 12 7A3 3 0 1 0 6 7M13 17A3 3 0 1 0 19 17A3 3 0 1 0 13 17"),
+    Garage("M3 10L5.1 5.8Q5.6 5 7 5H17Q18.4 5 18.9 5.8L21 10M5 10H19Q22 10 22 13V18H2V13Q2 10 5 10ZM2 18V20H6V18M18 18V20H22V18M5 13.5L8 14M16 14L19 13.5M10 16H14M3 10L1.6 9M21 10L22.4 9"),
+    Sound("M2 10V14M6 7V17M10 3V21M14 8V16M18 5V19M22 10V14"),
     Music("M9 17V5L20 3V15M9 9L20 7M9 17C9 13 2 14 2 18C2 22 9 21 9 17ZM20 15C20 11 13 12 13 16C13 20 20 19 20 15Z"),
     Theme("M12 2L22 7L12 12L2 7ZM2 12L12 17L22 12M2 17L12 22L22 17"),
     Gps("M12 2V6M12 18V22M2 12H6M18 12H22M12 4A8 8 0 1 0 12 20A8 8 0 1 0 12 4M12 10A2 2 0 1 0 12 14A2 2 0 1 0 12 10"),
@@ -72,10 +72,15 @@ internal fun LineIcon(pathData: String, side: Dp = 22.dp, ink: Color = MaterialT
 internal fun Modifier.panelGlass(radius: Dp, selected: Boolean = false): Modifier {
     val c = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(radius)
-    val top = if (selected) c.primaryContainer else c.surface
-    val bottom = if (selected) lerp(top, c.primary, .11f) else lerp(top, c.background, .57f)
-    return clip(shape).background(Brush.verticalGradient(listOf(top, bottom)))
-        .border(1.dp, if (selected) c.primary.copy(.62f) else c.secondary.copy(.19f), shape)
+    val top = if (selected) lerp(c.primaryContainer, c.primary, .20f) else lerp(c.surface, c.secondary, .044f)
+    val bottom = if (selected) c.primaryContainer else lerp(c.surface, c.background, .66f)
+    val highlight = if (selected) c.primary else c.secondary
+    val edge = Brush.verticalGradient(listOf(
+        highlight.copy(if (selected) .86f else .34f),
+        highlight.copy(if (selected) .33f else .10f),
+        highlight.copy(if (selected) .60f else .16f)
+    ))
+    return clip(shape).background(Brush.verticalGradient(listOf(top, bottom))).border(1.dp, edge, shape)
 }
 
 @Composable

@@ -1,0 +1,42 @@
+{
+  "civic-x": {
+    "front": {"center": [-2.332, 0.615, 0], "normal": [-0.92395, 0.38252, 0], "width": 0.15, "height": 0.1},
+    "rear": {"center": [2.328, 0.876, 0], "normal": [0.97239, 0.23337, 0], "width": 0.15, "height": 0.1}
+  },
+  "cultus-2007": {
+    "front": {"center": [-1.9, 0.584, 0], "normal": [-0.9565, 0.29173, 0], "width": 0.111, "height": 0.074},
+    "rear": {"center": [1.787, 0.87, 0], "normal": [0.93478, 0.35522, 0], "width": 0.111, "height": 0.074}
+  },
+  "corolla-2011": {
+    "front": {"center": [-2.242, 0.69, 0], "normal": [-1.0, 0.0, 0], "width": 0.156, "height": 0.104},
+    "rear": {"center": [2.272, 0.954, 0], "normal": [1.0, 0.0, 0], "width": 0.156, "height": 0.104}
+  },
+  "coupe": {
+    "front": {"center": [-2.264, 0.525, 0], "normal": [-0.9972, 0.07479, 0], "width": 0.132, "height": 0.088},
+    "rear": {"center": [2.23, 0.768, 0], "normal": [0.99166, 0.12892, 0], "width": 0.132, "height": 0.088}
+  },
+  "hatchback": {
+    "front": {"center": [-2.044, 0.578, 0], "normal": [-0.9972, 0.07479, 0], "width": 0.144, "height": 0.096},
+    "rear": {"center": [2.01, 0.826, 0], "normal": [0.99166, 0.12892, 0], "width": 0.144, "height": 0.096}
+  },
+  "pickup": {
+    "front": {"center": [-2.697, 0.823, 0], "normal": [-0.9972, 0.07479, 0], "width": 0.165, "height": 0.11},
+    "rear": {"center": [2.655, 1.023, 0], "normal": [0.99166, 0.12892, 0], "width": 0.165, "height": 0.11}
+  },
+  "sedan": {
+    "front": {"center": [-2.434, 0.613, 0], "normal": [-0.9972, 0.07479, 0], "width": 0.144, "height": 0.096},
+    "rear": {"center": [2.4, 0.866, 0], "normal": [0.99166, 0.12892, 0], "width": 0.144, "height": 0.096}
+  },
+  "suv": {
+    "front": {"center": [-2.447, 0.772, 0], "normal": [-0.9972, 0.07479, 0], "width": 0.165, "height": 0.11},
+    "rear": {"center": [2.405, 0.971, 0], "normal": [0.99166, 0.12892, 0], "width": 0.165, "height": 0.11}
+  },
+  "van": {
+    "front": {"center": [-2.384, 0.654, 0], "normal": [-0.9972, 0.07479, 0], "width": 0.144, "height": 0.096},
+    "rear": {"center": [2.35, 0.911, 0], "normal": [0.99166, 0.12892, 0], "width": 0.144, "height": 0.096}
+  },
+  "wagon": {
+    "front": {"center": [-2.464, 0.62, 0], "normal": [-0.9972, 0.07479, 0], "width": 0.144, "height": 0.096},
+    "rear": {"center": [2.43, 0.874, 0], "normal": [0.99166, 0.12892, 0], "width": 0.144, "height": 0.096}
+  }
+}

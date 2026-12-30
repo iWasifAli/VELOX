@@ -45,13 +45,15 @@ Use the catalog’s `body` field to choose one original generic model for each o
 
 Prepare a self-contained **GLB** and matching compact **WebP** for each preview. Preserve the same shape across rendering tiers. If a poster has fixed paint, label that limitation and keep the selected swatch visible. Follow the [art pipeline](3d-guidelines.md) for real references, measured proportions, material slots, part names, lower detail and review.
 
-Record independent permission for manufacturer logos. Allow removal and use plain text or omit the emblem when permission is unavailable. Keep personal badges private. A badge cannot establish that the underlying shape matches a model or grant access to vehicle data.
+Record independent permission for manufacturer logos. Allow removal and omit the emblem when permission is unavailable. Keep personal badges private. A badge cannot establish that the underlying shape matches a model or grant access to vehicle data.
 
 Launch requires **100% generic fallback coverage** across all seven body styles, including selections that also have dedicated art. Verify assets, distribution rights, labels, paint and rendering. For every published claim of a real match, require a separate model and image review against actual references for that year, market and visible trim. Omit unapproved detailed artwork from the verified catalog and use its generic preview. Track further dedicated models and approval gaps as a separate backlog that can continue after launch.
 
 ## Decorative plates
 
 [Regional styles](../../assets/vehicles/plate-styles.json) and [front and rear mounts](../../assets/vehicles/plates.json) are shared by both clients. Mounts use the original glTF metre coordinates with +Y up and −X forward. Use the same readable number on both sides. Keep personal text out of the asset, URLs, logs, telemetry, backup and public catalog. A plate is decorative and cannot establish registration or ownership. Android stores it with the individual local car. A website preview forgets it when changing vehicles or leaving the garage.
+
+Use the shared plate artwork and provenance in `assets/vehicles/README.md`. Preserve existing design IDs in saved profiles. The selected brand symbol sits on [individual front and rear mounts](../../assets/vehicles/badges.json) aligned with each body’s centreline and panel angle. Changes to the selected make must also update the emblem when two cars use the same generic body.
 
 ## Save and restore
 

@@ -30,7 +30,7 @@ The [Three.js studio](src/studio.ts) redraws on demand. [Reviewed index groups](
 
 ## GitHub Pages preview
 
-Run `npm run build:pages` in `web/site` and publish the **contents** of `dist-pages/VELOX/` at the project site’s `/VELOX/` path. Include `.nojekyll`, `licenses.txt` and all route directories. This is a static, public preview. It ignores local environment files and injected Vite settings, uses monograms, and disables account access, pairing services and live stable release checks. Only the locally pinned parked evaluation can appear on Download. A local QR decode only recognizes links from this origin under `/VELOX/scan` with or without a trailing slash.
+Run `npm run build:pages` in `web/site` and publish the **contents** of `dist-pages/VELOX/` at the project site’s `/VELOX/` path. Include `.nojekyll`, `licenses.txt` and all route directories. This is a static, public preview. It ignores local environment files and injected Vite settings, omits manufacturer images, and disables account access, pairing services and live stable release checks. Only the locally pinned parked evaluation can appear on Download. A local QR decode only recognizes links from this origin under `/VELOX/scan` with or without a trailing slash.
 
 Run `npm run test:pages` after building to test the generated files on a plain loopback HTTP server. The test needs Python 3, Playwright and Chromium with WebGL support. It verifies direct navigation, refresh, assets, the Civic and Cultus 3D studies, home navigation and unavailable-service states. The usual `npm run build` keeps root paths for Vercel and writes to `dist/`. Both builds include dependency notices in `licenses.txt`.
 
@@ -43,9 +43,11 @@ Copy `.env.example` to `.env.local` for local overrides, or set the same names i
 | `VITE_SUPABASE_URL` | Supabase project origin for email authentication |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Public project key beginning with `sb_publishable_` |
 | `VITE_API_ORIGIN` | Origin of the VELOX pairing, device and passenger API, without `/v1` |
-| `VITE_BADGE_MAKES` | Comma-separated catalog make names approved for this deployment. Leave unset for available logos during local development and monograms in production |
+| `VITE_BADGE_MAKES` | Comma-separated, exact-case catalog makes with approval for this deployment. Local development defaults to all studies. Production defaults to none. Pages always omits them. |
 
-The build uses `car-brand-logos@1.0.0` for available brand artwork. Check rights for each mark, deployment and territory before enabling it. The package license alone cannot grant trademark rights. Use a production build for public previews and inspect the output for unintended badges.
+The 3D viewer places the selected make’s transparent logo on both ends of each dedicated or generic body. An unavailable logo leaves the mount empty. The optional text label is separate. The [regional plate designs](../../assets/vehicles/README.md#decorative-plate-art) include white Punjab and yellow Sindh options. Stills and 3D textures share the Android stroke paths and base artwork.
+
+Check [emblem provenance](../../assets/vehicles/README.md) and rights for each deployment and territory. Inspect both hosted and Pages outputs before publication. A collection license does not grant trademark rights.
 
 ## Enable email, linked panels and scanning
 

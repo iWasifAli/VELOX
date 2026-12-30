@@ -325,11 +325,11 @@ internal fun volumeLabel(s: Screen) = when {
 }
 
 private fun Dock.symbol(s: Screen): String = when (this) {
-    Dock.Home -> "M3 11 L12 3 L21 11 V21 H15 V14 H9 V21 H3 Z"
-    Dock.Maps -> "M12 2 L21 22 L12 17 L3 22 Z"
+    Dock.Home -> "M3 10L10.5 3.5Q12 2 13.5 3.5L21 10V18Q21 21 18 21H6Q3 21 3 18ZM9 16H15"
+    Dock.Maps -> "M21 3L15 21L11 13L3 9ZM11 13L21 3"
     Dock.Voice -> "M6 6 H18 V18 H6 Z"
-    Dock.Softer -> "M4 12 H20"
-    Dock.Louder -> "M4 12 H20 M12 4 V20"
+    Dock.Softer -> "M2 9H6L11 5V19L6 15H2ZM15 12H22"
+    Dock.Louder -> "M2 9H6L11 5V19L6 15H2ZM15 12H22M18.5 8.5V15.5"
     Dock.Mute -> "M3 9 H7 L12 4 V20 L7 15 H3 Z " + if (s.muted)
         "M16 9 L22 15 M16 15 L22 9" else "M16 8 Q20 12 16 16 M19 5 Q26 12 19 19"
     Dock.Play -> if (s.playing) "M8 5 V19 M16 5 V19" else "M6 4 L20 12 L6 20 Z"
@@ -400,11 +400,11 @@ private fun RowScope.DockButton(
     val active = stopping || dock == Dock.Mute && s.muted
     val colors = MaterialTheme.colorScheme
     val ink = if (active) colors.onPrimary else colors.onSurface
-    val corner = s.layout.theme.corner * .76f
+    val corner = s.layout.theme.corner * .68f
     val shape = RoundedCornerShape(corner)
     val selected = dock == Dock.Home && s.page == Page.Drive
     val key = if (active) Modifier.clip(shape).background(colors.primary)
-        else Modifier.panelGlass(corner, selected || showOrb)
+        else Modifier.panelGlass(corner, selected)
     var focused by remember { mutableStateOf(false) }
     Column(
         Modifier.weight(1f).height(layout.keyHeight.dp)
@@ -425,7 +425,7 @@ private fun RowScope.DockButton(
             Image(idleOrb, contentDescription = null, modifier = Modifier.size(40.dp).testTag("idle-voice-orb"))
         } else {
             LineIcon(dock.symbol(s), if (layout.keyWidth >= 72) 28.dp else 24.dp,
-                if (selected) colors.primary else ink)
+                if (active) ink else if (selected) colors.primary else lerp(colors.onSurface, colors.secondary, .38f))
         }
         if (layout.labels) Text(title, Modifier.clearAndSetSemantics { }, color = ink, fontSize = 13.sp,
             lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)

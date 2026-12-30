@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { Group, Mesh, MeshBasicMaterial, Vector3 } from 'three'
 import placements from '../../../assets/vehicles/plates.json'
-import { emptyPlate, motifPath, plateStyles, upperPlate, validPlate } from './numberPlate'
+import { emptyPlate, plateBackground, plateLayout, plateStyles, upperPlate, validPlate } from './numberPlate'
 import { plateFace, studioPlates } from './studioPlates'
 
 describe('private number plates', () => {
@@ -20,14 +20,21 @@ describe('private number plates', () => {
   })
 
   it('reuses a single texture while editing and releases both faces on clear', () => {
-    const ctx = { fillText: vi.fn(), fillRect: vi.fn(), fill: vi.fn() }
+    const ctx = { save: vi.fn(), restore: vi.fn(), clearRect: vi.fn(), translate: vi.fn(),
+      scale: vi.fn(), stroke: vi.fn(), drawImage: vi.fn() }
     const canvas = { getContext: () => ctx, width: 0 }
     const createElement = vi.fn(() => canvas)
+    const repaint = vi.fn()
+    const images: HTMLImageElement[] = []
     vi.stubGlobal('document', { createElement })
+    vi.stubGlobal('Image', class {
+      naturalWidth = 0
+      constructor() { images.push(this as unknown as HTMLImageElement) }
+    })
     vi.stubGlobal('Path2D', class { constructor(public path: string) {} })
     try {
       const car = new Group()
-      const update = studioPlates(car, 'civic-x')
+      const update = studioPlates(car, 'civic-x', repaint)
       update({ ...emptyPlate, value: 'A-' })
       expect(createElement).not.toHaveBeenCalled()
       update({ ...emptyPlate, value: 'A-11' })
@@ -35,26 +42,32 @@ describe('private number plates', () => {
       expect(front.material).toBe(rear.material)
       const map = (front.material as MeshBasicMaterial).map!
       const dispose = vi.spyOn(map, 'dispose')
-      expect(ctx.fillText.mock.calls.map(call => call[0])).toEqual(['A-11', 'ISLAMABAD'])
-      expect(plateStyles.map(style => style.id)).toEqual(
-        expect.arrayContaining(['islamabad', 'punjab', 'sindh', 'kp', 'balochistan', 'gb', 'ajk', 'plain']),
-      )
+      expect(front.visible).toBe(false)
+      update({ value: 'AK-12', style: plateStyles[1] })
+      expect(images[0].onload).toBeNull()
+      expect(new Set(plateStyles.map(plateBackground)).size).toBe(10)
       for (const style of plateStyles) {
-        ctx.fillText.mockClear()
-        ctx.fill.mockClear()
+        ctx.stroke.mockClear()
         update({ value: 'A-12', style })
-        expect(ctx.fillText.mock.calls.map(call => call[0])).toEqual(
-          style.label ? ['A-12', style.label] : ['A-12'],
-        )
-        expect(ctx.fill).toHaveBeenCalledTimes(style.motif === 'plain' ? 0 : 1)
-        expect(Boolean(motifPath(style.motif))).toBe(style.motif !== 'plain')
+        const img = images.at(-1)!
+        expect(img.src).toMatch(/\.png/)
+        Object.assign(img, { naturalWidth: 768 })
+        img.onload!(new Event('load'))
+        expect(ctx.stroke).toHaveBeenCalledTimes(12)
+        expect(front.visible && rear.visible).toBe(true)
+        const layout = plateLayout({ value: 'AB-123 XY-90', style })
+        expect(layout.glyphs).toHaveLength(11)
+        expect(layout.x).toBeGreaterThan(30)
+        expect(layout.y).toBeGreaterThan(18)
       }
+      expect(repaint).toHaveBeenCalledTimes(plateStyles.length)
       expect(createElement).toHaveBeenCalledTimes(1)
       expect(car.children).toHaveLength(2)
       update()
       expect(dispose).toHaveBeenCalledOnce()
       expect(car.children).toHaveLength(0)
       expect(canvas.width).toBe(0)
+      expect(images.at(-1)?.onload).toBeNull()
     } finally {
       vi.unstubAllGlobals()
     }

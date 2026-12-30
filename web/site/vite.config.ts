@@ -1,29 +1,15 @@
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { connections } from '../connect-policy'
+import { emblemAssets } from './emblem-assets'
 import { pages } from './src/routes'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
-import logos from 'car-brand-logos/brands.json' with { type: 'json' }
-import vehicles from '../../assets/vehicles/pakistan.json'
 
 export default defineConfig(({ mode }) => {
-  // Brand marks are for internal identification until cleared individually for release.
   const preview = mode === 'pages'
   const env: Record<string, string> = preview ? {} : loadEnv(mode, '.')
-  const permissions = preview ? [] : env.VITE_BADGE_MAKES?.split(',')
-    .map((name) => name.trim())
-  const badges: Record<string, string> = {}
-  for (const make of new Set(vehicles.map((car) => car.make))) {
-    if (!(permissions?.includes(make) ?? mode === 'development')) continue
-    const filename = Object.entries(logos).find(
-      ([name]) => name.toLowerCase() === make.toLowerCase(),
-    )?.[1]
-    if (!filename || !/^[a-z0-9-]+\.(png|svg)$/.test(filename)) continue
-    const data = readFileSync('node_modules/car-brand-logos/' + filename, 'base64')
-    badges[make] = 'data:image/' + (filename.endsWith('.png') ? 'png' : 'svg+xml') + ';base64,' + data
-  }
   return {
     ...(preview && { base: '/VELOX/', envDir: false, envPrefix: [] }),
     plugins: [
@@ -53,7 +39,7 @@ export default defineConfig(({ mode }) => {
       ],
     },
     server: { fs: { allow: ['.', '../../assets/vehicles'] } },
-    define: { __BADGES__: JSON.stringify(badges) },
+    define: { __BADGES__: JSON.stringify(emblemAssets(mode, env.VITE_BADGE_MAKES)) },
     build: { license: { fileName: 'licenses.txt' }, target: 'es2020', outDir: preview ? 'dist-pages/VELOX' : 'dist' },
   }
 })

@@ -1,0 +1,138 @@
+{
+  "Audi": {
+    "source": "https://www.audi.com/ci/en/intro/basics/rings.html",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/audi.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "https://www.audi.com/ci/en/intro/basics/rings.html",
+    "sha256": "daebead0fb61bc8cd88e90adabca5161a9b52a8d4202ce89c18daeab6bd70d7e"
+  },
+  "BMW": {
+    "source": "https://bmw.com",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/bmw.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "",
+    "sha256": "d2a396f98f388b06861ed887a0d9830ed5e32224726c2acf000250e6ef289dcf"
+  },
+  "Chevrolet": {
+    "source": "https://www.chevrolet.com/content/dam/chevrolet/na/us/english/index/shopping-tools/download-catalog/02-pdf/2019-chevrolet-corvette-catalog.pdf",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/chevrolet.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "",
+    "sha256": "c656f8d607bc0230a7a239981b24d79cb7a1550d43c476ff486cf8aa360646f6"
+  },
+  "Ford": {
+    "source": "https://secure.ford.com/brochures/",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/ford.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "",
+    "sha256": "933a0ad57caec864d69c4afb43c316018ebc54bd8e76244ffe545197236299c1"
+  },
+  "Honda": {
+    "source": "https://www.honda.ie",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/honda.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "",
+    "sha256": "ae97b9478f29718f95fc7956a3971456a8a458e9ff48f24b903ef1d6b68f2de1"
+  },
+  "Hyundai": {
+    "source": "https://www.hyundai.com",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/hyundai.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "",
+    "sha256": "dcd2d6c20e7c4bc431f7c3a1108c4493b007f978b8ee6f48b007406cc8435937"
+  },
+  "Kia": {
+    "source": "https://www.kia.com",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/kia.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "",
+    "sha256": "bbdeeab899331fc6181949c2b31686208a88d7afc69d182b54dccc138b8e4843"
+  },
+  "Mazda": {
+    "source": "https://www.mazda.com/en/about/profile/library/",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/mazda.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "",
+    "sha256": "e25b1b282b433e90afb5a8053f50dd69c83e786d08794516136adeb60a0f1bb9"
+  },
+  "MG": {
+    "source": "https://www.mg.co.uk/themes/custom/mg/assets/images/svg/mg-logo-desktop.svg",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/mg.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "https://www.mg.co.uk/terms-and-conditions",
+    "sha256": "51b79569d32c05fb19e99f03c8ff8edd90a445b3d8f732a9e8bd8899e7a2a350"
+  },
+  "Mitsubishi": {
+    "source": "https://www.mitsubishi.com",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/mitsubishi.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "",
+    "sha256": "d855e4d9d41f87287c917b1e6bb4baaf868957466a9ae1f64db34a1bdf7255c3"
+  },
+  "Nissan": {
+    "source": "https://www.nissan.ie",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/nissan.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "",
+    "sha256": "97980fa3135dfeffb72a9acdf3ee23b21bf9a53b8475e7b5cff9ce6df645cf5c"
+  },
+  "Peugeot": {
+    "source": "https://www.peugeot.co.uk",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/peugeot.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "",
+    "sha256": "52eac20d95c797916ee5ce7344a0e2a647472a9e560af2f2e1e4f45f0de7edf3"
+  },
+  "Porsche": {
+    "source": "https://www.porsche.com",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/porsche.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "",
+    "sha256": "cc78f5661cf80886fa5d94bd13a0f32eca0ba39716dd8154f454bb992c8864a0"
+  },
+  "Subaru": {
+    "source": "https://commons.wikimedia.org/wiki/File:Subaru_logo.svg",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/subaru.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "",
+    "sha256": "ce64a04d98a02272319baf0fb03576fea64878a40aff5eb36d137e23127109c3"
+  },
+  "Suzuki": {
+    "source": "https://www.suzuki.ie",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/suzuki.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "",
+    "sha256": "3ef67701d67dcb096645dbaf16cf5cad9dc9f04826d394b471a9f43aee4a2596"
+  },
+  "Tesla": {
+    "source": "https://www.tesla.com/tesla-gallery",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/tesla.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "",
+    "sha256": "4b94d9eaf23849d6feec7a9c819e3699a35cbb76045ba7d482d17cbcc97414a5"
+  },
+  "Toyota": {
+    "source": "https://www.toyota.com/brandguidelines/logo/",
+    "file": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/toyota.svg",
+    "package": "simple-icons@16.42.0",
+    "license": "CC0-1.0 (package only), brand rights reserved",
+    "guidelines": "https://www.toyota.com/brandguidelines/",
+    "sha256": "70a20e8335255cff3311314636ab15dbc0c5941a52d1ae5ea3471e85f40e7507"
+  }
+}

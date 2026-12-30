@@ -5,8 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint as Brush
-import android.graphics.Path
-import android.graphics.Typeface
+import android.graphics.BitmapFactory
+import android.graphics.Rect
+import androidx.core.graphics.PathParser
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -21,7 +22,9 @@ internal fun upperPlate(value: String) = value.map { if (it in 'a'..'z') it.uppe
 enum class PlateRegion(val id: String, val title: String) {
     Islamabad("islamabad", "Islamabad"), Punjab("punjab", "Punjab"), Sindh("sindh", "Sindh"),
     KP("kp", "Khyber Pakhtunkhwa"), Balochistan("balochistan", "Balochistan"),
-    GB("gb", "Gilgit-Baltistan"), AJK("ajk", "Azad Jammu and Kashmir"), Plain("plain", "Plain")
+    GB("gb", "Gilgit-Baltistan"), AJK("ajk", "Azad Jammu and Kashmir"),
+    PunjabWhite("punjab-white", "Punjab · White"), SindhYellow("sindh-yellow", "Sindh · Yellow"),
+    Plain("plain", "Plain")
 }
 
 data class NumberPlate(val value: String, val region: PlateRegion) {
@@ -34,49 +37,42 @@ private fun Context.plateData(name: String) = assets.open("garage/$name.json").b
 internal fun Context.plateImage(plate: NumberPlate): Bitmap {
     val styles = JSONArray(plateData("plate-styles"))
     val style = (0 until styles.length()).map(styles::getJSONObject).single { it.getString("id") == plate.region.id }
-    val motif = style.getString("motif")
-    val label = style.getString("label")
-    val paper = Color.parseColor(style.getString("paper"))
-    val ink = Color.parseColor(style.getString("ink"))
-    val paint = Brush(Brush.ANTI_ALIAS_FLAG)
+    val glyphs = JSONObject(plateData("plate-type"))
     val bitmap = Bitmap.createBitmap(512, 170, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    canvas.drawColor(ink)
-    paint.color = paper
-    canvas.drawRoundRect(6f, 6f, 506f, 164f, 8f, 8f, paint)
-    paint.color = Color.parseColor(style.getString("accent"))
-    when (motif) {
-        "stripe" -> canvas.drawRect(6f, 6f, 47f, 164f, paint)
-        "hills" -> canvas.drawPath(Path().apply {
-            moveTo(6f, 34f)
-            lineTo(55f, 12f); lineTo(99f, 27f); lineTo(165f, 9f); lineTo(236f, 28f)
-            lineTo(290f, 16f); lineTo(326f, 29f); lineTo(401f, 9f); lineTo(457f, 24f)
-            lineTo(506f, 13f); lineTo(506f, 35f); close()
-        }, paint)
-        "ajrak" -> repeat(16) { i ->
-            canvas.save()
-            canvas.translate(22f + i * 31f, 21f)
-            canvas.rotate(45f)
-            canvas.drawRect(-10f, -10f, 10f, 10f, paint)
-            paint.color = paper
-            canvas.drawRect(-4f, -4f, 4f, 4f, paint)
-            paint.color = Color.parseColor(style.getString("accent"))
-            canvas.restore()
+    val paint = Brush(Brush.ANTI_ALIAS_FLAG or Brush.FILTER_BITMAP_FLAG)
+    val base = assets.open("garage/plates/${plate.region.id}.png").use {
+        checkNotNull(BitmapFactory.decodeStream(it))
+    }
+    try { canvas.drawBitmap(base, null, Rect(0, 0, 512, 170), paint) } finally { base.recycle() }
+
+    // The same 52 × 90 strokes, advances and optical relief as the browser.
+    val type = plate.value.map { ch ->
+        if (ch == ' ') null else PathParser.createPathFromPathData(glyphs.getString(ch.toString()))
+    }
+    val width = type.sumOf { if (it == null) 42L else 78L } - 26
+    val scaleY = style.getInt("height") / 90f
+    val scaleX = minOf(scaleY, style.getInt("width").toFloat() / (width + 16))
+    val x = style.getInt("center") - width * scaleX / 2f
+    val y = style.getInt("baseline") - 90f * scaleY
+    paint.style = Brush.Style.STROKE
+    paint.strokeCap = Brush.Cap.SQUARE
+    paint.strokeJoin = Brush.Join.ROUND
+    fun layer(offset: Float, weight: Float, tint: Int) {
+        paint.color = tint
+        paint.strokeWidth = weight
+        canvas.save()
+        canvas.translate(x, y + offset)
+        canvas.scale(scaleX, scaleY)
+        for (path in type) {
+            if (path != null) canvas.drawPath(path, paint)
+            canvas.translate(if (path == null) 42f else 78f, 0f)
         }
+        canvas.restore()
     }
-    val stripe = motif == "stripe"
-    val center = if (stripe) 276f else 256f
-    paint.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-    paint.textAlign = Brush.Align.CENTER
-    if (label.isNotEmpty()) {
-        paint.textSize = 33f
-        canvas.drawText(label, center, 153f, paint)
-    }
-    paint.color = ink
-    paint.textSize = when { label.isEmpty() -> 116f; stripe -> 110f; else -> 94f }
-    paint.textScaleX = minOf(1f, (if (stripe) 419f else 460f) / paint.measureText(plate.value))
-    val baseline = when { label.isEmpty() -> 122f; stripe -> 105f; else -> 112f }
-    canvas.drawText(plate.value, center, baseline, paint)
+    layer(2f, 16f, 0x803c454a.toInt())
+    layer(-1f, 16f, 0xf5ffffff.toInt())
+    layer(0f, 13f, Color.parseColor(style.getString("ink")))
     return bitmap
 }
 
@@ -97,11 +93,16 @@ internal fun plateMesh(mounts: JSONObject, png: ByteArray): ByteBuffer {
     for (face in listOf("front", "rear")) {
         val mount = mounts.getJSONObject(face)
         val center = mount.getJSONArray("center")
-        val sign = mount.getJSONArray("normal").getInt(0)
+        val normal = mount.getJSONArray("normal")
+        val nx = normal.getDouble(0)
+        val ny = normal.getDouble(1)
+        val sign = if (nx < 0) -1 else 1
         val width = mount.getDouble("width")
         val height = mount.getDouble("height")
         for ((right, up) in listOf(-1 to -1, 1 to -1, 1 to 1, -1 to 1)) {
-            val xyz = doubleArrayOf(center.getDouble(0), center.getDouble(1) + up * height / 2,
+            val xyz = doubleArrayOf(
+                center.getDouble(0) - sign * ny * up * height / 2,
+                center.getDouble(1) + kotlin.math.abs(nx) * up * height / 2,
                 center.getDouble(2) - sign * right * width / 2)
             xyz.forEachIndexed { i, v ->
                 val f = v.toFloat()
@@ -129,7 +130,7 @@ internal fun plateMesh(mounts: JSONObject, png: ByteArray): ByteBuffer {
         {"bufferView":1,"componentType":5126,"count":8,"type":"VEC2"},
         {"bufferView":2,"componentType":5123,"count":12,"type":"SCALAR"}],
         "images":[{"bufferView":3,"mimeType":"image/png"}],"textures":[{"source":0}],
-        "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0,"roughnessFactor":0.65}}]}
+        "materials":[{"alphaMode":"MASK","alphaCutoff":0.45,"pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0.12,"roughnessFactor":0.44}}]}
     """.trimIndent().toByteArray()
     val padded = (json.size + 3) and -4
     return ByteBuffer.allocateDirect(28 + padded + aligned).order(ByteOrder.LITTLE_ENDIAN).apply {

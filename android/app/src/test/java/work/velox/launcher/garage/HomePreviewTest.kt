@@ -29,14 +29,61 @@ class HomePreviewTest {
         assertEquals(640, RenderTier.Compact.longEdge)
         assertEquals(1280, RenderTier.Full.longEdge)
         for (tier in RenderTier.entries) {
-            val frames = (0..tier.steps).map(tier::yaw)
+            val frames = (0..8).map { tier.yaw(it * 100L) }
             assertTrue(frames.first() < frames.last())
             assertTrue(frames.zipWithNext().all { (a,b) -> a < b })
             assertTrue(frames.last() - frames.first() <= .15)
             assertEquals(-.735, frames.last(), .0001)
-            assertEquals(frames.last(), tier.yaw(500), .0001)
-            assertTrue(tier.steps * tier.intervalMs <= 1000L)
+            assertEquals(frames.last(), tier.yaw(2_000), .0001)
+            assertTrue(frames[1] - frames[0] < frames[4] - frames[3])
+            assertTrue(frames[8] - frames[7] < frames[4] - frames[3])
+            assertEquals(if (tier == RenderTier.Compact) 67L else 42L, tier.intervalMs)
         }
+    }
+
+    @Test fun rollingDistanceUsesMetresPerSecondAndElapsedTimeInsteadOfCountingFrames() {
+        for (interval in listOf(20L, 40L, 100L)) {
+            val motion = HomeMotion()
+            for (ms in 0L..1_000L step interval) assertTrue(motion.advance(ms, 12f))
+            assertEquals(12.0, motion.metres, .00001)
+            assertTrue(motion.advance(1_100L, 16f))
+            assertEquals(13.4, motion.metres, .00001)
+        }
+    }
+
+    @Test fun invalidStaleAndStoppedMotionSleepAfterSettlingAndNeverCatchUp() {
+        for (stopped in listOf(null, 0f, 0.1f, 0.2f, -1f, Float.NaN, 126f, Float.POSITIVE_INFINITY)) {
+            val motion = HomeMotion()
+            assertTrue(motion.advance(140L, stopped))
+            assertFalse(motion.advance(940L, stopped))
+            assertTrue(motion.advance(1_140L, 10f))
+            assertTrue(motion.advance(1_240L, 10f))
+            assertFalse(motion.advance(1_340L, stopped))
+            assertTrue(motion.advance(50_000L, 20f))
+            assertTrue(motion.advance(53_000L, 20f))
+            assertEquals(1.0, motion.metres, .00001)
+            assertTrue(motion.advance(53_100L, 20f))
+            assertEquals(3.0, motion.metres, .00001)
+        }
+    }
+
+    @Test fun wheelRollsForwardAroundItsOwnHubAndDoesNotTranslateTheAxle() {
+        val x = -1.27f
+        val y = .32f
+        val wheel = WheelPose(x, y, .32f)
+        val matrix = wheel.transform(0.0)
+        assertSame(matrix, wheel.transform(Math.PI * .32 / 2))
+        fun px(u: Float, v: Float) = matrix[0] * u + matrix[4] * v + matrix[12]
+        fun py(u: Float, v: Float) = matrix[1] * u + matrix[5] * v + matrix[13]
+        assertEquals(x, px(x, y), .00001f)
+        assertEquals(y, py(x, y), .00001f)
+        assertEquals(x - .32f, px(x, y + .32f), .00001f)
+        assertEquals(y, py(x, y + .32f), .00001f)
+        assertEquals(1f, matrix[10], 0f)
+        assertEquals(0f, matrix[14], 0f)
+        wheel.transform(Math.PI * .32 * 2)
+        assertEquals(x, px(x, y + .32f), .00001f)
+        assertEquals(y + .32f, py(x, y + .32f), .00001f)
     }
 
     @Test fun severeResourcePressureNeverStartsNativeRendering() {

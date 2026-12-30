@@ -30,20 +30,13 @@ import {
   years,
   type Selection,
 } from './catalog'
-import { emptyPlate, motifPath, plateLayout, plateLimit, plateStyles, upperPlate, validPlate, type Plate } from './numberPlate'
+import { emptyPlate, plateBackground, plateLayout, plateLimit, plateStyles, upperPlate, validPlate, type Plate } from './numberPlate'
+import { emblemFor } from './emblems'
 import './garage.css'
 
-declare const __BADGES__: Record<string, string>
 function Badge({ make }: { make: string }) {
-  return __BADGES__[make] ? (
-    <span className="badge">
-      <img src={__BADGES__[make]} alt="" />
-    </span>
-  ) : (
-    <span className="badge letters" aria-hidden="true">
-      {make.slice(0, 2).toUpperCase()}
-    </span>
-  )
+  const source = emblemFor(make)
+  return source ? <img className="badge" src={source} alt="" /> : null
 }
 
 function exitStudio(stage: HTMLElement | null | undefined) {
@@ -52,18 +45,19 @@ function exitStudio(stage: HTMLElement | null | undefined) {
 }
 
 function PlateInset({ value, style }: Plate) {
-  const layout = plateLayout(style)
+  const { x, y, sx, sy, glyphs, layers } = plateLayout({ value, style })
   return (
     <svg className="plate-preview" viewBox="0 0 512 170" role="img"
       aria-label={'Plate preview · ' + value + ' · ' + style.name}>
-      <rect width="512" height="170" fill={style.ink} />
-      <rect x="6" y="6" width="500" height="158" fill={style.paper} />
-      <path d={motifPath(style.motif)} fill={style.accent} fillRule="evenodd" />
-      <g fill={style.ink} fontFamily="sans-serif" fontWeight="bold" textAnchor="middle">
-        <text x={layout.center} y={layout.baseline}
-          fontSize={Math.min(layout.size, layout.width / (value.length * 0.94))}>{value}</text>
-        <text x={layout.center} y="154" fontSize="36">{style.label}</text>
-      </g>
+      <image width="512" height="170" href={plateBackground(style)} />
+      {layers.map(({ offset, weight, color }) => (
+        <g key={offset} transform={`translate(${x} ${y + offset}) scale(${sx} ${sy})`}
+          stroke={color} strokeWidth={weight} strokeLinecap="square" strokeLinejoin="round" fill="none">
+          {glyphs.map(glyph => (
+            <path key={glyph.x} transform={`translate(${glyph.x} 0)`} d={glyph.path} />
+          ))}
+        </g>
+      ))}
     </svg>
   )
 }
@@ -112,6 +106,9 @@ function Viewer({ asset, label, choice, plate, onFail, onWheels }: {
   useEffect(() => {
     viewer?.recolor(paint, finish, wheels)
   }, [viewer, paint, finish, wheels])
+  useEffect(() => {
+    viewer?.manufacturer(choice.car.make)
+  }, [viewer, choice.car.make])
   useEffect(() => {
     viewer?.numberPlate(plate)
   }, [viewer, plate])

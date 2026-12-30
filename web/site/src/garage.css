@@ -145,24 +145,11 @@
   color: var(--accent);
 }
 .badge {
-  display: grid;
-  place-items: center;
   width: 42px;
   height: 42px;
-  border-radius: 50%;
-  background: white;
   flex: none;
-  overflow: hidden;
-}
-.badge img {
-  width: 70%;
-  height: 65%;
   object-fit: contain;
-}
-.badge.letters {
-  background: #1a2c4a;
-  color: #a8cbff;
-  font: 700 15px var(--head);
+  filter: drop-shadow(0 2px 3px #0008);
 }
 .stage {
   padding: 24px 26px 18px;

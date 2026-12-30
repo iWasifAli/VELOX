@@ -1,10 +1,12 @@
 [
-  {"id":"islamabad","name":"Islamabad","label":"ISLAMABAD","paper":"#F4F8F7","ink":"#12243C","accent":"#3D89B1","motif":"hills"},
-  {"id":"punjab","name":"Punjab","label":"PUNJAB","paper":"#F6F8EE","ink":"#18261F","accent":"#197A49","motif":"stripe"},
-  {"id":"sindh","name":"Sindh","label":"SINDH","paper":"#F5F7F6","ink":"#1B2232","accent":"#90283B","motif":"ajrak"},
-  {"id":"kp","name":"Khyber Pakhtunkhwa","label":"KPK","paper":"#F2F7F1","ink":"#142C27","accent":"#197063","motif":"hills"},
-  {"id":"balochistan","name":"Balochistan","label":"BALOCHISTAN","paper":"#FFF8DE","ink":"#101C25","accent":"#B7872C","motif":"stripe"},
-  {"id":"gb","name":"Gilgit-Baltistan","label":"GILGIT-BALTISTAN","paper":"#F3F8FC","ink":"#183656","accent":"#416E9D","motif":"hills"},
-  {"id":"ajk","name":"Azad Jammu and Kashmir","label":"AJK","paper":"#F9F9EB","ink":"#122923","accent":"#458551","motif":"hills"},
-  {"id":"plain","name":"Plain","label":"","paper":"#F7F8F2","ink":"#172030","accent":"#B8C7CF","motif":"plain"}
+  {"id":"islamabad","name":"Islamabad","label":"ICT-ISLAMABAD","ink":"#0f1922","center":293,"baseline":112,"width":362,"height":82},
+  {"id":"punjab","name":"Punjab","label":"PUNJAB","ink":"#121613","center":291,"baseline":137,"width":365,"height":104},
+  {"id":"sindh","name":"Sindh","label":"SINDH","ink":"#0d121b","center":256,"baseline":119,"width":425,"height":71},
+  {"id":"kp","name":"Khyber Pakhtunkhwa","label":"KPK","ink":"#101814","center":256,"baseline":119,"width":414,"height":76},
+  {"id":"balochistan","name":"Balochistan","label":"BALOCHISTAN","ink":"#101b16","center":256,"baseline":116,"width":414,"height":83},
+  {"id":"gb","name":"Gilgit-Baltistan","label":"GILGIT-BALTISTAN","ink":"#111923","center":256,"baseline":120,"width":421,"height":76},
+  {"id":"ajk","name":"Azad Jammu and Kashmir","label":"AJK","ink":"#0f201c","center":256,"baseline":120,"width":414,"height":78},
+  {"id":"punjab-white","name":"Punjab · White","label":"PUNJAB","ink":"#151817","center":256,"baseline":141,"width":428,"height":84},
+  {"id":"sindh-yellow","name":"Sindh · Yellow","label":"SINDH","ink":"#191914","center":256,"baseline":112,"width":427,"height":81},
+  {"id":"plain","name":"Plain","label":"","ink":"#18202c","center":256,"baseline":131,"width":426,"height":92}
 ]

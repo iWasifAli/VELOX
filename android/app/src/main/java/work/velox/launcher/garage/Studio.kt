@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.SurfaceTexture
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
@@ -35,7 +36,8 @@ import kotlin.math.*
 private data class Frame(
     val paint: Paint, val finish: PaintFinish = PaintFinish.Original,
     val wheels: WheelFinish = WheelFinish.Original, val yaw: Double = -.735, val tilt: Double = .22,
-    val zoom: Double = 1.0, val bright: Boolean = true, val plate: NumberPlate? = null
+    val zoom: Double = 1.0, val bright: Boolean = true, val plate: NumberPlate? = null,
+    val speedMps: Float? = null
 )
 
 @Composable
@@ -55,7 +57,7 @@ fun Studio(model: Preview, car: Choice, modifier: Modifier, still: () -> Unit) {
     }
     Box(modifier) {
         AndroidView(
-            factory = { ctx -> StudioTexture(ctx, model.asset) { failed = true } },
+            factory = { ctx -> StudioTexture(ctx, model.asset, car.series.make) { failed = true } },
             modifier = Modifier.fillMaxSize(),
             update = { it.update(angle.copy(paint = car.paint, finish = car.finish, wheels = car.wheels, plate = plate)) }
         )
@@ -84,12 +86,14 @@ internal fun Context.homeResourcesAvailable(): Boolean = try {
     val power = getSystemService(PowerManager::class.java)
     val info = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
     val thermal = if (Build.VERSION.SDK_INT >= 29) power.currentThermalStatus else 0
-    permitRendering(info.lowMemory, power.isPowerSaveMode, thermal, ValueAnimator.areAnimatorsEnabled())
+    manager.deviceConfigurationInfo.reqGlEsVersion >= 0x30000 &&
+        permitRendering(info.lowMemory, power.isPowerSaveMode, thermal, ValueAnimator.areAnimatorsEnabled())
 } catch (_: RuntimeException) { false }
 
 // Home has no gesture layer. Show the reference until a frame has reached the texture.
 @Composable
-internal fun HomeStudio(model: Preview, car: Choice, ready: (Boolean) -> Unit) {
+internal fun HomeStudio(model: Preview, car: Choice, speedMps: Float?, ready: (Boolean) -> Unit) {
+    val onReady by rememberUpdatedState(ready)
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     if (lifecycle != Lifecycle.State.RESUMED || !LocalWindowInfo.current.isWindowFocused) return
     val app = LocalContext.current.applicationContext
@@ -103,10 +107,10 @@ internal fun HomeStudio(model: Preview, car: Choice, ready: (Boolean) -> Unit) {
         }
     }
     if (!allowed) return
-    DisposableEffect(Unit) { onDispose { ready(false) } }
+    DisposableEffect(Unit) { onDispose { onReady(false) } }
     AndroidView(
         factory = { context ->
-            StudioTexture(context, model.asset, presented = { ready(true) }) { failed = true }.apply {
+            StudioTexture(context, model.asset, car.series.make, presented = { onReady(it) }) { failed = true }.apply {
                 importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 isFocusable = false
                 isClickable = false
@@ -114,7 +118,7 @@ internal fun HomeStudio(model: Preview, car: Choice, ready: (Boolean) -> Unit) {
             }
         },
         modifier = Modifier.fillMaxSize(),
-        update = { it.update(Frame(car.paint, car.finish, car.wheels, plate = car.plate)) }
+        update = { it.update(Frame(car.paint, car.finish, car.wheels, plate = car.plate, speedMps = speedMps)) }
     )
 }
 
@@ -122,7 +126,8 @@ internal fun HomeStudio(model: Preview, car: Choice, ready: (Boolean) -> Unit) {
 // Constructed only by AndroidView. The XML layout editor never inflates this texture.
 @android.annotation.SuppressLint("ViewConstructor")
 private class StudioTexture(
-    context: Context, private val asset: String, private val presented: (() -> Unit)? = null,
+    context: Context, private val asset: String, private val make: String,
+    private val presented: ((Boolean) -> Unit)? = null,
     private val unavailable: () -> Unit
 ) : TextureView(context), TextureView.SurfaceTextureListener {
     private val manager = context.getSystemService(ActivityManager::class.java)
@@ -132,7 +137,10 @@ private class StudioTexture(
     private var session: Session? = null
     private var frame = Frame(Paint.White)
 
-    init { surfaceTextureListener = this }
+    init {
+        if (presented != null) isOpaque = false
+        surfaceTextureListener = this
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -155,13 +163,15 @@ private class StudioTexture(
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
         if (!shown && session != null) {
             shown = true
-            presented?.invoke()
+            presented?.invoke(true)
         }
     }
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
         val active = session ?: return true
         session = null
         active.release()
+        if (shown) presented?.invoke(false)
+        shown = false
         return false // The worker releases the texture after it has drained the engine.
     }
 
@@ -170,14 +180,16 @@ private class StudioTexture(
         private val handler = Handler(worker.looper)
         private var studio: RendererSession? = null
         private val scheduled = AtomicBoolean(false)
+        @Volatile private var lastDrawMs = 0L
         private var skipped = 0
-        private var step = 0
+        private val motion = if (presented == null) null else HomeMotion()
         @Volatile private var closed = false
         @Volatile private var latest = frame
         @Volatile private var dimensions = 1 to 1
 
         private val draw = object : Runnable {
             override fun run() {
+                lastDrawMs = SystemClock.uptimeMillis()
                 scheduled.set(false)
                 if (closed) return
                 try {
@@ -189,22 +201,27 @@ private class StudioTexture(
                         if (closed) return
                         Gltfio.init()
                         val mesh = prepareMesh(asset, bytes)
+                        val badge = context.brandBadgeModel(asset, make)
                         if (closed) return
                         studio = preparePreview { resources ->
                             val engine = resources.own(Engine.create(Engine.Backend.OPENGL)) { it.destroy() }
-                            RendererSession(engine, resources) { context.plateModel(asset, it) }.also { it.load(texture, mesh) }
+                            RendererSession(engine, resources, home = motion != null) {
+                                context.plateModel(asset, it)
+                            }.also { it.load(texture, mesh, badge) }
                         }
                     }
                     if (closed) return
-                    val next = if (presented == null) latest else latest.copy(yaw = tier.yaw(step))
-                    if (!studio!!.render(w, h, next)) {
+                    val active = checkNotNull(studio)
+                    val input = latest
+                    val animate = motion?.advance(SystemClock.elapsedRealtime(),
+                        input.speedMps.takeIf { active.canRoll }) == true
+                    val yaw = motion?.let { tier.yaw(it.elapsedMs) }
+                    val next = if (yaw == null || yaw == input.yaw) input else input.copy(yaw = yaw)
+                    if (!active.render(w, h, next, motion?.metres ?: 0.0)) {
                         if (++skipped < 5) requestFrame() else fail()
                     } else {
                         skipped = 0
-                        if (presented != null && step < tier.steps) {
-                            step++
-                            requestFrame()
-                        }
+                        if (animate) requestFrame()
                     }
                 } catch (_: Exception) {
                     fail()
@@ -228,7 +245,7 @@ private class StudioTexture(
         }
         private fun requestFrame() {
             val delay = if (presented != null) tier.intervalMs else if (tier == RenderTier.Compact) 50L else 24L
-            if (!closed && scheduled.compareAndSet(false, true)) handler.postDelayed(draw, delay)
+            if (!closed && scheduled.compareAndSet(false, true)) handler.postAtTime(draw, lastDrawMs + delay)
         }
         private fun fail() {
             closed = true
@@ -249,7 +266,7 @@ private class StudioTexture(
 }
 
 private class RendererSession(
-    private val engine: Engine, private val cleanup: PreviewResources,
+    private val engine: Engine, private val cleanup: PreviewResources, private val home: Boolean,
     private val plateModel: (NumberPlate) -> java.nio.ByteBuffer
 ) {
     // Register every resource as it is created. Reverse order keeps dependent
@@ -277,8 +294,22 @@ private class RendererSession(
     private var originalBody: SurfaceValues? = null
     private var originalWheel: SurfaceValues? = null
     private var applied: Frame? = null
+    private var wheels = emptyList<Pair<Int, WheelPose>>()
+    val canRoll get() = wheels.isNotEmpty()
+    private var travelled = 0.0
+    private var lastWidth = 0
+    private var lastHeight = 0
 
     private var plateParts: PreviewResources? = null
+
+    private fun attach(parts: PreviewResources, mesh: java.nio.ByteBuffer) {
+        val faces = parts.own(checkNotNull(loader.createAsset(mesh))) { loader.destroyAsset(it) }
+        check(faces.resourceUris.isEmpty())
+        resources.loadResources(faces)
+        faces.releaseSourceData()
+        parts.defer { scene.removeEntities(faces.entities) }
+        scene.addEntities(faces.entities)
+    }
 
     private fun updatePlate(plate: NumberPlate?) {
         if (plate == applied?.plate) return
@@ -286,17 +317,12 @@ private class RendererSession(
         plateParts = null
         if (plate == null) return
         plateParts = preparePreview { parts ->
-            val faces = parts.own(checkNotNull(loader.createAsset(plateModel(plate)))) { loader.destroyAsset(it) }
-            check(faces.resourceUris.isEmpty())
-            resources.loadResources(faces)
-            faces.releaseSourceData()
-            parts.defer { scene.removeEntities(faces.entities) }
-            scene.addEntities(faces.entities)
+            attach(parts, plateModel(plate))
             parts
         }
     }
 
-    fun load(texture: SurfaceTexture, model: StudioMesh) {
+    fun load(texture: SurfaceTexture, model: StudioMesh, badge: java.nio.ByteBuffer?) {
         cleanup.defer { plateParts?.close() }
         val car = cleanup.own(checkNotNull(loader.createAsset(model.buffer))) { loader.destroyAsset(it) }
         originalBody = model.paint
@@ -307,23 +333,46 @@ private class RendererSession(
         paint = car.instance.materialInstances.firstOrNull { it.name == "Paint" }
         check(paint?.material?.hasParameter("baseColorFactor") == true)
         wheelFaces = car.instance.materialInstances.filter { it.name == WHEEL_SURFACE }
+        if (home && model.wheelHubs.size == 4) {
+            val rolling = model.wheelHubs.mapNotNull { hub ->
+                val entity = car.getFirstEntityByName(hub.name)
+                if (entity == 0 || !engine.transformManager.hasComponent(entity) ||
+                    !hub.radius.isFinite() || hub.radius <= 0f) null
+                else entity to WheelPose(hub.x, hub.y, hub.radius)
+            }
+            if (rolling.size == 4) wheels = rolling
+        }
         car.releaseSourceData()
         cleanup.defer { scene.removeEntities(car.entities) }
         scene.addEntities(car.entities)
+        // One make per session. Plate edits and wheel transforms never replace these emblems.
+        if (badge != null) attach(cleanup, badge)
         cleanup.defer { engine.destroyEntity(sun) }
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
             .color(1f, .95f, .89f).direction(.48f, -1f, -.32f).intensity(95_000f).build(engine, sun)
         scene.addEntity(sun)
+        if (home) {
+            // Cool rim light along the far shoulder, separate from the warm key.
+            val rim = cleanup.own(entities.create()) { entities.destroy(it) }
+            cleanup.defer { engine.destroyEntity(rim) }
+            LightManager.Builder(LightManager.Type.POINT)
+                .position(1.5f, 2.8f, -2.7f).color(.27f, .67f, 1f)
+                .intensity(1_200_000f).falloff(8f).build(engine, rim)
+            scene.addEntity(rim)
+            view.blendMode = View.BlendMode.TRANSLUCENT
+            view.antiAliasing = View.AntiAliasing.FXAA
+        }
         scene.indirectLight = sky
         renderer.clearOptions = Renderer.ClearOptions().apply {
             clear = true
-            clearColor = floatArrayOf(.012f, .019f, .032f, 1f)
+            clearColor = if (home) FloatArray(4) else floatArrayOf(.012f, .019f, .032f, 1f)
         }
         view.scene = scene
         view.camera = camera
         val surface = cleanup.own(Surface(texture)) { it.release() }
         cleanup.defer { engine.flushAndWait() }
-        swap = cleanup.own(engine.createSwapChain(surface)) { engine.destroySwapChain(it) }
+        val flags = if (home) SwapChainFlags.CONFIG_TRANSPARENT else SwapChainFlags.CONFIG_DEFAULT
+        swap = cleanup.own(engine.createSwapChain(surface, flags)) { engine.destroySwapChain(it) }
     }
 
     private fun MaterialInstance.tint(rgb: Int) {
@@ -366,21 +415,38 @@ private class RendererSession(
         applied = frame
     }
 
-    fun render(w: Int, h: Int, frame: Frame): Boolean {
+    private fun aimCamera(w: Int, h: Int, frame: Frame) {
         val bounds = asset.boundingBox
         val (x, y, z) = bounds.center.map { it.toDouble() }
         val extent = bounds.halfExtent.max().toDouble()
         val aspect = w.toDouble() / h
         val fov = 24.0
-        val distance = 1.22 * extent / (tan(Math.toRadians(fov * .5)) * min(aspect, 1.8) * frame.zoom)
+        // Clear the tallest body at the widest point of the Home camera settle.
+        val distance = 1.25 * extent / (tan(Math.toRadians(fov * .5)) * min(aspect, 1.8) * frame.zoom)
         val horizontal = distance * cos(frame.tilt)
         view.viewport = Viewport(0, 0, w, h)
         camera.setProjection(fov, aspect, .04, 100.0, Camera.Fov.VERTICAL)
         camera.lookAt(x + horizontal * sin(frame.yaw), y + distance * sin(frame.tilt),
             z + horizontal * cos(frame.yaw), x, y, z, 0.0, 1.0, 0.0)
         camera.setExposure(if (frame.bright) 14f else 19f, 1f / 125f, 100f)
-        updatePlate(frame.plate)
-        applyFinish(frame)
+    }
+
+    fun render(w: Int, h: Int, frame: Frame, metres: Double): Boolean {
+        if (lastWidth != w || lastHeight != h || frame != applied) {
+            aimCamera(w, h, frame)
+            lastWidth = w
+            lastHeight = h
+            updatePlate(frame.plate)
+            applyFinish(frame)
+        }
+        if (metres != travelled) {
+            val transforms = engine.transformManager
+            // Plate replacements can move component indices, so retain entity IDs only.
+            for ((entity, pose) in wheels) {
+                transforms.setTransform(transforms.getInstance(entity), pose.transform(metres))
+            }
+            travelled = metres
+        }
         if (!renderer.beginFrame(swap, System.nanoTime())) return false
         try { renderer.render(view) } finally { renderer.endFrame() }
         return true

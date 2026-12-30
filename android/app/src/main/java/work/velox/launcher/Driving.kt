@@ -99,7 +99,7 @@ class MotionWindow {
             return Motion()
         }
         if (previous != null && fix.elapsedMs - previous.elapsedMs > FRESH_MS) reset()
-        if (fix.speedMps <= 0.2f && fix.speedAccuracyMps <= 0.5f &&
+        if (fix.speedMps <= STILL_MPS && fix.speedAccuracyMps <= 0.5f &&
             fix.accuracyMeters <= 12f && fix.distanceFromFirstMeters in 0f..8f
         ) {
             if (since == null) since = fix.elapsedMs
@@ -124,6 +124,7 @@ class MotionWindow {
 
     companion object {
         const val FRESH_MS = 2_000L
+        const val STILL_MPS = .2f
         const val STATIONARY_MS = 15_000L
     }
 }

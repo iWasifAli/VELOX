@@ -62,9 +62,9 @@ require(previewAbi == "arm64-v8a" || (parkedPreview && previewAbi == "x86_64"))
 val garageAssets = layout.buildDirectory.dir("generated/garageAssets")
 val bundleGarage by tasks.registering(Sync::class) {
     into(garageAssets)
-    from(rootProject.file("../web/site/public/alpine.webp"))
     from(rootProject.file("../assets/vehicles")) {
-        include("pakistan.json", "artwork.json", "plates.json", "plate-styles.json")
+        include("pakistan.json", "artwork.json", "plates.json", "plate-styles.json",
+            "plate-type.json", "plates/*.png", "badges.json")
         into("garage")
     }
     from(rootProject.file("../web/site/public/models")) {
@@ -73,8 +73,23 @@ val bundleGarage by tasks.registering(Sync::class) {
     }
 }
 
+// The development study pack is separate from published APKs. A local
+// parked evaluation may opt in. CI and the stable launcher cannot opt in.
+val emblemStudy = providers.gradleProperty("previewEmblems").orNull == "true"
+require(!emblemStudy || (parkedPreview && !providers.environmentVariable("CI").isPresent &&
+    !providers.environmentVariable("GITHUB_ACTIONS").isPresent)) {
+    "Preview emblems are limited to a local parked evaluation"
+}
+val emblemAssets = layout.buildDirectory.dir("generated/emblemAssets")
+val bundleEmblems by tasks.registering(Sync::class) {
+    from(rootProject.file("../assets/vehicles/emblems")) { include("*.png") }
+    into(emblemAssets.map { it.dir("garage/emblems") })
+}
+
 android {
     sourceSets.getByName("main").assets.srcDir(garageAssets)
+    sourceSets.getByName("debug").assets.srcDir(emblemAssets)
+    if (emblemStudy) sourceSets.getByName("release").assets.srcDir(emblemAssets)
     namespace = "work.velox.launcher"
     compileSdk = 35
     ndkVersion = "27.0.12077973"
@@ -115,7 +130,13 @@ android {
     }
 }
 
-tasks.named("preBuild") { dependsOn(bundleGarage) }
+tasks.named("preBuild") { dependsOn(bundleGarage, bundleEmblems) }
+
+// The full Robolectric suite loads seven Android SDKs and native graphics in
+// the same test worker. This heap setting has no effect on the installed APK.
+tasks.withType<Test>().configureEach {
+    if (name == "testDebugUnitTest") maxHeapSize = "1536m"
+}
 
 kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
 

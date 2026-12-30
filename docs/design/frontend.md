@@ -31,7 +31,7 @@ The [public website](website.md) uses React, TypeScript, React Router and Vite w
 | Supabase JS and Zod | Email code verification and session management, input and invitation response validation |
 | jsQR | On-device QR decoding from a camera frame or selected image |
 | Three.js, GLTFLoader and OrbitControls | Optional, user-requested GLB preview. Keep the WebP poster and selected paint swatch usable without it |
-| `car-brand-logos@1.0.0` | Build-time source for approved manufacturer badges. Production defaults to monograms without explicitly enabled makes |
+| [Emblem studies](vehicle-catalog.md#art-badges-and-publication) | Pre-rendered transparent chrome marks for local previews. Production filters approved makes before bundling. An unavailable mark leaves the model unbadged. |
 | Vitest and Playwright | Unit and browser checks. The QR test generator and mocked provider responses stay in test code |
 
 Use UI/UX Pro Max to review hierarchy, typography, responsive composition, accessibility and interaction states against the [design system](design-system.md). Keep [vehicle identity and art rights](vehicle-catalog.md) separate from presentation choices. See `web/site/README.md` for the deployment settings and [service contracts](../architecture/contracts.md) for the scanner.

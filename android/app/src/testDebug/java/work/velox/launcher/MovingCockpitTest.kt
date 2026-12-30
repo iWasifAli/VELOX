@@ -1,8 +1,8 @@
 package work.velox.launcher
 
 import android.Manifest
+import android.app.Application
 import android.location.Location
-import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Looper
 import androidx.lifecycle.ViewModelProvider
@@ -15,46 +15,17 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
 import java.time.Duration
 import work.velox.launcher.profile.DriverHost
 
-// Capture only the foreground GPS subscription. Robolectric can filter provider
-// updates and its deprecated listener enumeration varies across SDK sandboxes.
-@Implements(LocationManager::class)
-class CockpitGpsFeed {
-    companion object {
-        var observer: LocationListener? = null
-    }
-
-    @Implementation
-    protected fun requestLocationUpdates(provider: String, period: Long, distance: Float,
-                                         listener: LocationListener, looper: Looper) {
-        check(provider == LocationManager.GPS_PROVIDER && period >= 0 && distance >= 0)
-        check(looper == Looper.getMainLooper())
-        observer = listener
-    }
-
-    @Implementation
-    protected fun removeUpdates(listener: LocationListener) {
-        if (observer === listener) observer = null
-    }
-}
-
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29, 35], shadows = [CockpitGpsFeed::class], qualifiers = "w1024dp-h600dp-land-mdpi")
+@Config(sdk = [29, 35], qualifiers = "w1024dp-h600dp-land-mdpi")
 class MovingCockpitTest {
     @get:Rule(order = 0) internal val receiver = GrantReceiver()
     @get:Rule(order = 1) val location = object : org.junit.rules.ExternalResource() {
         override fun before() {
             val app = org.robolectric.RuntimeEnvironment.getApplication()
             shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-            CockpitGpsFeed.observer = null
-        }
-
-        override fun after() {
-            CockpitGpsFeed.observer = null
         }
     }
     @get:Rule(order = 2) val panel = createAndroidComposeRule<MainActivity>()
@@ -64,11 +35,18 @@ class MovingCockpitTest {
         val activity = panel.activity
         val host = panel.runOnIdle { ViewModelProvider(activity)[DriverHost::class.java] }
         panel.waitUntil(10_000) { !host.busy }
-        panel.waitUntil(10_000) { host.cockpit.screen.value.unlocked && CockpitGpsFeed.observer != null }
+        // AndroidViewModelFactory can retain a different Application across
+        // Robolectric activities. Observe the service that DriverHost passes to Panel.
+        val app = host.getApplication<Application>()
+        val gps = shadowOf(checkNotNull(app.getSystemService(LocationManager::class.java)))
+        panel.waitUntil(10_000) {
+            host.cockpit.screen.value.unlocked &&
+                gps.getLocationUpdateListeners(LocationManager.GPS_PROVIDER).isNotEmpty()
+        }
         val cockpit = host.cockpit
         panel.runOnIdle {
             check(cockpit.hasLocation)
-            val observer = checkNotNull(CockpitGpsFeed.observer)
+            val observer = gps.getLocationUpdateListeners(LocationManager.GPS_PROVIDER).single()
             val fix = Location(LocationManager.GPS_PROVIDER).apply {
                 elapsedRealtimeNanos = nowMs() * 1_000_000L
                 time = System.currentTimeMillis()

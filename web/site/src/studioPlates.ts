@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import placements from '../../../assets/vehicles/plates.json'
-import { emptyPlate, motifPath, plateLayout, validPlate, type Plate } from './numberPlate'
+import { emptyPlate, plateBackground, plateLayout, validPlate, type Plate } from './numberPlate'
 
 type Mount = typeof placements.sedan.front
 
@@ -13,7 +13,7 @@ export function plateFace(mount: Mount, material: THREE.MeshBasicMaterial) {
   return mesh
 }
 
-function platePair(car: THREE.Object3D, mounts: typeof placements.sedan) {
+function platePair(car: THREE.Object3D, mounts: typeof placements.sedan, repaint: () => void) {
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 170
@@ -21,34 +21,54 @@ function platePair(car: THREE.Object3D, mounts: typeof placements.sedan) {
   if (!ctx) return
   const texture = new THREE.CanvasTexture(canvas)
   texture.colorSpace = THREE.SRGBColorSpace
-  const material = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false })
+  const material = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false, alphaTest: 0.45 })
   const front = plateFace(mounts.front, material)
   const rear = plateFace(mounts.rear, material)
   car.add(front, rear)
-  const { width, height } = canvas
+  let image: HTMLImageElement | undefined
+  let current: Plate
+  function paint() {
+    if (!ctx || !image?.naturalWidth) return
+    const { x, y, sx, sy, glyphs, layers } = plateLayout(current)
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+    ctx.lineJoin = 'round'
+    ctx.lineCap = 'square'
+    for (const { offset, weight, color } of layers) {
+      ctx.save()
+      ctx.translate(x, y + offset)
+      ctx.scale(sx, sy)
+      ctx.strokeStyle = color
+      ctx.lineWidth = weight
+      for (const glyph of glyphs) {
+        ctx.save()
+        ctx.translate(glyph.x, 0)
+        ctx.stroke(new Path2D(glyph.path))
+        ctx.restore()
+      }
+      ctx.restore()
+    }
+    texture.needsUpdate = true
+    front.visible = rear.visible = true
+    repaint()
+  }
   return {
-    draw({ value, style }: Plate) {
-      const layout = plateLayout(style)
-      ctx.fillStyle = style.ink
-      ctx.fillRect(0, 0, width, height)
-      ctx.fillStyle = style.paper
-      ctx.fillRect(6, 6, width - 12, height - 12)
-      const motif = motifPath(style.motif)
-      if (motif) {
-        ctx.fillStyle = style.accent
-        ctx.fill(new Path2D(motif), 'evenodd')
+    draw(next: Plate) {
+      if (image && current.style.id === next.style.id) {
+        current = next
+        paint()
+        return
       }
-      ctx.fillStyle = style.ink
-      ctx.textAlign = 'center'
-      ctx.font = 'bold ' + layout.size + 'px sans-serif'
-      ctx.fillText(value, layout.center, layout.baseline, layout.width)
-      if (style.label) {
-        ctx.font = 'bold 36px sans-serif'
-        ctx.fillText(style.label, layout.center, 154, layout.width)
-      }
-      texture.needsUpdate = true
+      current = next
+      if (image) image.onload = null
+      front.visible = rear.visible = false
+      image = new Image()
+      image.onload = paint
+      image.src = plateBackground(next.style)
     },
     clear() {
+      if (image) image.onload = null
+      image = undefined
       car.remove(front, rear)
       front.geometry.dispose()
       rear.geometry.dispose()
@@ -60,7 +80,7 @@ function platePair(car: THREE.Object3D, mounts: typeof placements.sedan) {
 }
 
 // A single small canvas feeds both faces. No textures or meshes until a valid entry.
-export function studioPlates(car: THREE.Object3D, asset: string) {
+export function studioPlates(car: THREE.Object3D, asset: string, repaint: () => void) {
   const mounts = placements[asset as keyof typeof placements]
   let pair: ReturnType<typeof platePair>
   return (plate: Plate = emptyPlate) => {
@@ -69,7 +89,7 @@ export function studioPlates(car: THREE.Object3D, asset: string) {
       pair = undefined
       return
     }
-    pair ??= platePair(car, mounts)
+    pair ??= platePair(car, mounts, repaint)
     pair?.draw(plate)
   }
 }

@@ -3,6 +3,8 @@ package work.velox.launcher.garage
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
+import kotlin.math.hypot
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -74,6 +76,26 @@ class GarageFinishTest {
         assertNull(catalog.restore(original.encode().replace("TEST-01", "A/B")).main!!.plate)
     }
 
+    @Test fun regionalTemplatesHaveSafeTextBoundsAndAllAllowedCharacters() {
+        val styles = org.json.JSONArray(assets.resolve("plate-styles.json").readText())
+        val glyphs = JSONObject(assets.resolve("plate-type.json").readText())
+        val allowed = ('0'..'9') + ('A'..'Z') + '-'
+        assertEquals(allowed.map { it.toString() }.toSet(), glyphs.keys().asSequence().toSet())
+        val prints = PlateRegion.entries.mapIndexed { index, region ->
+            val style = styles.getJSONObject(index)
+            val left = style.getInt("center") - style.getInt("width") / 2f
+            val right = style.getInt("center") + style.getInt("width") / 2f
+            assertTrue(left > 30 && right < 482)
+            assertTrue(style.getInt("baseline") - style.getInt("height") > 18)
+            val png = assets.resolve("plates/${region.id}.png").readBytes()
+            val header = ByteBuffer.wrap(png)
+            assertEquals(768, header.getInt(16))
+            assertEquals(255, header.getInt(20))
+            png.contentHashCode()
+        }
+        assertEquals(PlateRegion.entries.size, prints.distinct().size)
+    }
+
     @Test fun plateGeometryKeepsTextUprightAndFacesOutwardOnEveryModel() {
         val styles = org.json.JSONArray(assets.resolve("plate-styles.json").readText())
         assertEquals(PlateRegion.entries.map { it.id }, (0 until styles.length()).map { styles.getJSONObject(it).getString("id") })
@@ -95,7 +117,7 @@ class GarageFinishTest {
         }
     }
 
-    @Test fun eachShippedBodyKeepsEveryIndexAndOnlySplitsItsWheelFaces() {
+    @Test fun allTenBodiesKeepTheirGeometryAndHaveFourIndependentWheelPivots() {
         val models = assets.resolve("models").listFiles()!!.filter { it.extension == "glb" }
         assertEquals(10, models.size)
         for (model in models) {
@@ -103,14 +125,22 @@ class GarageFinishTest {
             val studio = prepareMesh(model.nameWithoutExtension, raw)
             assertNotNull(model.name, studio.wheel)
             assertTrue(studio.buffer.isDirect)
-            verifySplit(raw, studio.buffer)
-            assertNull(prepareMesh("other", raw).wheel)
+            assertNotNull(studio.paint)
+            verifySplit(raw, studio.buffer, studio.wheelHubs)
+            fun checkUnchanged(asset: String) {
+                val fallback = prepareMesh(asset, raw)
+                assertTrue(fallback.wheelHubs.isEmpty())
+                assertNull(fallback.wheel)
+                assertNull(fallback.paint)
+                assertEquals(ByteBuffer.wrap(raw), fallback.buffer)
+            }
+            checkUnchanged("other")
             raw[raw.lastIndex] = (raw.last().toInt() xor 1).toByte()
-            assertNull(prepareMesh(model.nameWithoutExtension, raw).wheel)
+            checkUnchanged(model.nameWithoutExtension)
         }
     }
 
-    private fun verifySplit(raw: ByteArray, output: ByteBuffer) {
+    private fun verifySplit(raw: ByteArray, output: ByteBuffer, hubs: List<WheelHub>) {
         fun json(buf: ByteBuffer): JSONObject {
             buf.order(ByteOrder.LITTLE_ENDIAN)
             assertEquals(0x46546c67, buf.int)
@@ -126,42 +156,99 @@ class GarageFinishTest {
         assertEquals(original, output) // Identical binary chunk, including geometry and all indices.
         val binary = output.position() + 8
         val materials = after.getJSONArray("materials")
-        val primitives = after.getJSONArray("meshes").getJSONObject(0).getJSONArray("primitives")
-        val previous = before.getJSONArray("meshes").getJSONObject(0).getJSONArray("primitives")
-        fun total(doc: JSONObject, rows: org.json.JSONArray) = (0 until rows.length()).sumOf {
-            doc.getJSONArray("accessors").getJSONObject(rows.getJSONObject(it).getInt("indices")).getInt("count")
+        val nodes = after.getJSONArray("nodes")
+        val meshes = after.getJSONArray("meshes")
+        val children = nodes.getJSONObject(0).getJSONArray("children")
+        assertEquals(5, nodes.length())
+        assertEquals(5, meshes.length())
+        assertEquals(4, children.length())
+        assertEquals(4, hubs.map { it.name }.distinct().size)
+        assertEquals(4, hubs.map { it.x to it.z }.distinct().size)
+        for (i in hubs.indices) {
+            val node = nodes.getJSONObject(children.getInt(i))
+            assertEquals(setOf("mesh", "name"), node.keys().asSequence().toSet()) // Identity, coordinates unchanged.
+            assertEquals(hubs[i].name, node.getString("name"))
+            assertEquals(i + 1, node.getInt("mesh"))
         }
-        assertEquals(total(before, previous), total(after, primitives))
-        val accessors = after.getJSONArray("accessors")
-        fun start(accessor: JSONObject): Int = binary + after.getJSONArray("bufferViews")
-            .getJSONObject(accessor.getInt("bufferView")).getInt("byteOffset") + accessor.optInt("byteOffset")
-        val parts = (0 until primitives.length()).map { primitives.getJSONObject(it) }
-        fun name(part: JSONObject) = materials.getJSONObject(part.getInt("material")).getString("name")
-        val tyre = parts.single { name(it) in setOf("Rubber", "Tyres", "Tyre rubber") }
-        fun coordinates(part: JSONObject) = accessors.getJSONObject(part.getJSONObject("attributes").getInt("POSITION"))
-        val bounds = coordinates(tyre)
-        val low = bounds.getJSONArray("min")
-        val high = bounds.getJSONArray("max")
-        val radius = (high.getDouble(1) - low.getDouble(1)) / 2
-        val centers = listOf(low.getDouble(0) + radius, high.getDouble(0) - radius)
-        val faces = mutableSetOf<Pair<Boolean, Int>>()
-        for (part in parts.filter { name(it) in setOf("Machined aluminium", "Wheel covers", WHEEL_SURFACE) }) {
-            val indices = accessors.getJSONObject(part.getInt("indices"))
-            val offset = start(indices)
-            val vertices = start(coordinates(part))
-            repeat(indices.getInt("count")) { n ->
-                val i = vertices + 12 * (output.getShort(offset + 2 * n).toInt() and 65535)
-                val x = output.getFloat(i)
-                val y = output.getFloat(i + 4)
-                val z = output.getFloat(i + 8)
-                val axle = centers.indexOfFirst {
-                    kotlin.math.hypot(x - it, y - low.getDouble(1) - radius) < radius * .90
+        val previous = before.getJSONArray("meshes").getJSONObject(0).getJSONArray("primitives")
+        fun start(doc: JSONObject, id: Int): Int {
+            val accessor = doc.getJSONArray("accessors").getJSONObject(id)
+            return binary + doc.getJSONArray("bufferViews").getJSONObject(accessor.getInt("bufferView"))
+                .getInt("byteOffset") + accessor.optInt("byteOffset")
+        }
+        fun count(doc: JSONObject, part: JSONObject) =
+            doc.getJSONArray("accessors").getJSONObject(part.getInt("indices")).getInt("count")
+        fun position(part: JSONObject) = part.getJSONObject("attributes").getInt("POSITION")
+        val source = (0 until previous.length()).map { previous.getJSONObject(it) }.associateBy(::position)
+        val pieces = mutableMapOf<Int, MutableList<IntRange>>()
+        val rubber = setOf("Rubber", "Tyres", "Tyre rubber")
+        val face = setOf("Machined aluminium", "Wheel covers")
+        val shared = face + rubber + setOf("Tread channels", "Sipes", "Gunmetal", "Grille", "Graphite",
+            "Joint", "Satin silver", "Deep grille", "Grained trim")
+        fun attributes(part: JSONObject) = part.getJSONObject("attributes").let { values ->
+            values.keys().asSequence().associateWith { values.getInt(it) }
+        }
+        for (mesh in 0 until meshes.length()) {
+            val hub = hubs.getOrNull(mesh - 1)
+            val parts = meshes.getJSONObject(mesh).getJSONArray("primitives")
+            val names = mutableSetOf<String>()
+            for (p in 0 until parts.length()) {
+                val part = parts.getJSONObject(p)
+                val originalPart = source.getValue(position(part))
+                assertEquals(attributes(originalPart), attributes(part))
+                val originalId = originalPart.getInt("material")
+                val name = materials.getJSONObject(part.getInt("material")).getString("name")
+                val originalName = before.getJSONArray("materials").getJSONObject(originalId).getString("name")
+                assertEquals(if (hub != null && originalName in face) WHEEL_SURFACE else originalName, name)
+                names += name
+                val offset = start(after, part.getInt("indices"))
+                val size = count(after, part)
+                assertEquals(0, size % 3)
+                pieces.getOrPut(position(part)) { mutableListOf() } += offset until offset + 2 * size
+                if (hub == null && originalName !in shared) continue
+                // Check every moving vertex, including channels, discs, hubcaps and lug nuts.
+                // This excludes the fixed wheel arches sharing tyre or trim materials.
+                val vertices = start(after, position(part))
+                var minX = Float.POSITIVE_INFINITY
+                var maxX = Float.NEGATIVE_INFINITY
+                var minY = Float.POSITIVE_INFINITY
+                var maxY = Float.NEGATIVE_INFINITY
+                repeat(size) { n ->
+                    val i = vertices + 12 * (output.getShort(offset + 2 * n).toInt() and 65535)
+                    val x = output.getFloat(i)
+                    val y = output.getFloat(i + 4)
+                    val z = output.getFloat(i + 8)
+                    fun near(center: WheelHub) = abs(z - center.z) < .18f &&
+                        hypot(x - center.x, y - center.y) <= center.radius + .004f
+                    if (hub == null) assertFalse(hubs.any { near(it) }) else assertTrue(near(hub))
+                    minX = minOf(minX, x)
+                    maxX = maxOf(maxX, x)
+                    minY = minOf(minY, y)
+                    maxY = maxOf(maxY, y)
                 }
-                val onWheel = axle >= 0 && kotlin.math.abs(z) > high.getDouble(2) * .68
-                assertEquals(onWheel, name(part) == WHEEL_SURFACE)
-                if (onWheel) faces += (z > 0) to axle
+                if (hub != null && name in rubber) {
+                    assertEquals(hub.x, (minX + maxX) / 2, .001f)
+                    assertEquals(hub.y, (minY + maxY) / 2, .002f)
+                    assertEquals(hub.radius, (maxX - minX) / 2, .004f)
+                }
+            }
+            if (hub == null) {
+                assertTrue("Paint" in names)
+                assertFalse(WHEEL_SURFACE in names)
+            } else {
+                assertTrue(WHEEL_SURFACE in names && names.any { it in rubber })
+                assertFalse("Paint" in names)
             }
         }
-        assertEquals(4, faces.size)
+        // Every original index referenced exactly once with its original vertex attributes.
+        for ((id, part) in source) {
+            var next = start(before, part.getInt("indices"))
+            val end = next + 2 * count(before, part)
+            for (piece in pieces.getValue(id).sortedBy { it.first }) {
+                assertEquals(next, piece.first)
+                next = piece.last + 1
+            }
+            assertEquals(end, next)
+        }
     }
 }

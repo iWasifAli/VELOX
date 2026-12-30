@@ -32,9 +32,11 @@ VELOX runs as an app on the panel’s existing Android installation. The parked 
 
 ## Android cockpit
 
-![VELOX Modern Night Android dashboard with a blue car on an alpine road, a speed dial and the eight-button dock](docs/media/android-cockpit.png)
+![VELOX Modern Night Android dashboard with a Civic X, speedometer and eight-button dock](docs/media/android-cockpit.png)
 
-This 1024 × 600 capture shows the native app on a simulated Android 15 panel. The dash in the dial means there is no reliable GPS speed. Tap **Modern** to preview six designs, **My garage** to choose a car, or **Settings** to reach the control grid. All three work without location access.
+This 1024 × 600 capture shows the native app on a simulated Android 15 panel. The dial reads a simulated GPS speed. A dash means there is no reliable reading. This capture shows the labeled still-image fallback. On supported panels, a short camera move reveals your primary 3D car and its wheels roll with GPS speed. Tap **Modern** to preview six designs, **My garage** to choose a car, or **Settings** to reach the control grid. All three work without location access.
+
+[See how setup, the welcome and daily driving fit together](docs/design/cockpit-flow.md). The flow study separates current behavior from proposed improvements.
 
 ## Video demos
 
@@ -112,7 +114,11 @@ The [bundled catalog](assets/vehicles/README.md) has **35 makes, 213 make/model 
 
 Choose **3D view** in the browser garage. Drag to orbit, pinch or scroll to zoom, or use the arrow keys, plus, minus and Home. **Reset view** returns to the front quarter. Try Gloss, Satin or Matte paint, change the wheel finish on compatible models and add a removable text badge. Without WebGL the lightweight poster retains its original colors.
 
-**Number plates** work on every dedicated and generic vehicle. Choose Islamabad, Punjab, Sindh, Khyber Pakhtunkhwa, Balochistan, Gilgit-Baltistan, Azad Jammu and Kashmir or Plain. Use up to 12 letters and digits including spaces or hyphens. Android saves the plate locally with each car. The website uses it only for the current preview.
+**Number plates** work on every dedicated and generic vehicle. Choose Islamabad, Punjab, Sindh, Khyber Pakhtunkhwa, Balochistan, Gilgit-Baltistan, Azad Jammu and Kashmir or Plain. Try the white Punjab or yellow Sindh option for a different series. Use up to 12 characters including spaces or hyphens. Android saves the plate locally with each car. The website uses it only for the current preview.
+
+![Nine VELOX regional plate illustrations using the same fictional example](docs/media/plate-styles.png)
+
+The [plate illustrations](assets/vehicles/README.md#decorative-plate-art) vary by region and series. The development build places the brand’s chrome logo on the grille and rear. A separate optional text label can show the make or model. Public builds omit marks without distribution approval.
 
 The [browser preview](web/site/README.md#customize-a-parked-preview) stays in that browser. Choose your primary vehicle separately in the Android garage, where Filament renders the model.
 
@@ -147,7 +153,7 @@ The [Spec Kit](docs/product/requirements.md) defines 17 features and [12 user jo
 |---|---|
 | [01 · Dashboard](specs/001-launcher-dashboard/spec.md) | [Optional setup](android/README.md), optional Android Home, eight dock actions, app shortcuts and supplemental GPS speed. |
 | [02 · Personalization](specs/002-themes-personalization/spec.md) | Six styles, day and night lighting, brightness, reduced motion, driver side, units and dock order. |
-| [03 · Garage](specs/003-vehicle-garage/spec.md) | Choose a primary car and customize paint, wheels and text badges. Two dedicated studies await review. Other selections use seven generic body styles. |
+| [03 · Garage](specs/003-vehicle-garage/spec.md) | Choose a primary car and customize paint, wheels, plates and labels. Three dedicated studies await review. Other selections use seven generic body styles. |
 | [04 · Navigation](specs/004-navigation/spec.md) | Launch a compatible map app. [Offline search, spoken guidance and fuel-stop review](android/MAPS.md) require an approved region. The app ships without approved regions or [live traffic and weather feeds](backend/CONDITIONS.md). |
 | [05 · Media](specs/005-media-player/spec.md) | [Local and USB library](android/MEDIA.md), Media3 playback, playlists, favorites, queue and Android media keys for compatible players. |
 | [06 · Audio](specs/006-audio-controls/spec.md) | Volume and mute on compatible panels. Pin one [equalizer preset](android/SOUND.md#pin-a-preset-on-home) to Home for an active VELOX music session. Factory radio tuning stays with the panel. |

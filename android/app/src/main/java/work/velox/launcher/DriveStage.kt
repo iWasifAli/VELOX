@@ -1,7 +1,8 @@
 package work.velox.launcher
 
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -12,61 +13,88 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.io.IOException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import work.velox.launcher.garage.HomeVehicle
+import work.velox.launcher.garage.rollingSpeed
 import work.velox.launcher.media.PlayingTrack
 import work.velox.launcher.voice.OrbFrame
 
-// Decode the bundled website scene away from the dashboard's first frame. This is
-// decorative artwork only. A selected car gets its catalog model or reference image.
-@Composable
-internal fun Alpine(right: Boolean, compact: Boolean) {
-    val assets = LocalContext.current.assets
-    val image by produceState<ImageBitmap?>(null, assets, compact) {
-        value = withContext(Dispatchers.IO) {
-            try {
-                assets.open("alpine.webp").use {
-                    val options = BitmapFactory.Options().apply { inSampleSize = if (compact) 2 else 1 }
-                    BitmapFactory.decodeStream(it, null, options)?.asImageBitmap()
-                }
-            } catch (_: IOException) { null }
-        }
-    }
-    val c = MaterialTheme.colorScheme
-    val mirror = if (right) Modifier.graphicsLayer { scaleX = -1f } else Modifier
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.background).then(mirror)) {
-        // Keep the whole car on short panels, even with an extra row of favorites.
-        val width = minOf(maxWidth, maxHeight * 2.9f)
-        val height = minOf(maxHeight, maxWidth * .49f)
-        val inset = height < maxHeight
-        Box(Modifier.align(Alignment.CenterEnd).size(width, height)) {
-            image?.let {
-                Image(it, null, Modifier.fillMaxSize().testTag("alpine"), alignment = Alignment.CenterEnd,
-                    contentScale = ContentScale.Crop)
-            }
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-                0f to c.background, .23f to c.background.copy(.94f),
-                .54f to c.background.copy(.18f), 1f to c.background.copy(.03f)
-            )).background(Brush.verticalGradient(
-                0f to c.background.copy(if (inset) 1f else .48f), .29f to Color.Transparent,
-                .70f to Color.Transparent, 1f to c.background
-            )))
-        }
-    }
-}
-
+// Reserve the real vehicle for its unlocked driver. The first-run example is never saved.
 internal val Screen.displayCar get() = if (unlocked) garage.main else null
+
+@Composable
+internal fun Screen.stageCar() = if (!unlocked) null else displayCar ?: remember(catalog) { catalog?.civic() }
+
+// Keep the grid anchored to the horizon. Its two fine highlight lines grow only
+// when the reported speed changes. Nothing on the canvas keeps a frame loop alive.
+@Composable
+internal fun Modifier.studioGrid(layout: Layout, speedMps: Float? = null): Modifier {
+    val colors = MaterialTheme.colorScheme
+    val quiet = layout.theme == Theme.Simple || layout.theme == Theme.Clean
+    val light = colors.primary
+    val edge = colors.secondary
+    val speed = (speedMps ?: 0f).coerceIn(0f, 40f) / 40f
+    val beam = if (quiet || layout.reducedMotion || speedMps == null) null else
+        animateFloatAsState(speed, tween(360), label = "Road light")
+    val shape = RoundedCornerShape(layout.theme.corner)
+    return clip(shape).background(colors.background).drawWithCache {
+        val w = size.width
+        val h = size.height
+        if (w < 1f || h < 1f) return@drawWithCache onDrawBehind { }
+        val x = w * if (layout.rightDriver) .29f else .71f
+        val y = h * .52f
+        val distance = 32.dp.toPx()
+        val field = Brush.radialGradient(listOf(edge.copy(.21f), edge.copy(.07f), Color.Transparent),
+            center = Offset(x, y), radius = minOf(w * .62f, h * 1.46f))
+        val sky = Path()
+        val ground = Path()
+        for (i in -((w / distance).toInt() + 1)..((w / distance).toInt() + 1)) {
+            val gx = x + i * distance
+            sky.moveTo(gx, 0f)
+            sky.lineTo(gx, y)
+            ground.moveTo(gx, y)
+            ground.lineTo(x + i * distance * 4f, h)
+        }
+        var row = y - distance
+        while (row > 0f) {
+            sky.moveTo(0f, row)
+            sky.lineTo(w, row)
+            row -= distance
+        }
+        for (i in 0..9) {
+            val gy = y + (h - y) * (i / 9f) * (i / 9f)
+            ground.moveTo(0f, gy)
+            ground.lineTo(w, gy)
+        }
+        val fade = Brush.verticalGradient(0f to Color.Transparent, .52f to edge.copy(.17f),
+            .86f to edge.copy(.11f), 1f to Color.Transparent)
+        val line = Stroke(maxOf(1f, .66.dp.toPx()))
+        val horizon = Brush.horizontalGradient(listOf(Color.Transparent, light.copy(.38f), Color.Transparent),
+            x - w * .46f, x + w * .46f)
+        onDrawBehind {
+            if (!quiet) {
+                drawRect(field)
+                drawPath(sky, edge.copy(.054f), style = line)
+                drawPath(ground, fade, style = line)
+                drawLine(horizon, Offset(0f, y), Offset(w, y), 1.dp.toPx())
+                val amount = beam?.value ?: 0f
+                if (amount > 0f) for (side in listOf(-1, 1)) {
+                    val start = Offset(x + side * w * .065f, y + h * .024f)
+                    val ray = Offset(side * w * .18f, h * .40f)
+                    drawLine(light.copy(.42f), start, start + ray * amount, 1.dp.toPx(), StrokeCap.Round)
+                }
+            }
+        }
+    }.border(1.dp, Brush.verticalGradient(listOf(edge.copy(.33f), edge.copy(.10f), edge.copy(.19f))), shape)
+}
 
 @Composable
 internal fun Instruments(s: Screen, cockpit: Cockpit, orb: OrbFrame?) {
@@ -78,15 +106,13 @@ internal fun Instruments(s: Screen, cockpit: Cockpit, orb: OrbFrame?) {
         val showSecondLine = maxHeight >= 320.dp && maxWidth >= 660.dp && !largeType
         val right = s.layout.rightDriver
         val wideStrip = maxWidth >= 620.dp && !largeType
-        val car = s.displayCar
-        val rich = wide && s.layout.theme != Theme.Simple && s.layout.theme != Theme.Clean
+        val car = s.stageCar()
+        val roll = rollingSpeed(s.motion.speedMps).takeIf { s.liveHome && orb == null }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(s.layout.theme.corner))
-                .background(Brush.linearGradient(listOf(c.primaryContainer.copy(.55f), c.background, c.surface)))) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().studioGrid(s.layout, roll)) {
                 val dialWidth = if (!wide) 1f else if (maxWidth < 620.dp) .48f else .43f
-                if (rich && car == null && orb == null) Alpine(right, maxWidth <= 900.dp)
                 val showGps = maxHeight >= 140.dp || !wide
-                val vehicleFits = maxHeight >= 148.dp
+                val vehicleFits = maxHeight >= 112.dp
                 Column(Modifier.fillMaxHeight().fillMaxWidth(dialWidth)
                     .align(if (right) Alignment.CenterEnd else Alignment.CenterStart),
                     horizontalAlignment = Alignment.CenterHorizontally) {
@@ -96,23 +122,23 @@ internal fun Instruments(s: Screen, cockpit: Cockpit, orb: OrbFrame?) {
                 if (wide) {
                     Column(Modifier.fillMaxHeight().fillMaxWidth(1f - dialWidth)
                         .align(if (right) Alignment.CenterStart else Alignment.CenterEnd)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         when {
                             orb != null -> orb.Draw(Modifier.weight(1f).fillMaxWidth())
                             car != null && s.catalog != null && vehicleFits ->
                                 HomeVehicle(car, s.catalog, Modifier.weight(1f),
-                                    live = s.liveHome && !s.layout.reducedMotion && !s.listening && !s.audioBusy)
-                            !rich && s.unlocked -> {
+                                    live = s.liveHome && !s.layout.reducedMotion && !s.listening && !s.audioBusy,
+                                    speedMps = roll, example = s.displayCar == null)
+                            s.unlocked -> {
                                 Text(s.layout.theme.name, color = c.secondary, fontSize = 18.sp,
                                     fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 if (showGps) HeaderAction("Appearance", Symbol.Theme) { cockpit.open(Page.Appearance) }
                             }
                         }
                         if (!showGps) Box(Modifier.background(c.background, RoundedCornerShape(18.dp))) { Gps(s, cockpit) }
-                        if (!strip) Text(volumeLabel(s), color = if (rich && car == null) Color.White else c.onSurface,
-                            modifier = Modifier.background(if (rich && car == null) Color.Black.copy(.65f)
-                                else Color.Transparent, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp),
+                        if (!strip) Text(volumeLabel(s), color = c.onSurface,
+                            modifier = Modifier.background(c.background.copy(.85f), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp),
                             fontSize = 14.sp, maxLines = 1)
                     }
                 }
@@ -186,7 +212,8 @@ private fun QuickStrip(s: Screen, cockpit: Cockpit, detailed: Boolean, wide: Boo
                 LinearProgressIndicator(
                     progress = { (s.volume.toFloat() / s.maximum.coerceAtLeast(1)).coerceIn(0f, 1f) },
                     color = if (s.muted) c.onSurfaceVariant else c.primary, trackColor = c.secondary.copy(.18f),
-                    modifier = Modifier.padding(vertical = 7.dp).fillMaxWidth()
+                    modifier = Modifier.padding(vertical = 7.dp).fillMaxWidth(),
+                    drawStopIndicator = {}
                 )
             }
         }

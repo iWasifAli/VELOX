@@ -2,6 +2,8 @@ package work.velox.launcher
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.PowerManager
+import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -18,11 +20,18 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CockpitDesignTest {
     @get:Rule(order = 0) internal val receiver = GrantReceiver()
-    @get:Rule(order = 1) val panel = createAndroidComposeRule<MainActivity>()
+    // Robolectric cannot allocate a GPU TextureLayer. Exercise the real still-image path.
+    @get:Rule(order = 1) val batterySaver = object : org.junit.rules.ExternalResource() {
+        override fun before() {
+            val app = org.robolectric.RuntimeEnvironment.getApplication()
+            shadowOf(app.getSystemService(PowerManager::class.java)).setIsPowerSaveMode(true)
+        }
+    }
+    @get:Rule(order = 2) val panel = createAndroidComposeRule<MainActivity>()
 
     private fun capture(page: String) {
         if (page != "settings") {
-            panel.waitUntil(15_000) { panel.onAllNodesWithTag("alpine").fetchSemanticsNodes().isNotEmpty() }
+            panel.waitUntil(15_000) { panel.onAllNodesWithTag("poster-civic-x", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         }
         panel.waitForIdle()
         panel.runOnIdle {
@@ -38,6 +47,8 @@ class CockpitDesignTest {
 
     @Test fun homeHasDirectDesignAndGarageShortcutsWithoutADeviceLocation() {
         capture("home")
+        panel.onNodeWithTag("vehicle-civic-x").assertIsDisplayed()
+        panel.onNodeWithText("Civic X  ·  Demo").assertIsDisplayed()
         panel.onNodeWithContentDescription("Speed unavailable").assertIsDisplayed()
         panel.onNodeWithText("Enable GPS").assertHasClickAction()
         panel.onNodeWithText("My garage").assertIsDisplayed().assertHasClickAction()

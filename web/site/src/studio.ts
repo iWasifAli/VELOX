@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { Plate } from './numberPlate'
 import { studioPlates } from './studioPlates'
+import { studioBadges } from './studioBadges'
+import { emblemFor } from './emblems'
 import type { Selection } from './catalog'
 import { paintBody, paintWheels, reviewedRuns, splitWheels } from './garageMaterials'
 import { bodyPaint, finish, floorShadow, studioEnvironment } from './studioLighting'
@@ -15,7 +17,8 @@ export async function createStudio(canvas: HTMLCanvasElement, asset: string, sig
   const runs = await reviewedRuns(asset, buffer)
   signal.throwIfAborted()
   const { scene: car } = await new GLTFLoader().parseAsync(buffer, '')
-  const plate = studioPlates(car, asset)
+  const plate = studioPlates(car, asset, draw)
+  const badge = studioBadges(car, asset, draw)
   const wheels = splitWheels(car, runs)
   signal.throwIfAborted()
   const compact = ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4) <= 2
@@ -40,6 +43,7 @@ export async function createStudio(canvas: HTMLCanvasElement, asset: string, sig
     orbit.dispose()
     environment?.dispose()
     plate()
+    badge()
     scene.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         geometry.add(o.geometry)
@@ -127,6 +131,9 @@ export async function createStudio(canvas: HTMLCanvasElement, asset: string, sig
   return {
     reset,
     supportsWheels: Boolean(wheels),
+    manufacturer(make: string) {
+      if (!signal.aborted) badge(emblemFor(make))
+    },
     recolor(color: Selection['paint'], finish: Selection['finish'], metal: Selection['wheels']) {
       paintBody(paint, color, finish)
       if (wheels) paintWheels(wheels, metal)

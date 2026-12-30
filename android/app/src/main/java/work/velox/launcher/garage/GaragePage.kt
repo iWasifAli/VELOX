@@ -1,5 +1,6 @@
 package work.velox.launcher.garage
 
+import android.app.ActivityManager
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -17,6 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -33,23 +39,43 @@ import work.velox.launcher.Screen
 import java.io.IOException
 
 @Composable
-private fun Poster(model: Preview, modifier: Modifier, small: Boolean = false) {
-    val assets = LocalContext.current.assets
+private fun Poster(model: Preview, car: Choice, small: Boolean = false) {
+    val app = LocalContext.current.applicationContext
+    val make = car.series.make
+    val badge by produceState<android.graphics.Bitmap?>(null, make) {
+        value = null
+        value = withContext(Dispatchers.IO) {
+            try { app.brandBadgeImage(make) }
+            catch (_: OutOfMemoryError) { null }
+        }
+    }
+    var failed by remember(model.asset, small) { mutableStateOf(false) }
     val bitmap by produceState<android.graphics.Bitmap?>(null, model.asset, small) {
         value = null
         value = withContext(Dispatchers.IO) {
             try {
-                assets.open("garage/models/${model.asset}.webp").use {
-                    val options = BitmapFactory.Options().apply { inSampleSize = if (small) 4 else 2 }
+                val manager = app.getSystemService(ActivityManager::class.java)
+                val compact = small || manager.isLowRamDevice ||
+                    ActivityManager.MemoryInfo().also(manager::getMemoryInfo).lowMemory
+                app.assets.open("garage/models/${model.asset}.webp").use {
+                    val options = BitmapFactory.Options().apply { inSampleSize = if (compact) 2 else 1 }
                     BitmapFactory.decodeStream(it, null, options)
                 }
             } catch (_: IOException) { null }
+            catch (_: OutOfMemoryError) { null }
         }
+        failed = value == null
     }
-    Box(modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFF101723)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (failed) Text("Preview unavailable")
         bitmap?.let {
-            Image(it.asImageBitmap(), model.label, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        } ?: Text("Preview unavailable", color = Color.White, fontSize = 12.sp)
+            Image(it.asImageBitmap(), model.label, Modifier.fillMaxSize().testTag("poster-" + model.asset), contentScale = ContentScale.Fit)
+            PlateInset(car)
+            badge?.let { mark ->
+                Image(mark.asImageBitmap(), "$make emblem",
+                    Modifier.align(Alignment.TopEnd).padding(6.dp).width(if (small) 36.dp else 54.dp).aspectRatio(1.5f))
+            }
+        }
     }
 }
 
@@ -80,29 +106,48 @@ private fun BoxScope.PlateInset(car: Choice) {
 }
 
 @Composable
-fun HomeVehicle(car: Choice, catalog: Catalog, modifier: Modifier, live: Boolean = false) {
+fun HomeVehicle(
+    car: Choice, catalog: Catalog, modifier: Modifier, live: Boolean = false,
+    speedMps: Float? = null, example: Boolean = false
+) {
     val model = remember(car, catalog) { catalog.preview(car) }
-    Column(modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(car.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-            Box(Modifier.size(14.dp).background(Color(0xFF000000 or car.paint.rgb.toLong()), CircleShape))
-            Text(" ${car.paint}", maxLines = 1, fontSize = 12.sp)
-        }
-        key(model.asset, car.paint, car.finish, car.wheels) {
-            var ready by remember(live) { mutableStateOf(false) }
-            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(18.dp))) {
-                if (live) HomeStudio(model, car) { ready = it }
-                if (!ready) {
-                    Poster(model, Modifier.fillMaxSize(), small = true)
-                    PlateInset(car)
-                }
+    val colors = MaterialTheme.colorScheme
+    key(model.asset, car.series.make, car.id, car.paint, car.finish, car.wheels, car.plate) {
+        var ready by remember(live) { mutableStateOf(false) }
+        BoxWithConstraints(modifier.fillMaxWidth().testTag("vehicle-" + model.asset)) {
+            val detailed = maxWidth >= 360.dp && maxHeight >= 238.dp
+            val showTitle = maxHeight >= 196.dp && maxWidth >= 290.dp
+            val title = if (example) "Civic X  ·  Demo" else car.title
+            val view = if (ready) "3D" else "Reference"
+            val kind = if (model.asset != car.series.body) "Model study"
+                else "Generic ${car.series.body}"
+            val caption = if (!showTitle && example) "Demo  ·  $view" else "$kind  ·  $view"
+            Box(Modifier.fillMaxSize().padding(top = if (showTitle) 30.dp else 0.dp, bottom = 19.dp)
+                .drawBehind {
+                    if (!ready) return@drawBehind
+                    val center = Offset(size.width * .49f, size.height * .78f)
+                    scale(1f, .22f, center) {
+                        drawCircle(Brush.radialGradient(listOf(Color.Black.copy(.86f), Color.Black.copy(.34f),
+                            Color.Transparent), center, size.width * .48f), size.width * .48f, center)
+                    }
+                }) {
+                if (live) HomeStudio(model, car, speedMps) { ready = it }
+                if (!ready) Poster(model, car, small = this@BoxWithConstraints.maxWidth < 360.dp)
                 TextBadge(car)
             }
-            val view = if (ready) "3D" else "Reference image"
-            Text("$view · ${model.label}", Modifier.clearAndSetSemantics {
-                contentDescription = "$view · ${model.label}. Selected appearance · ${car.appearance}"
-            }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (showTitle) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = colors.onSurface,
+                    fontSize = if (detailed) 18.sp else 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!example && detailed) {
+                    Box(Modifier.size(12.dp).background(Color(0xff000000.toInt() or car.paint.rgb), CircleShape))
+                    Text(car.paint.name, fontSize = 13.sp, color = colors.onSurfaceVariant, maxLines = 1)
+                }
+            }
+            Text(caption, Modifier.align(Alignment.BottomCenter).clearAndSetSemantics {
+                contentDescription = "$view · ${model.label}. $title · ${car.appearance}"
+            }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, lineHeight = 16.sp,
+                letterSpacing = .7.sp, fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant)
         }
     }
 }
@@ -251,11 +296,10 @@ private fun Editor(
                 Text(car.title, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Text(model.label, color = MaterialTheme.colorScheme.primary)
                 val stage = Modifier.fillMaxWidth().height(stageHeight)
-                if (interactive) key(model.asset) { Studio(model, car, stage) { interactive = false } }
+                if (interactive) key(model.asset, car.series.make) { Studio(model, car, stage) { interactive = false } }
                 else {
                     Box(stage) {
-                        Poster(model, Modifier.fillMaxSize())
-                        PlateInset(car)
+                        Poster(model, car)
                         TextBadge(car)
                     }
                     Text("Reference image · Open 3D for selected paint and wheel finishes", fontSize = 13.sp)
@@ -300,12 +344,12 @@ private fun Editor(
                 } else Text("This preview supports paint color only. Saved finishes stay with the car.")
                 Options("Text badge", Badge.entries, car.badge, label = {
                     when (it) {
-                        Badge.None -> "No badge"
+                        Badge.None -> "No label"
                         Badge.Make -> series.make
                         Badge.Model -> series.model
                     }
                 }) { update(car.copy(badge = it)) }
-                Text("A panel label only. No manufacturer logo.", style = MaterialTheme.typography.bodySmall)
+                Text("This optional label is separate from the make emblems on the car.", style = MaterialTheme.typography.bodySmall)
                 if (car != reverted || invalid) TextButton(onClick = {
                     region = reverted.plate?.region ?: PlateRegion.Islamabad
                     number = reverted.plate?.value.orEmpty()

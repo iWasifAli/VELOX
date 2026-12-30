@@ -53,3 +53,26 @@ Use a generic preview for every other selection, including other trims, and reta
 ## Checking artwork coverage
 
 Run `python3 tools/check_art.py` from the repository root to inspect the mappings. Check complete generic coverage before release. Track additional dedicated models separately as future work. Before marking an asset verified, record the [visual checks and permissions](../../docs/design/3d-guidelines.md) in `assets/vehicles/reviews/<asset>.md`. Identify the exact model years, market and visible trim differences or document the evidence for a shared exterior. A reviewer must compare the actual geometry, trim, images and references.
+
+## Decorative plate art
+
+Android and the website share the [design table](plate-styles.json), [blank templates](plates/), [letter paths](plate-type.json) and [mounts](plates.json). These are original, illustrative designs for a vehicle preview. Registration scenes use sample data. Never encode a driver’s plate in a file name, URL or distributed texture. The illustrations omit government seals, verification codes and security markings.
+
+| Selection | Reference and interpretation |
+|---|---|
+| Islamabad | The [ICT samples](https://github.com/Ahadhassan-2003/PakALPR-YOLOv11/tree/4bad774fac05090456b28eabc00dde4b3ac9ef10/predicted_images_easyocr) show a blue landscape and mosque on the left with ICT-ISLAMABAD beneath the number. |
+| Punjab and Punjab · White | [Photographs](https://github.com/iAhsanJaved/Pakistani-License-Number-Plates-Data-Set/tree/c55d61563d3ef4be0fb5e8d3499270720876fd03/Plates) and [multiple layouts](https://github.com/mhdatheek136/P-LPCD/tree/0f1bd37750fd7db785360e191873a1344647be55/dataset_info) inform the older green panel with a plant motif and the newer white plate with the name above the digits. The preview uses one line and never invents a registration year. |
+| Sindh and Sindh · Yellow | A [recent illustration](https://github.com/AbdulRehman-98/ajrak-number-plates/blob/53a6a46c6ec04b1d20fcbff3529d19f8ac7f3459/car-number-plate.png) informed the top Ajrak band. An [older plate photo](https://github.com/zubair-source/Sindh_Number_Plate/tree/e57788086e4bc1b0e57d6721aa56fa47d092e1fc) informed the yellow alternative. Verify current dimensions against physical examples. |
+| Khyber Pakhtunkhwa, Balochistan, Gilgit-Baltistan and Azad Jammu and Kashmir | Illustrative regional colours, landscape and labels pending checks against specific series. |
+| Plain | A neutral metal surround without a jurisdiction. |
+
+The frames, relief, glyphs and decorations were drawn for VELOX. The external references remain with their respective owners. To regenerate the blanks, run `node assets/vehicle-art/plates.mjs` from the project root with Inkscape and DejaVu Sans installed. Check the resulting 768 × 255 PNGs against the [sample sheet](../../docs/media/plate-styles.png) and retest both clients. Changing a design must preserve registration length, separators, contrast and screw clearance.
+
+## Chrome emblems
+
+The [front and rear mounts](badges.json) use model metres, with an outward normal following each body’s tilt. Each of the 35 makes has a transparent 384 × 256 identification study. The shape, open areas and proportions are preserved on both clients. Some brands use a stylized wordmark as their logo. No generic typeset plaque is placed on a car. Changing the optional text overlay has no effect on the grille.
+
+- [Simple Icons 16.42.0](../../third-party/simple-icons/sources.json) provides the 17 recorded silhouettes including Honda, Suzuki and Toyota. The [collection license](../../third-party/simple-icons/LICENSE.md) and [disclaimer](../../third-party/simple-icons/DISCLAIMER.md) do not establish individual trademark rights.
+- [Local vector profiles](../vehicle-art/emblem-profiles.json) cover the remaining 18 makes. They are stylized studies drawn for identification, using [reference material](../../third-party/README.md) and Pakistan-market car listings for [Prince](https://raw.githubusercontent.com/MuhammadAhmed120/practice-project3/master/Images/prince-2018.png) and [United](https://raw.githubusercontent.com/aizazahmed001/Pakwheels-Website-Clone/main/PAKWHEELS%20CLONE/united.png). Those photographs and third-party bitmap files are excluded from the pack. Some symbols, such as the Isuzu pillars and JAC star, represent earlier eras. The pack is keyed by make. It does not claim a factory-correct badge for each model year.
+- Generated relief uses a metallic gradient with a fine dark edge. To regenerate, install `sharp@0.35.5` and `simple-icons@16.42.0` in an isolated tools directory, set `NODE_PATH` to its `node_modules` and run `node assets/vehicle-art/emblems.cjs "$NODE_PATH/simple-icons"` from the project root. Check the result on dark and white paint and at small display sizes.
+- These are development studies. Before enabling a public mark, record the allowed use, approval evidence, territory and expiry. Public Android binaries and Pages exclude the study pack. Web production omits all marks by default. Check the [distribution policy](../../docs/design/vehicle-catalog.md) separately from shape accuracy.

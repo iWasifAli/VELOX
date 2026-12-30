@@ -106,18 +106,15 @@ private fun DesignPreview(s: Screen, layout: Layout, modifier: Modifier) {
             shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Preview · ${layout.theme.name}", fontWeight = FontWeight.SemiBold)
-                val car = s.displayCar
-                val scene = car == null && layout.theme != Theme.Clean && layout.theme != Theme.Simple
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    if (scene) Alpine(layout.rightDriver, compact = true)
+                val car = s.stageCar()
+                Box(Modifier.fillMaxWidth().weight(1f).studioGrid(layout)) {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         val gauge: @Composable () -> Unit = {
                             Speedometer(layout, s.motion, Modifier.weight(1f).fillMaxHeight())
                         }
                         if (!layout.rightDriver) gauge()
                         if (car != null && s.catalog != null)
-                            HomeVehicle(car, s.catalog, Modifier.weight(1f).fillMaxHeight())
-                        else if (scene) Spacer(Modifier.weight(1f))
+                            HomeVehicle(car, s.catalog, Modifier.weight(1f).fillMaxHeight(), example = s.displayCar == null)
                         if (layout.rightDriver) gauge()
                     }
                 }

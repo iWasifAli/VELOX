@@ -27,7 +27,7 @@ test('static project routes survive refresh and load both models below /VELOX/',
   await expect(page.locator('.turntable img')).toHaveAttribute('src', '/VELOX/models/civic-x.webp', {
     timeout: 15000,
   })
-  await expect(page.locator('.badge img')).toHaveCount(0)
+  await expect(page.locator('img.badge')).toHaveCount(0)
   const models: string[] = []
   page.on('request', request => {
     if (request.url().endsWith('.glb')) models.push(new URL(request.url()).pathname)
@@ -37,6 +37,7 @@ test('static project routes survive refresh and load both models below /VELOX/',
     const name = model === 'civic-x' ? '3D view' : 'Silver Cultus · 2007'
     await page.getByRole('button', { name, exact: true }).click()
     expect((await glb).ok()).toBe(true)
+    await expect(page.locator('img.badge')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Reset view' })).toBeVisible({ timeout: 20000 })
     await page.getByRole('combobox', { name: 'Paint finish' }).selectOption('Matte')
     await page.getByRole('combobox', { name: 'Wheel faces' }).selectOption('Graphite')
