@@ -1,4 +1,5 @@
 """Offline preview identity, ordering and publication tests."""
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -74,14 +75,97 @@ class PreviewTests(unittest.TestCase):
             self.assertIn("make_latest=false", run.call_args.args)
             guard.assert_called_with(TAG, preview.REPO, "3", preview=True)
 
-    def test_metadata_requires_live_prerelease_and_matching_asset(self):
+    def public_fixture(self, tag=TAG):
         base = f"https://github.com/{preview.REPO}/releases"
-        url = f"{base}/download/{TAG}/velox-preview.apk"
-        asset = dict(name="velox-preview.apk", size=7, state="uploaded", digest="sha256:abc", browser_download_url=url)
-        row = dict(tag_name=TAG, html_url=f"{base}/tag/{TAG}", published_at="today",
-                   draft=False, prerelease=True, assets=[asset])
-        preview.check_public(row, TAG, url, 7, "abc")
-        for change in [dict(prerelease=False), dict(draft=True), dict(tag_name="v1"), dict(assets=[]),
-                       dict(assets=[dict(asset, digest=None)]), dict(assets=[dict(asset, size=8)])]:
+        files, assets = {}, []
+        for abi in preview.preview_abis(tag):
+            name = preview.APKS[abi]
+            files[name] = abi.encode()
+            sha = hashlib.sha256(files[name]).hexdigest()
+            files[name + ".sha256"] = f"{sha}  {name}\n".encode()
+        for name, data in files.items():
+            assets.append(dict(name=name, size=len(data), state="uploaded",
+                               digest="sha256:" + hashlib.sha256(data).hexdigest(),
+                               browser_download_url=f"{base}/download/{tag}/{name}"))
+        return files, dict(tag_name=tag, html_url=f"{base}/tag/{tag}", published_at="2026-12-30",
+                           draft=False, prerelease=True, assets=assets)
+
+    def read_public(self, files, row, tag=TAG, signer=preview.PIN):
+        def command(*args):
+            if args[0] == "apksigner":
+                return f"Signer #1 certificate SHA-256 digest: {signer}"
+            if "-o" in args:
+                target = Path(args[args.index("-o")+1])
+                self.assertEqual(args[-1], f"https://github.com/{preview.REPO}/releases/download/{tag}/{target.name}")
+                target.write_bytes(files[target.name])
+                return ""
+            return json.dumps(row)
+
+        with patch("preview_apk.inspect") as inspect, patch("preview.command", side_effect=command):
+            result = preview.metadata(tag)
+            self.assertEqual([c.args[-1] for c in inspect.call_args_list], list(preview.preview_abis(tag)))
+            return result
+
+    def test_verified_abi_set_and_site_metadata(self):
+        for tag, count in [(preview.ALPHA1, 2), (TAG, 4), ("v0.1.1-alpha.1", 4)]:
+            files, row = self.public_fixture(tag)
+            self.assertEqual(len(files), count)
+            result = self.read_public(files, row, tag)
+            expected = {}
+            if tag != preview.ALPHA1:
+                data = files["velox-preview-x86_64.apk"]
+                expected = dict(size=len(data), sha=hashlib.sha256(data).hexdigest())
+            self.assertEqual(result["emulator"], expected)
+            self.assertEqual(result["arm"], dict(version=tag[1:], packageName="work.velox.launcher.preview",
+                             url=row["assets"][0]["browser_download_url"], certificateSha256=preview.PIN,
+                             sha256=hashlib.sha256(files["velox-preview.apk"]).hexdigest(),
+                             sizeBytes=len(files["velox-preview.apk"])))
+
+    def test_reject_incomplete_or_modified_publication(self):
+        files, row = self.public_fixture()
+        assets = row["assets"]
+        for change in [dict(prerelease=False), dict(draft=True), dict(tag_name="v1.0.0"), dict(published_at=None),
+                       dict(assets=assets[:2]), dict(assets=assets + [assets[0]])]:
             with self.assertRaises(ValueError):
-                preview.check_public({**row, **change}, TAG, url, 7, "abc")
+                self.read_public(files, {**row, **change})
+        for asset in assets:
+            name = asset["name"]
+            with self.assertRaises(ValueError):
+                self.read_public({**files, name: files[name] + b" "}, row)
+            for change in [dict(size=1), dict(digest=None), dict(state="new"), dict(browser_download_url="wrong"),
+                           dict(name="update.json"), dict(name=assets[(assets.index(asset)+1)%4]["name"])]:
+                mutated = [{**item, **change} if item is asset else item for item in assets]
+                with self.assertRaises(ValueError):
+                    self.read_public(files, {**row, "assets": mutated})
+        with self.assertRaises(ValueError):
+            self.read_public(files, row, signer="1a" * 32)
+
+    @patch("preview.metadata")
+    @patch("preview.command")
+    def test_site_only_advances_to_a_verified_newer_preview(self, run, verify):
+        pinned = {"version": "0.1.0-alpha.1", "sha256": "original"}
+        self.assertEqual(preview.site({}), {"arm": {}, "emulator": {}})
+        run.assert_not_called()
+        run.return_value = "v0.1.0-beta.2\nv0.1.0-beta.10\n" + TAG
+        verify.return_value = {"arm": {"version": "0.1.0-beta.10"}, "emulator": {}}
+        self.assertEqual(preview.site(pinned), verify.return_value)
+        verify.assert_called_once_with("v0.1.0-beta.10")
+        for tags in ["", "v1.2.3", preview.ALPHA1]:
+            run.return_value = tags
+            with self.assertRaises(ValueError):
+                preview.site(pinned)
+        verify.return_value = {"arm": pinned, "emulator": {}}
+        self.assertEqual(preview.site(pinned), verify.return_value)
+        with self.assertRaises(ValueError):
+            preview.site({"version": "0.1.0-alpha.2"})
+
+    @patch("preview.command")
+    def test_candidate_increases_across_series(self, run):
+        run.return_value = preview.ALPHA1
+        self.assertEqual(preview.next_candidate(), TAG)
+        run.return_value = "v0.1.0-beta.9\n" + TAG
+        self.assertEqual(preview.next_candidate(), "v0.1.0-beta.10")
+        for previous, candidate in [("v0.1.0-alpha.99", "v0.1.0-beta.1"), ("v0.1.0-beta.99", "v0.1.0-rc.1"),
+                                    ("v0.999.999-rc.99", "v1.0.0-alpha.1")]:
+            run.return_value = previous
+            self.assertEqual(preview.next_candidate(), candidate)

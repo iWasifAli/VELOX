@@ -90,3 +90,22 @@ class DeploymentTests(unittest.TestCase):
                     PATH=folder + os.pathsep + os.defpath, HOME=folder, STATUS=str(status),
                     VELOX_EXPECTED_MODE=expected, VELOX_MAINTENANCE=maintenance))
                 self.assertEqual(result.returncode == 0, ok, result.stderr)
+
+    def test_preview_changed_during_web_build_prevents_promotion(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, script in {
+                "gh": 'echo "$GITHUB_SHA"',
+                "vercel": 'echo "$1" >> calls; echo "$RESULT"',
+                "python3": 'test "$2" = check-site && test ! -e calls',
+            }.items():
+                path = root / name
+                path.write_text("#!/bin/sh\n" + script + "\n")
+                path.chmod(0o700)
+            result = subprocess.run(["bash", Path(__file__).resolve().with_name("deploy-site"), "site"],
+                cwd=root, capture_output=True, env=dict(PATH=folder + os.pathsep + os.defpath,
+                RESULT=json.dumps(dict(readyState="READY", target="production", url="https://candidate.vercel.app")),
+                GITHUB_REPOSITORY="test/repo", GITHUB_SHA="a"*40, GITHUB_STEP_SUMMARY="summary",
+                VERCEL_TOKEN="test", VERCEL_ORG_ID="team", VERCEL_PROJECT_ID="project"))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual((root / "calls").read_text().splitlines(), ["deploy"])

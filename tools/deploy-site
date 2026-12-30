@@ -17,9 +17,12 @@ check_main() {
     echo 'Superseded by a newer main commit. No promotion.' >> "$GITHUB_STEP_SUMMARY"
     exit 0
   fi
+  if [[ ${1:-} == site ]]; then
+    python3 tools/release/preview.py check-site
+  fi
 }
 
-check_main
+check_main "$@"
 # Plain CI prints the deployment directly. Agent-mode CLI nests it under deployment.
 result=$(vercel deploy --prod --skip-domain --yes --json "${build_args[@]}") || {
   echo "::error::Vercel build failed. Inspect the project build logs."
@@ -30,7 +33,7 @@ url=$(jq -er '(.deployment // .) | select(.readyState == "READY" and .target == 
   exit 1
 }
 [[ "$url" =~ ^https://[a-z0-9-]+\.vercel\.app$ ]]
-check_main
+check_main "$@"
 vercel promote "$url" --yes
 echo "Promoted $url for $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 

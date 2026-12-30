@@ -48,6 +48,8 @@ jobs:
           npm --prefix web/site run test:pages
 
   android:
+    outputs:
+      preview: ${{ steps.download.outputs.preview }}
     if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && !github.event.deleted)
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -66,6 +68,17 @@ jobs:
           fi
           ./gradlew --no-daemon --dependency-verification strict \
             :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+
+      - name: Verify public preview files without deployment or signing access
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          manifest=$(python3 tools/release/preview.py site)
+          echo "preview=$manifest" >> "$GITHUB_OUTPUT"
 
   production:
     needs: [web, android]
@@ -90,6 +103,13 @@ jobs:
             /web/connect-policy.ts
             /assets/vehicles/
             /tools/deploy-site
+            /tools/release/
+      - name: Bind both the website and its release function to the verified APK
+        env:
+          PREVIEW: ${{ needs.android.outputs.preview }}
+        run: |
+          jq -ce '.arm' <<< "$PREVIEW" > web/site/src/parked-preview.json
+          jq -ce '.emulator' <<< "$PREVIEW" > web/site/preview-emulator.json
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
           node-version: '24'
@@ -106,4 +126,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VERCEL_TELEMETRY_DISABLED: '1'
-        run: PATH="$RUNNER_TEMP/velox-cli/node_modules/.bin:$PATH" bash tools/deploy-site
+        run: PATH="$RUNNER_TEMP/velox-cli/node_modules/.bin:$PATH" bash tools/deploy-site site

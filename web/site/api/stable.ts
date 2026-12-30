@@ -2,6 +2,7 @@ import { createHash, createPublicKey, verify } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { digest, releaseCode, releases, stableRelease } from '../src/stable.js'
 import metadata from '../src/parked-preview.json' with { type: 'json' }
+import emulatorPin from '../preview-emulator.json' with { type: 'json' }
 import { parkedPreview } from '../src/parkedPreview.js'
 
 const latest = 'https://api.github.com/repos/iWasifAli/VELOX/releases/latest'
@@ -109,17 +110,33 @@ export async function publicRelease(env: NodeJS.ProcessEnv) {
   const row = JSON.parse(bytes.toString('utf8'))
   check(row.tag_name === tag && row.html_url === preview.notes && row.published_at &&
     row.prerelease === true && row.draft === false && Array.isArray(row.assets))
-  const checksum = preview.sha + '  velox-preview.apk\n'
-  for (const [suffix, size, sha] of [
-    ['', preview.size, preview.sha],
-    ['.sha256', checksum.length, createHash('sha256').update(checksum).digest('hex')],
-  ] as const) {
-    const matches = row.assets.filter((asset: { name: string }) => asset.name === 'velox-preview.apk' + suffix)
-    check(matches.length === 1 && matches[0].state === 'uploaded' &&
-      matches[0].browser_download_url === preview.url + suffix && matches[0].size === size &&
-      matches[0].digest === 'sha256:' + sha)
-  }
+  verifyPreviewAssets(preview, row.assets, emulatorPin)
   return { preview: metadata }
+}
+
+type Asset = { name: string; browser_download_url: string; digest: string; size: number; state: string }
+
+export function verifyPreviewAssets(preview: NonNullable<ReturnType<typeof parkedPreview>>, assets: Asset[],
+  emulator: { sha?: string; size?: number }) {
+  const files = preview.name === '0.1.0-alpha.1' ? ['velox-preview.apk'] : ['velox-preview.apk', 'velox-preview-x86_64.apk']
+  check(assets.length === files.length * 2)
+  function asset(name: string) {
+    const matches = assets.filter(item => item.name === name)
+    check(matches.length === 1 && matches[0].state === 'uploaded' &&
+      matches[0].browser_download_url === releases + '/download/v' + preview.name + '/' + name)
+    return matches[0]
+  }
+  for (const name of files) {
+    const apk = asset(name)
+    const sha = apk.digest.slice(7)
+    check(apk.digest.startsWith('sha256:') && digest.test(sha) &&
+      Number.isInteger(apk.size) && apk.size > 0 && apk.size <= 256 * 1024 * 1024)
+    const pin = name === 'velox-preview.apk' ? preview : emulator
+    check(sha === pin.sha && apk.size === pin.size)
+    const bytes = sha + '  ' + name + '\n'
+    const checksum = asset(name + '.sha256')
+    check(checksum.size === bytes.length && checksum.digest === 'sha256:' + createHash('sha256').update(bytes).digest('hex'))
+  }
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {

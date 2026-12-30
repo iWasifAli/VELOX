@@ -1,8 +1,9 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
-import { currentRelease, publicRelease } from '../api/stable'
+import { currentRelease, publicRelease, verifyPreviewAssets } from '../api/stable'
 import { notice } from '../tests/releaseFixture'
 import { releaseCode, stableRelease } from './stable'
+import emulatorPin from '../preview-emulator.json'
 import metadata from './parked-preview.json'
 import { parkedPreview } from './parkedPreview'
 
@@ -119,8 +120,28 @@ it('checks the reviewed preview against live release state only when stable is a
   const checksum = preview.sha + '  velox-preview.apk\n'
   const sidecar = { name: apk.name + '.sha256', size: checksum.length, state: 'uploaded',
     browser_download_url: preview.url + '.sha256', digest: 'sha256:' + createHash('sha256').update(checksum).digest('hex') }
+  const next = { ...preview, name: '0.1.0-alpha.2' }
+  const assetsFor = (version: string, emulator: { sha?: string; size?: number }) =>
+    ['velox-preview.apk', 'velox-preview-x86_64.apk'].flatMap((name, index) => {
+      const browser_download_url = 'https://github.com/iWasifAli/VELOX/releases/download/v' + version + '/' + name
+      const { sha, size } = index ? emulator : preview
+      const bytes = sha + '  ' + name + '\n'
+      return [{ ...apk, name, size: size ?? 0, digest: 'sha256:' + sha, browser_download_url },
+        { ...sidecar, name: name + '.sha256', size: bytes.length, browser_download_url: browser_download_url + '.sha256',
+          digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex') }]
+    })
+  const pin = { sha: 'a'.repeat(64), size: 100 }
+  const files = assetsFor(next.name, pin)
+  expect(() => verifyPreviewAssets(next, files, pin)).not.toThrow()
+  expect(() => verifyPreviewAssets(next, files, {})).toThrow()
+  expect(() => verifyPreviewAssets(next, files, { ...pin, size: 101 })).toThrow()
+  const replaced = assetsFor(next.name, { ...pin, sha: 'b'.repeat(64) })
+  expect(() => verifyPreviewAssets(next, replaced, pin)).toThrow()
+  expect(() => verifyPreviewAssets(next, files.slice(0, 2), pin)).toThrow()
+  expect(() => verifyPreviewAssets(next, [...files.slice(0, 3), sidecar], pin)).toThrow()
+  expect(() => verifyPreviewAssets(next, [...files.slice(0, 3), { ...files[3], digest: 'bad' }], pin)).toThrow()
   const row = { tag_name: 'v' + preview.name, html_url: preview.notes, published_at: '2026-12-29',
-    prerelease: true, draft: false, assets: [apk, sidecar] }
+    prerelease: true, draft: false, assets: preview.name === '0.1.0-alpha.1' ? [apk, sidecar] : assetsFor(preview.name, emulatorPin) }
   routes[path] = () => Response.json(row)
   expect(await publicRelease(env)).toEqual({ preview: metadata })
   for (const change of [{ draft: true }, { prerelease: false }, { assets: [] }, { assets: [apk] }, { assets: [apk, apk, sidecar] },
