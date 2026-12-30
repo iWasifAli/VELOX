@@ -1,6 +1,29 @@
-# Website operations
+# Website, API and preview delivery
 
-[Production](https://velox-sepia-pi.vercel.app/) serves both the [public site](../../web/site/README.md) and [passenger client](../../web/passenger/README.md). [Main checks](../../.github/workflows/main.yml) validate pushes to main, main pull requests and manual retries on main. Web runs specs, reader, tooling, development artwork, both web builds and Chromium including Pages. Android runs strict JVM tests, lint and unsigned compilation. Neither job receives deployment secrets. Android publication uses separate protected tag workflows.
+[Production](https://velox-sepia-pi.vercel.app/) serves both the [public site](../../web/site/README.md) and [passenger client](../../web/passenger/README.md). [Main checks](../../.github/workflows/main.yml) validate pushes to main, main pull requests and manual retries on main. Web runs specs, reader, tooling, development artwork, both web builds and Chromium including Pages. Android runs strict JVM tests, lint and unsigned compilation. Neither job receives deployment secrets. Every push to main, including a documentation change, also starts the [preview workflow](../../.github/workflows/preview.yml). It waits for successful website and API runs at the same commit before signing. It publishes a test prerelease, downloads and verifies the six public assets, then dispatches main checks again to refresh the website. A manual website retry does not publish another APK. Stable Android releases require [separate protected tags](../../tools/release/README.md).
+
+## First automatic preview rollout
+
+On 30 December 2026, [PR 2](https://github.com/iWasifAli/VELOX/pull/2) delivered [`16e16cb`](https://github.com/iWasifAli/VELOX/commit/16e16cb74b5e1d55dae9b8c6a1c3ee25c3dd5190). The following evidence belongs to that revision. To check today's release, compare the [preview tag](https://velox-sepia-pi.vercel.app/api/preview) with the output of `python3 tools/release/preview.py site` and verify the [anonymous download](https://velox-sepia-pi.vercel.app/download).
+
+| Stage | Verified result |
+|---|---|
+| [PR rehearsal](https://github.com/iWasifAli/VELOX/actions/runs/52725243703) | Strict Android builds and disposable signing passed without publishing. |
+| [API deployment](https://github.com/iWasifAli/VELOX/actions/runs/52726506644) | [Health](https://velox-api-alpha.vercel.app/health) and [readiness](https://velox-api-alpha.vercel.app/ready) returned 200. Anonymous devices returned 401. Hosted passenger sessions returned 503 with invitations disabled. |
+| [Website deployment](https://github.com/iWasifAli/VELOX/actions/runs/52726506583) | Web and Android checks passed and Vercel promoted the site. |
+| [Preview publication](https://github.com/iWasifAli/VELOX/actions/runs/52726506613) | [v0.1.0-alpha.2](https://github.com/iWasifAli/VELOX/releases/tag/v0.1.0-alpha.2) shipped at 10:10:13 UTC as a prerelease. Both APKs, their checksums, `preview.json` and its detached signature passed anonymous verification. |
+| [Website refresh](https://github.com/iWasifAli/VELOX/actions/runs/52728064912) | The [download API](https://velox-sepia-pi.vercel.app/api/stable) offered the preview. The browser download matched the signed ARM64 file. |
+
+Both APKs used `work.velox.launcher.preview`, version code 2 and Android 10 minimum. The public APK certificate SHA-256 was `d9ec2228eb1c6c37f7958f333bd937321cb42c04842571f2d2ccf9f9f69e8092`.
+
+| Artifact | Bytes | SHA-256 |
+|---|---:|---|
+| [ARM64 panel](https://github.com/iWasifAli/VELOX/releases/download/v0.1.0-alpha.2/velox-preview.apk) | 87,471,640 | `bfb635d93c65b886b19ee6ff2d346b9a28813dea4373e1726a3a16fff385bc36` |
+| [x86_64 emulator](https://github.com/iWasifAli/VELOX/releases/download/v0.1.0-alpha.2/velox-preview-x86_64.apk) | 86,504,960 | `bdf359dd807d3631829f60eb5bf786f24d27ee1a0b83bd1d0883281a5e4fcff9` |
+
+Live Chromium checks covered direct visits and reloads of the nine routes below at 390 × 844, 1024 × 600 and 1280 × 720. All 54 requests returned 200. Checks included camera restrictions and WebGL rendering. A JVM probe using the Kotlin client accepted the live signed notice, selected the correct asset for each simulated compatible older installation and reported alpha.2 current. The [original alpha.1 requires reinstallation](../../android/UPDATES.md). Physical installation, upgrade and data retention still need a [parked test](../quality/parked-evaluation.md).
+
+Both preview signing environments passed setup. The encrypted backup was restored and both the APK and independent notice signing identities were checked. Keep the archive and unlock material in separate offline custody. Follow the [release runbook](../../tools/release/README.md#parked-evaluation) for recovery, interrupted drafts and withdrawal. Leave stable downloads disabled until separate stable credentials, artwork clearance and panel qualification are complete.
 
 ## Production configuration
 

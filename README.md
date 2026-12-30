@@ -26,7 +26,7 @@
 
 VELOX runs as an app on the panel’s existing Android installation. The parked preview launches from Apps and leaves the factory Home app in place. The regular build supports optional Home selection on compatible panels. Eight controls stay within reach across themes and route guidance. Start Voice, return Home, open maps, turn the volume down or up, mute, play or pause, or skip to the next track.
 
-**Explore in a browser.** The [website](https://velox-sepia-pi.vercel.app/) and [garage](https://velox-sepia-pi.vercel.app/garage) let you compare day and night dashboards, search for your car, change its finish and save a preview locally. The scanner can decode a QR image locally. The [download page](https://velox-sepia-pi.vercel.app/download) offers the signed parked preview. Accounts and connected approvals remain unavailable until the services are configured. A [static preview](https://iwasifali.github.io/VELOX/) is also available.
+**Explore in a browser.** The [website](https://velox-sepia-pi.vercel.app/) and [garage](https://velox-sepia-pi.vercel.app/garage) let you compare day and night dashboards, search for your car, change its finish and save a preview locally. The scanner can decode a QR image locally. The [download page](https://velox-sepia-pi.vercel.app/download) offers the signed parked preview. The [API](docs/operations/deploy.md#rust-api) is online. Accounts and connected approvals remain disabled in public clients pending end-to-end testing. A [static preview](https://iwasifali.github.io/VELOX/) is also available.
 
 **Test the Android app.** Start with a local profile. Try [music from a local or USB folder](android/MEDIA.md), [voice controls](android/VOICE.md) and [drive scenes](android/SCENES.md) without a VELOX account. Hardware capabilities vary. Use an external map app while the catalog of approved offline regions is empty.
 
@@ -216,11 +216,13 @@ done
 
 For database integration tests, follow the [backend guide](backend/README.md) and use an isolated PostgreSQL instance. Run [the connected browser test](tools/test-connected) to exercise pairing, guest admission, requests and revocation through the local Rust API. The test substitutes an identity service and panel client. [Regional compiler tests](tools/navigation/README.md) use synthetic roads. Verify the full hosted and physical journeys against the [release criteria](docs/quality/release-criteria.md) and [40 non-functional requirements](docs/quality/non-functional-requirements.md).
 
-[Main branch CI and deployment](docs/operations/deploy.md) checks the public site, static preview, passenger client and Android build. After both checks pass, GitHub Actions deploys current main to Vercel with a short-lived project credential. Android publication requires a separate approved tag.
+[GitHub Actions](docs/operations/deploy.md) checks and deploys the website and Rust API to Vercel. Each successful push to main also publishes a signed Android test prerelease. A second site build verifies the published files and refreshes the download page. Stable publication requires a separate approved tag.
 
 ## Updates and recovery
 
-The [parked prerelease](https://github.com/iWasifAli/VELOX/releases/tag/v0.1.0-alpha.1) has its own package, `work.velox.launcher.preview`. It has no automatic update channel. Uninstall it separately after testing.
+**Moving from alpha.1.** The preview signing key changed. Android cannot upgrade the original APK in place. Save any data you need first. Uninstalling erases local profiles and settings. While parked, remove the old preview and [install the current signed preview](https://velox-sepia-pi.vercel.app/download). Never override a signature warning.
+
+**From alpha.2 onward.** The public preview (`work.velox.launcher.preview`) checks its [own signed feed](android/UPDATES.md) at launch, on reconnection and roughly every 12 hours. Android may delay checks. Automatic downloads are on by default. While parked, approve the restart in **Settings → App updates** and confirm Android’s installation prompts. Previews cannot update to stable.
 
 The following steps apply to future stable releases.
 

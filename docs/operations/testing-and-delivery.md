@@ -22,7 +22,7 @@ The pipeline below is the required release process. A documented stage does not 
 
 1. In GitHub Actions, check out an identified revision with locked toolchains and dependencies. Run the Spec Kit document and link checks, then build and test affected applications and validate dependency boundaries. Keep untrusted changes away from production credentials and signing jobs.
 2. Validate service contracts against both web clients, the public site and supported installed panels. Run database migrations against a fresh database and each supported previous version with synthetic data. Exercise interruption and recovery before promoting a schema.
-3. Deploy isolated previews using test accounts. Never advertise a test APK as a public build. Exercise direct navigation and refresh for `/`, `/garage`, `/download`, `/login`, `/signup`, `/scan` and `/account`. Run browser fixtures for complete, invalid and missing services. Report live verification separately from fixtures.
+3. Deploy isolated previews using test accounts. Label the public test APK for parked evaluation only. Exercise direct navigation and refresh for `/`, `/garage`, `/download`, `/login`, `/signup`, `/scan` and `/account`. Run browser fixtures for complete, invalid and missing services. Report live verification separately from fixtures.
 4. Build release candidates with recorded dependencies, artifact hashes, rights records, test reports and matching release notes. Keep map generation and large asset builds outside Vercel request handlers. Execute the physical matrix and complete private acceptance before publication.
 5. Separate signing and publishing authority from routine builds. Verify each signed APK against the trusted application and signing identity. Publish immutable artifacts and a verified release notice. Check the public files from a signed-out client immediately after promotion.
 
@@ -39,7 +39,7 @@ Every eligible compatible installation can discover the release at its next succ
 
 ## APK delivery and corrective releases
 
-The [website](../../specs/017-public-website/spec.md) distributes the first signed APK without login only after general release approval. Keep the first-install offer independent of private and percentage-based [update](../../specs/016-application-updates/spec.md) cohorts. With build-time release configuration, withdrawing an offer requires removing the public metadata, rebuilding, invalidating stale cached responses and withdrawing access to a paused artifact. Verify from a fresh browser. A previously downloaded file cannot be recalled.
+Visitors can download the [signed parked preview](../../tools/release/README.md#parked-evaluation) without login. The [website](../../specs/017-public-website/spec.md) gives a verified stable APK priority only after general release approval. Keep the first-install offer independent of private and percentage-based [update](../../specs/016-application-updates/spec.md) cohorts. With build-time release configuration, withdrawing an offer requires removing the public metadata, rebuilding, invalidating stale cached responses and withdrawing access to a paused artifact. Verify from a fresh browser. A previously downloaded file cannot be recalled.
 
 Check for updates on startup, reconnection, explicit request and Android-permitted periodic work. Download eligible builds on any connection by default. Respect automatic-update opt-out and the unmetered-only choice. Exercise partial transfers, insufficient storage, pause, resume and retry. Keep driving tasks off the download and verification path.
 
