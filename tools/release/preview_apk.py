@@ -1,5 +1,6 @@
 """Inspect a parked evaluation APK before and after preview signing."""
 import re
+from pathlib import Path
 
 import native
 from release import check_dex, command, preview_version, require
@@ -10,6 +11,9 @@ EMPTY_FIELDS = ("UPDATE_PUBLIC_KEY_B64", "ANDROID_SIGNER_SHA256", "VELOX_API_ORI
                 "VELOX_SITE_ORIGIN", "VELOX_SUPABASE_ORIGIN", "VELOX_SUPABASE_PUBLISHABLE_KEY")
 
 
+PUBLIC_KEY = Path(__file__).resolve().parents[2] / "android/app/preview-public.b64"
+
+
 def check_identity(badging, tree, name, code, abi):
     identity = f"package: name='{PREVIEW_PACKAGE}' versionCode='{code}' versionName='{name}'"
     require(badging.startswith(identity) and "application-debuggable" not in badging
@@ -18,8 +22,10 @@ def check_identity(badging, tree, name, code, abi):
     require(re.findall(r"^native-code:\s*(.*)$", badging, re.M) == [f"'{abi}'"], "Wrong ABI")
     labels = re.findall(r"^application-label[^:]*:(.*)$", badging, re.M)
     require(set(labels) == {"'VELOX · Parked Test'"}, "Missing parked test label")
-    require(not re.search(r"android\.permission\.(?:REQUEST_)?INSTALL_PACKAGES|UPDATE_PACKAGES_WITHOUT_USER_ACTION",
-                          badging + tree), "Preview has installer permission")
+    require(not re.search(r"android\.permission\.(?:INSTALL_PACKAGES|UPDATE_PACKAGES_WITHOUT_USER_ACTION)",
+                          badging + tree), "Privileged or unattended preview installation")
+    require(("android.permission.REQUEST_INSTALL_PACKAGES" in badging) == (code > 1),
+            "Unexpected preview installer permission")
     # HOME may appear in package visibility queries. Only application components can claim the role.
     apps = re.split(r"^\s*E: application\s", tree, flags=re.M)
     require(len(apps) == 2 and "android.intent.category.HOME" not in apps[1]
@@ -33,4 +39,7 @@ def inspect(apk, name, code, abi):
     native.inspect(apk, abi)
     check_identity(command("aapt", "dump", "badging", apk),
                    command("aapt", "dump", "xmltree", apk, "AndroidManifest.xml"), name, code, abi)
-    check_dex(apk, "work.velox.launcher", {**dict.fromkeys(EMPTY_FIELDS, ""), "PARKED_PREVIEW": "true"})
+    expected = {**dict.fromkeys(EMPTY_FIELDS, ""), "PARKED_PREVIEW": "true"}
+    if code > 1:
+        expected["PREVIEW_PUBLIC_KEY_B64"] = PUBLIC_KEY.read_text().strip()
+    check_dex(apk, "work.velox.launcher", expected)

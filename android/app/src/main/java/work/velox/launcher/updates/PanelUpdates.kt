@@ -18,6 +18,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import work.velox.launcher.BuildConfig
 
 sealed interface UpdateStatus {
     data object Disabled : UpdateStatus
@@ -31,9 +32,9 @@ sealed interface UpdateStatus {
     data class Downloaded(val offer: UpdateOffer) : UpdateStatus
 }
 
-/** Account-independent stable updates. A staged file is never permission to install. */
+/** Account-independent signed updates. A staged file is never permission to install. */
 class PanelUpdates internal constructor(
-    private val feed: () -> StableFeed?,
+    private val feed: () -> ReleaseFeed?,
     private val directory: () -> File,
     private val inspect: (File) -> AppIdentity?,
     private val assets: Assets = GitHubAssets
@@ -101,7 +102,7 @@ class PanelUpdates internal constructor(
         }
     }
 
-    private suspend fun run(action: suspend CoroutineScope.(StableFeed) -> UpdateStatus) =
+    private suspend fun run(action: suspend CoroutineScope.(ReleaseFeed) -> UpdateStatus) =
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 try {
@@ -130,6 +131,7 @@ class PanelUpdates internal constructor(
             signerSha256: String = ""
         ): PanelUpdates {
             val app = context.applicationContext
+            if (BuildConfig.PARKED_PREVIEW) return if (BuildConfig.DEBUG) disabled(app) else createPreview(app)
             val packages = app.packageManager
             val flags = PackageManager.GET_SIGNING_CERTIFICATES
             return PanelUpdates(
@@ -154,6 +156,42 @@ class PanelUpdates internal constructor(
                 }
             )
         }
+
+        @Suppress("DEPRECATION")
+        internal fun createPreview(context: Context): PanelUpdates {
+            require(BuildConfig.PARKED_PREVIEW && !BuildConfig.DEBUG)
+            val app = context.applicationContext
+            val packages = app.packageManager
+            val flags = PackageManager.GET_SIGNING_CERTIFICATES
+            fun currentPackage(): PackageInfo? = try {
+                packages.getPackageInfo(app.packageName, flags)
+            } catch (_: PackageManager.NameNotFoundException) {
+                null
+            }
+            return PanelUpdates(
+                feed = {
+                    val current = requireNotNull(currentPackage())
+                    val identity = requireNotNull(current.identity())
+                    val key = publicKey(BuildConfig.PREVIEW_PUBLIC_KEY_B64)
+                    val abi = detectPreviewAbi(current.applicationInfo?.nativeLibraryDir, Build.SUPPORTED_ABIS)
+                    PreviewFeed(key, identity, Build.VERSION.SDK_INT, abi)
+                },
+                directory = { app.cacheDir.resolve("updates") },
+                inspect = { file ->
+                    val current = currentPackage()
+                    val abi = detectPreviewAbi(current?.applicationInfo?.nativeLibraryDir, Build.SUPPORTED_ABIS)
+                    if (abi == null) null
+                    else packages.getPackageArchiveInfo(file.absolutePath, flags)
+                        ?.identity()
+                        ?.takeIf { supportsAbi(file, abi.abi) }
+                }
+            )
+        }
+
+        internal fun disabled(context: Context): PanelUpdates {
+            val app = context.applicationContext
+            return PanelUpdates({ null }, { app.cacheDir.resolve("updates") }, { null })
+        }
     }
 }
 
@@ -173,18 +211,21 @@ internal fun File.verifiedCopy(offer: UpdateOffer, write: (ByteArray, Int) -> Un
 private fun PackageInfo.identity(): AppIdentity? {
     val info = applicationInfo ?: return null
     if (info.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 || !splitNames.isNullOrEmpty()) return null
-    val certificate = signingInfo?.apkContentsSigners?.singleOrNull() ?: return null
-    val signer = MessageDigest.getInstance("SHA-256").digest(certificate.toByteArray()).hex()
+    val certBytes = signingInfo?.apkContentsSigners?.singleOrNull()?.toByteArray() ?: return null
+    val signer = MessageDigest.getInstance("SHA-256").digest(certBytes).hex()
     return AppIdentity(packageName, versionName ?: return null, longVersionCode, signer, info.minSdkVersion)
 }
 
-internal fun supportsArm64(file: File): Boolean = ZipFile(file).use { archive ->
+internal fun supportsAbi(file: File, abi: String): Boolean = ZipFile(file).use { archive ->
     var hasNative = false
+    val prefix = "lib/$abi/"
     for (entry in archive.entries()) {
         if (entry.name.startsWith("lib/") && entry.name.endsWith(".so")) {
-            if (entry.name.startsWith("lib/arm64-v8a/")) return@use true
+            if (entry.name.startsWith(prefix)) return@use true
             hasNative = true
         }
     }
     !hasNative
 }
+
+internal fun supportsArm64(file: File): Boolean = supportsAbi(file, "arm64-v8a")

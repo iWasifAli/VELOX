@@ -27,7 +27,7 @@ adb shell am start -n work.velox.launcher/.MainActivity
 
 **Keep the vehicle stationary throughout testing.** Use the separate **VELOX · Parked Test** app on Android 10 or newer with a 64-bit ARM operating system, 2 GB or more of RAM and OpenGL ES 3.0. These are minimum targets. No aftermarket panel is qualified for driving.
 
-The evaluation package uses `work.velox.launcher.preview` and a separate signing certificate. It launches from Apps and leaves Home selection unchanged. Stable updates and account linking are disabled. The [preview manifest](app/src/parked/AndroidManifest.xml) removes installer permissions. Local settings and profiles stay separate. Uninstalling the preview removes its app data.
+The evaluation package uses `work.velox.launcher.preview` and a separate signing certificate. It launches from Apps and leaves Home selection unchanged. Stable updates and account linking are disabled. The [preview manifest](app/src/parked/AndroidManifest.xml) allows user-confirmed installation and removes unattended update permission. Local settings and profiles stay separate. Uninstalling the preview removes its app data.
 
 From `android/` with production settings unset, build an unsigned test package using the following command.
 
@@ -37,7 +37,7 @@ From `android/` with production settings unset, build an unsigned test package u
   :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
 ```
 
-To update alpha.1 in place, keep the same application ID and sign alpha.2 with the original preview key. Use [the parked release instructions](../tools/release/README.md#parked-evaluation) before distribution. The explicit component for a signed test installation is `work.velox.launcher.preview/work.velox.launcher.MainActivity`.
+The old preview signing key is unavailable. Save needed data before removing alpha.1 and installing the new preview. Later signed previews use [automatic preview checks](UPDATES.md). Use [the parked release instructions](../tools/release/README.md#parked-evaluation) before distribution. The explicit component for a signed test installation is `work.velox.launcher.preview/work.velox.launcher.MainActivity`.
 
 ## First drive through the interface
 

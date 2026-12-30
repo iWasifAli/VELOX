@@ -29,6 +29,31 @@ internal fun InputStream.chunks(limit: Long, write: (ByteArray, Int) -> Unit) {
     }
 }
 
+internal const val PREVIEW_DISCOVERY_URL = "https://velox-sepia-pi.vercel.app/api/preview"
+internal const val MAX_PREVIEW_TAG_BYTES = 100
+
+internal object PreviewDiscovery : Assets {
+    internal fun trusted(uri: URI) = uri.toString() == PREVIEW_DISCOVERY_URL
+
+    override suspend fun read(url: String, consume: (InputStream) -> Unit) {
+        val uri = URI.create(url)
+        require(trusted(uri))
+        val connection = uri.toURL().openConnection() as HttpsURLConnection
+        connection.readCancellable {
+            connection.requestMethod = "GET"
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            connection.setRequestProperty("User-Agent", "VELOX-Update")
+            connection.setRequestProperty("Cache-Control", "no-cache")
+            if (connection.responseCode != 200) throw IOException("Preview discovery unavailable")
+            connection.inputStream.use(consume)
+        }
+    }
+}
+
 internal object GitHubAssets : Assets {
     private val hosts = setOf(
         "github.com", "release-assets.githubusercontent.com",

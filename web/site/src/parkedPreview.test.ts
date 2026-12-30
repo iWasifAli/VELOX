@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { previewNotice } from '../tests/previewFixture'
 import { notice } from '../tests/releaseFixture'
-import { parkedPreview } from './parkedPreview'
+import { parkedPreview, previewSigner } from './parkedPreview'
 import { stableRelease } from './stable'
 import metadata from './parked-preview.json'
 
@@ -33,7 +33,8 @@ it('accepts only supported preview names with matching tag URLs', () => {
   for (const version of ['0.1.0-beta.1', '1.0.0-rc.9', '0.1.0-alpha.2', '0.1.0', '0.1.0-beta.0',
     '0.1.0-beta.01', '0.1.0-beta.100', '0.0.1-alpha.1', '9.1.0-alpha.1']) {
     const url = previewNotice.url.replace(previewNotice.version, version)
-    expect(Boolean(parkedPreview({ ...previewNotice, version, url }))).toBe(
+    expect(parkedPreview({ ...previewNotice, version, url })).toBeNull()
+    expect(Boolean(parkedPreview({ ...previewNotice, version, url, certificateSha256: previewSigner }))).toBe(
       ['0.1.0-beta.1', '1.0.0-rc.9', '0.1.0-alpha.2'].includes(version))
   }
 })

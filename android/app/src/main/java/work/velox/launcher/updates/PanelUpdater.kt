@@ -46,8 +46,25 @@ internal data class UpdateUi(
     val progress: Int? = null
 )
 
-private val configured get() = BuildConfig.UPDATE_PUBLIC_KEY_B64.isNotBlank() &&
-    BuildConfig.ANDROID_SIGNER_SHA256.isNotBlank() && !BuildConfig.DEBUG
+internal enum class UpdateChannel { Disabled, Stable, Preview }
+
+internal fun resolveUpdateChannel(
+    debug: Boolean,
+    parkedPreview: Boolean,
+    publicKeyB64: String,
+    signerSha256: String
+): UpdateChannel = when {
+    debug -> UpdateChannel.Disabled
+    parkedPreview -> UpdateChannel.Preview
+    publicKeyB64.isNotBlank() && signerSha256.isNotBlank() -> UpdateChannel.Stable
+    else -> UpdateChannel.Disabled
+}
+
+private val channel get() = resolveUpdateChannel(
+    BuildConfig.DEBUG, BuildConfig.PARKED_PREVIEW,
+    BuildConfig.UPDATE_PUBLIC_KEY_B64, BuildConfig.ANDROID_SIGNER_SHA256
+)
+private val configured get() = channel != UpdateChannel.Disabled
 
 object PanelUpdater {
     private var instance: UpdateController? = null
@@ -84,9 +101,13 @@ internal suspend fun retryAfterPolicyChange(
 }
 
 internal class UpdateController(private val app: Context) {
-    private val client = PanelUpdates.create(
-        app, BuildConfig.UPDATE_REPOSITORY, BuildConfig.UPDATE_PUBLIC_KEY_B64, BuildConfig.ANDROID_SIGNER_SHA256
-    )
+    private val client = when (channel) {
+        UpdateChannel.Preview -> PanelUpdates.createPreview(app)
+        UpdateChannel.Stable -> PanelUpdates.create(
+            app, BuildConfig.UPDATE_REPOSITORY, BuildConfig.UPDATE_PUBLIC_KEY_B64, BuildConfig.ANDROID_SIGNER_SHA256
+        )
+        UpdateChannel.Disabled -> PanelUpdates.disabled(app)
+    }
     private val prefs = app.getSharedPreferences("stable_updates", Context.MODE_PRIVATE)
     private val network = app.getSystemService(ConnectivityManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -111,7 +132,7 @@ internal class UpdateController(private val app: Context) {
         },
         if (configured) null else UpdateStatus.Disabled
     ))
-    val installer = PrivateInstaller(app, client, prefs, ::report)
+    val installer = PrivateInstaller(app, client, prefs, ::report, allowUnattended = channel == UpdateChannel.Stable)
     init {
         installer.reconcile()
     }

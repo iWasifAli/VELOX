@@ -101,7 +101,7 @@ const faq = [
   ],
   [
     'How will I install updates?',
-    (preview ? 'The evaluation APK is separate and gets no stable updates. For stable releases, follow these steps. ' : '') +
+    (preview ? 'Preview builds from alpha.2 receive preview updates only. The original alpha.1 needs manual replacement. ' : '') +
       'Install the first signed APK while parked. VELOX checks again when you reconnect and downloads eligible updates by default. Approve the restart in Settings → App updates and approve any Android prompts.',
   ],
   [

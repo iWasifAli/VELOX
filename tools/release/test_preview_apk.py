@@ -1,5 +1,7 @@
 """Offline preview identity, ordering and publication tests."""
+import base64
 import hashlib
+import subprocess
 import json
 from pathlib import Path
 import tempfile
@@ -15,7 +17,8 @@ TAG = "v0.1.0-alpha.2"
 BADGING = """package: name='work.velox.launcher.preview' versionCode='2' versionName='0.1.0-alpha.2'
 sdkVersion:'29'
 application-label:'VELOX · Parked Test'
-native-code: 'arm64-v8a'"""
+native-code: 'arm64-v8a'
+uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'"""
 TREE = "E: queries\n  android.intent.category.HOME\nE: application (line=50)\n  work.velox.launcher.preview.TEST"
 
 
@@ -40,10 +43,12 @@ class PreviewTests(unittest.TestCase):
         def inspect(badging=BADGING, tree=TREE):
             preview_apk.check_identity(badging, tree, TAG[1:], 2, "arm64-v8a")
         inspect()
+        with self.assertRaises(ValueError):
+            inspect(BADGING.split("uses-permission")[0])
         for part in (".preview", "Code='2'", "alpha.2", "29", "Parked Test", "arm64-v8a"):
             with self.assertRaises(ValueError):
                 inspect(BADGING.replace(part, "bad"))
-        for extra in ("application-debuggable", " split='base'", "android.permission.REQUEST_INSTALL_PACKAGES",
+        for extra in ("application-debuggable", " split='base'", "android.permission.INSTALL_PACKAGES",
                       "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"):
             with self.assertRaises(ValueError):
                 inspect(BADGING + "\n" + extra)
@@ -65,11 +70,12 @@ class PreviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             files = [root / (n + suffix) for n in preview.APKS.values() for suffix in ("", ".sha256")]
+            files.extend([root / "preview.json", root / "preview.json.sig"])
             for item in files:
                 item.write_bytes(b"fixture")
             assets = [dict(name=f.name, size=7, state="uploaded", digest="sha256:" + preview.digest(f)) for f in files]
             draft = dict(id=3, tag_name=TAG, draft=True, prerelease=True, assets=assets)
-            run.side_effect = ["3", "", "", "", "", json.dumps(draft), ""]
+            run.side_effect = ["3"] + [""] * 6 + [json.dumps(draft), ""]
             release.publish(TAG, preview.REPO, root, preview=True)
             self.assertIn("prerelease=true", run.call_args_list[0].args)
             self.assertIn("make_latest=false", run.call_args.args)
@@ -83,6 +89,12 @@ class PreviewTests(unittest.TestCase):
             files[name] = abi.encode()
             sha = hashlib.sha256(files[name]).hexdigest()
             files[name + ".sha256"] = f"{sha}  {name}\n".encode()
+        if tag != preview.ALPHA1:
+            with tempfile.TemporaryDirectory() as folder:
+                for name, data in files.items():
+                    (Path(folder) / name).write_bytes(data)
+                files["preview.json"] = preview.notice(tag, Path(folder))
+            files["preview.json.sig"] = b"fixture"
         for name, data in files.items():
             assets.append(dict(name=name, size=len(data), state="uploaded",
                                digest="sha256:" + hashlib.sha256(data).hexdigest(),
@@ -90,10 +102,10 @@ class PreviewTests(unittest.TestCase):
         return files, dict(tag_name=tag, html_url=f"{base}/tag/{tag}", published_at="2026-12-30",
                            draft=False, prerelease=True, assets=assets)
 
-    def read_public(self, files, row, tag=TAG, signer=preview.PIN):
+    def read_public(self, files, row, tag=TAG, signer=None):
         def command(*args):
             if args[0] == "apksigner":
-                return f"Signer #1 certificate SHA-256 digest: {signer}"
+                return f"Signer #1 certificate SHA-256 digest: {signer or preview.certificate(tag)}"
             if "-o" in args:
                 target = Path(args[args.index("-o")+1])
                 self.assertEqual(args[-1], f"https://github.com/{preview.REPO}/releases/download/{tag}/{target.name}")
@@ -107,19 +119,45 @@ class PreviewTests(unittest.TestCase):
             return result
 
     def test_verified_abi_set_and_site_metadata(self):
-        for tag, count in [(preview.ALPHA1, 2), (TAG, 4), ("v0.1.1-alpha.1", 4)]:
+        for tag, count in [(preview.ALPHA1, 2), (TAG, 6), ("v0.1.1-alpha.1", 6)]:
             files, row = self.public_fixture(tag)
             self.assertEqual(len(files), count)
             result = self.read_public(files, row, tag)
             expected = {}
             if tag != preview.ALPHA1:
                 data = files["velox-preview-x86_64.apk"]
-                expected = dict(size=len(data), sha=hashlib.sha256(data).hexdigest())
+                expected = dict(size=len(data), sha=hashlib.sha256(data).hexdigest(),
+                                notice=hashlib.sha256(files["preview.json"]).hexdigest(),
+                                signature=hashlib.sha256(files["preview.json.sig"]).hexdigest())
             self.assertEqual(result["emulator"], expected)
             self.assertEqual(result["arm"], dict(version=tag[1:], packageName="work.velox.launcher.preview",
-                             url=row["assets"][0]["browser_download_url"], certificateSha256=preview.PIN,
+                             url=row["assets"][0]["browser_download_url"], certificateSha256=preview.certificate(tag),
                              sha256=hashlib.sha256(files["velox-preview.apk"]).hexdigest(),
                              sizeBytes=len(files["velox-preview.apk"])))
+
+    def test_preview_notice_binds_both_architectures_and_requires_its_own_key(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            for abi, filename in preview.APKS.items():
+                (folder / filename).write_bytes(abi.encode())
+            private = release.command("openssl", "genrsa", "2048").encode()
+            public = subprocess.check_output(["openssl", "pkey", "-pubout"], input=private)
+            pin = folder / "public.b64"
+            pin.write_bytes(base64.b64encode(public))
+            with patch.object(preview_apk, "PUBLIC_KEY", pin), patch.dict("os.environ", clear=False) as env:
+                env["PREVIEW_UPDATE_PRIVATE_KEY_B64"] = ""
+                with self.assertRaises(ValueError):
+                    preview.check_notice(TAG, folder, sign=True)
+                env["PREVIEW_UPDATE_PRIVATE_KEY_B64"] = base64.b64encode(private).decode()
+                preview.check_notice(TAG, folder, sign=True)
+                preview.check_notice(TAG, folder)
+                sig = folder / "preview.json.sig"
+                sig.write_bytes(bytes(sig.stat().st_size))
+                with self.assertRaises(subprocess.CalledProcessError):
+                    preview.check_notice(TAG, folder)
+                (folder / preview.APKS["x86_64"]).write_bytes(b"changed")
+                with self.assertRaises(ValueError):
+                    preview.check_notice(TAG, folder)
 
     def test_reject_incomplete_or_modified_publication(self):
         files, row = self.public_fixture()
@@ -169,3 +207,39 @@ class PreviewTests(unittest.TestCase):
                                     ("v0.999.999-rc.99", "v1.0.0-alpha.1")]:
             run.return_value = previous
             self.assertEqual(preview.next_candidate(), candidate)
+
+    @patch.dict("os.environ", GITHUB_REF="refs/heads/main", GITHUB_EVENT_NAME="push", GITHUB_SHA="commit")
+    @patch("preview.command")
+    def test_reservation_requires_ancestry_and_never_moves_a_tag(self, run):
+        target = "v0.1.0-alpha.3"
+        calls = ["commit", TAG, "prior", "prior"]
+        run.side_effect = [*calls, "", ""]
+        preview.candidate(target, reserve=True)
+        self.assertIn("sha=commit", run.call_args.args)
+        self.assertIn("ref=refs/tags/" + target, run.call_args.args)
+        run.side_effect = [*calls, "commit\trefs/tags/" + target]
+        preview.candidate(target, reserve=True)
+        self.assertIn("ls-remote", run.call_args.args)
+        for responses in [["wrong"], ["commit", target], ["commit", TAG, "commit"],
+                          ["commit", TAG, "prior", "unrelated"], [*calls, "other\trefs/tags/" + target]]:
+            run.side_effect = responses
+            with self.assertRaises(ValueError):
+                preview.candidate(target, reserve=True)
+        for ref in ("refs/tags/" + target, "refs/heads/topic"):
+            with patch.dict("os.environ", GITHUB_REF=ref), self.assertRaises(ValueError):
+                preview.candidate(target, reserve=True)
+
+    @patch("preview.time.sleep")
+    @patch("preview.command")
+    def test_push_order_waits_for_missing_running_and_indirect_predecessors(self, run, sleep):
+        before = "a" * 40
+        run.side_effect = ["missing", "in_progress", "completed", "ancestor\nnewer", before + "\nancestor",
+                           "completed", "newer", before + "\nancestor"]
+        preview.wait_for_predecessor(before)
+        self.assertEqual(sleep.call_count, 3)
+        self.assertIn("head_sha=" + before, run.call_args_list[0].args[2])
+        run.side_effect = ["missing"] * 11
+        with self.assertRaisesRegex(ValueError, "Missing prior preview"):
+            preview.wait_for_predecessor(before)
+        with self.assertRaises(ValueError):
+            preview.wait_for_predecessor("0" * 40)

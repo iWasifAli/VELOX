@@ -14,7 +14,8 @@ from zipfile import ZipFile
 import native
 
 PREVIEW_APKS = {"arm64-v8a": "velox-preview.apk", "x86_64": "velox-preview-x86_64.apk"}
-PREVIEW_PIN = "24e23208e9f7c9b35d10dcd3df7e4283fde369877d7fcf96173bb94e99a6eea0"
+PREVIEW_PIN = "d9ec2228eb1c6c37f7958f333bd937321cb42c04842571f2d2ccf9f9f69e8092"
+LEGACY_PIN = "24e23208e9f7c9b35d10dcd3df7e4283fde369877d7fcf96173bb94e99a6eea0"
 
 
 def require(ok, message):
@@ -204,7 +205,7 @@ def sign_apk(unsigned, apk, pin):
 def sign(tag, repo, unsigned, out):
     package = required("PACKAGE_NAME")
     pin = required("ANDROID_SIGNER_SHA256").lower()
-    require(pin != PREVIEW_PIN, "Preview signer cannot sign stable builds")
+    require(pin not in (PREVIEW_PIN, LEGACY_PIN), "Preview signer cannot sign stable builds")
     inspect(unsigned, package, tag, repo)
     out.mkdir(mode=0o700)
     apk = out / "velox.apk"
@@ -225,9 +226,12 @@ def publish(tag, repo, out, *, preview=False):
         preview_version(tag)
         guard(tag, repo, preview=True)
         assets = [out / (n + suffix) for n in PREVIEW_APKS.values() for suffix in ("", ".sha256")]
+        assets.extend([out / "preview.json", out / "preview.json.sig"])
         notes = ("Public test prerelease for parked evaluation only. No qualified panels. "
                  "Android 10+, work.velox.launcher.preview. No Home role or stable updates. "
-                 "Use velox-preview.apk for ARM64, x86_64 only for the emulator.")
+                 "Use velox-preview.apk for ARM64, x86_64 only for the emulator. "
+                 "New preview certificate since alpha.1. Save local data before removing a legacy install. "
+                 "Future preview updates download automatically by default. Approve restart in App updates.")
         options = ["-F", "prerelease=true", "-f", "body=" + notes]
     else:
         version(tag)

@@ -74,9 +74,7 @@ data class PanelFacts(
                 false -> Access.Unsupported
                 true -> if (microphone) Access.Direct else Access.Permission
             }, "Requires a microphone and Android on-device speech or the optional English fallback in Settings. Availability depends on memory."),
-            if (parkedPreview) Capability("Update installation", Access.Unsupported,
-                "The parked test does not receive stable updates.")
-            else Capability("Update installation", when (installer) {
+            Capability("Update installation", when (installer) {
                 null -> Access.Unknown
                 false -> Access.Permission
                 true -> Access.Handoff

@@ -21,7 +21,8 @@ internal class PrivateInstaller(
     private val app: Context,
     private val client: PanelUpdates,
     private val prefs: SharedPreferences,
-    private val report: (String) -> Unit
+    private val report: (String) -> Unit,
+    private val allowUnattended: Boolean
 ) {
     private val installer get() = app.packageManager.packageInstaller
     private val action = "${app.packageName}.INSTALL_RESULT"
@@ -86,7 +87,7 @@ internal class PrivateInstaller(
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                 params.setAppPackageName(app.packageName)
                 params.setSize(offer.apkSizeBytes)
-                if (Build.VERSION.SDK_INT >= 31) {
+                if (Build.VERSION.SDK_INT >= 31 && allowUnattended) {
                     params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
                 }
                 id = installer.createSession(params)

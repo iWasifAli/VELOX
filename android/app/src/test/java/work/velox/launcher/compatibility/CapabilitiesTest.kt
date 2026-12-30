@@ -27,7 +27,7 @@ class CapabilitiesTest {
     @Test fun parkedPreviewNeverOffersHomeOrStableUpdatesEvenWithAndroidPermission() {
         val preview = panel.copy(parkedPreview = true, installer = true)
         assertEquals(Access.Unsupported, preview.access("Home selection"))
-        assertEquals(Access.Unsupported, preview.access("Update installation"))
+        assertEquals(Access.Handoff, preview.access("Update installation"))
         assertEquals(Access.Handoff, preview.access("Navigation"))
     }
 

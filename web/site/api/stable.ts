@@ -101,6 +101,10 @@ export async function currentRelease(env: NodeJS.ProcessEnv) {
 export async function publicRelease(env: NodeJS.ProcessEnv) {
   const stable = await currentRelease(env)
   if (stable) return stable
+  return currentPreview(env)
+}
+
+export async function currentPreview(env: NodeJS.ProcessEnv) {
   if (env.VERCEL_ENV !== 'production' || !Object.keys(metadata).length) return { preview: null }
   const preview = parkedPreview(metadata)
   check(preview)
@@ -117,14 +121,23 @@ export async function publicRelease(env: NodeJS.ProcessEnv) {
 type Asset = { name: string; browser_download_url: string; digest: string; size: number; state: string }
 
 export function verifyPreviewAssets(preview: NonNullable<ReturnType<typeof parkedPreview>>, assets: Asset[],
-  emulator: { sha?: string; size?: number }) {
+  emulator: { sha?: string; size?: number; notice?: string; signature?: string }) {
   const files = preview.name === '0.1.0-alpha.1' ? ['velox-preview.apk'] : ['velox-preview.apk', 'velox-preview-x86_64.apk']
-  check(assets.length === files.length * 2)
+  check(assets.length === (files.length === 1 ? 2 : 6))
   function asset(name: string) {
     const matches = assets.filter(item => item.name === name)
     check(matches.length === 1 && matches[0].state === 'uploaded' &&
       matches[0].browser_download_url === releases + '/download/v' + preview.name + '/' + name)
     return matches[0]
+  }
+  if (files.length === 2) {
+    for (const [name, sha, max] of [
+      ['preview.json', emulator.notice, 16384], ['preview.json.sig', emulator.signature, 1024],
+    ] as const) {
+      const file = asset(name)
+      check(sha && digest.test(sha) && file.digest === 'sha256:' + sha &&
+        Number.isInteger(file.size) && file.size > 0 && file.size <= max)
+    }
   }
   for (const name of files) {
     const apk = asset(name)

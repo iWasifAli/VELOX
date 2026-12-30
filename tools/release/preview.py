@@ -1,9 +1,12 @@
 """Build metadata only from the actual, anonymously downloadable signed preview."""
+import base64
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 import tempfile
+import time
 
 import preview_apk
 import release
@@ -23,9 +26,43 @@ def digest(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
+def certificate(tag):
+    return release.LEGACY_PIN if tag == ALPHA1 else PIN
+
+
+def notice(tag, folder):
+    name, code = preview_version(tag)
+    require(tag != ALPHA1, "Legacy previews cannot use this feed")
+    arm = folder / APKS["arm64-v8a"]
+    emulator = folder / APKS["x86_64"]
+    base = f"https://github.com/{REPO}/releases"
+    doc = dict(schemaVersion=1, channel="preview", rolloutPercent=100,
+               versionName=name, versionCode=code, packageName=preview_apk.PREVIEW_PACKAGE,
+               minSdk=29, signerSha256=PIN, apkSizeBytes=arm.stat().st_size, apkSha256=digest(arm),
+               emulatorSizeBytes=emulator.stat().st_size, emulatorSha256=digest(emulator),
+               apkUrl=f"{base}/download/{tag}/{arm.name}", releaseNotesUrl=f"{base}/tag/{tag}")
+    return (json.dumps(doc, sort_keys=True, indent=2) + "\n").encode("ascii")
+
+
+def check_notice(tag, folder, *, sign=False):
+    doc = folder / "preview.json"
+    expected = notice(tag, folder)
+    with tempfile.TemporaryDirectory() as tmp:
+        public = Path(tmp) / "public.pem"
+        public.write_bytes(base64.b64decode(preview_apk.PUBLIC_KEY.read_text().strip(), validate=True))
+        if sign:
+            doc.write_bytes(expected)
+            key = Path(tmp) / "private.pem"
+            key.write_bytes(base64.b64decode(required("PREVIEW_UPDATE_PRIVATE_KEY_B64"), validate=True))
+            release.sign_manifest(doc, key, public)
+        else:
+            require(doc.read_bytes() == expected, "Preview feed does not match both APKs")
+            command("openssl", "dgst", "-sha256", "-verify", public, "-signature", folder / "preview.json.sig", doc)
+
+
 def verify(apk, tag, abi):
     preview_apk.inspect(apk, *preview_version(tag), abi)
-    release.check_signer(command("apksigner", "verify", "--verbose", "--print-certs", apk), PIN)
+    release.check_signer(command("apksigner", "verify", "--verbose", "--print-certs", apk), certificate(tag))
 
 
 def check_public(row, tag, expected):
@@ -52,7 +89,11 @@ def latest():
 
 
 def next_candidate():
-    prefix, sequence = latest().rsplit(".", 1)
+    return following(latest())
+
+
+def following(previous):
+    prefix, sequence = previous.rsplit(".", 1)
     if sequence != "99":
         return f"{prefix}.{int(sequence) + 1}"
     base, stage = prefix.split("-")
@@ -62,6 +103,47 @@ def next_candidate():
     candidate = base + "-" + {"alpha": "beta", "beta": "rc", "rc": "alpha"}[stage] + ".1"
     preview_version(candidate)
     return candidate
+
+
+def wait_for_predecessor(before):
+    # A scheduler can start the newer run first. Wait for the actual push chain
+    # before selecting a version, outside the signing job's concurrency group.
+    require(re.fullmatch("[0-9a-f]{40}", before) and before != "0" * 40, "Missing prior main SHA")
+    runs = f"repos/{REPO}/actions/workflows/preview.yml/runs?event=push&branch=main"
+    for attempt in range(480):
+        status = command("gh", "api", f"{runs}&head_sha={before}", "--jq",
+                         ".workflow_runs[0].status // \"missing\"")
+        if status == "completed":
+            # A cancelled or failed predecessor may itself have been waiting.
+            pending = command("gh", "api", "--paginate", runs + "&per_page=100", "--jq",
+                              '.workflow_runs[] | select(.status != "completed") | .head_sha')
+            if not pending or not set(pending.splitlines()).intersection(
+                    command("git", "rev-list", before).splitlines()):
+                return
+        require(status != "missing" or attempt < 10, "Missing prior preview run. Inspect main push history.")
+        time.sleep(30)
+    raise ValueError("Prior preview runs still active. Rerun when complete.")
+
+
+def candidate(tag, reserve=False):
+    require(required("GITHUB_REF") == "refs/heads/main" and required("GITHUB_EVENT_NAME") == "push",
+            "Only main pushes may create preview tags")
+    sha = required("GITHUB_SHA")
+    require(command("git", "rev-parse", "HEAD") == sha, "Unexpected checkout")
+    previous = latest()
+    require(tag == following(previous), "Preview changed during build")
+    if previous != ALPHA1:
+        prior = command("git", "rev-parse", f"refs/tags/{previous}^{{commit}}")
+        require(prior != sha and command("git", "merge-base", prior, sha) == prior,
+                "Commit already published or older than the previous preview")
+    if reserve:
+        ref = f"refs/tags/{tag}"
+        existing = command("git", "ls-remote", "--refs", "origin", ref)
+        if existing:
+            require(existing == f"{sha}\t{ref}", "Reserved tag points to another commit")
+        else:
+            command("gh", "api", f"repos/{REPO}/git/refs", "--method", "POST",
+                    "-f", f"ref={ref}", "-f", f"sha={sha}", "--silent")
 
 
 def site(pinned):
@@ -97,21 +179,32 @@ def metadata(tag):
             require(sidecar.read_bytes() == f"{sha}  {filename}\n".encode("ascii"), "Bad public checksum")
             expected[filename] = (apk.stat().st_size, sha)
             expected[sidecar.name] = (sidecar.stat().st_size, digest(sidecar))
-        row = json.loads(command("curl", "-q", "-fsS", "--max-filesize", "262144", "--max-time", "30",
-                                 f"https://api.github.com/repos/{REPO}/releases/tags/{tag}"))
+        if tag != ALPHA1:
+            for filename, limit in [("preview.json", 16384), ("preview.json.sig", 1024)]:
+                path = root / filename
+                command("curl", "-q", "-fsSL", "--proto", "=https", "--max-time", "30", "--retry", "3",
+                        "--max-filesize", str(limit), "-o", path, f"{base}/download/{tag}/{filename}")
+                expected[filename] = (path.stat().st_size, digest(path))
+            check_notice(tag, root)
+        # Keep file downloads anonymous. Avoid GitHub's shared-IP metadata limit on CI runners.
+        row = json.loads(command("gh", "api", f"repos/{REPO}/releases/tags/{tag}"))
         check_public(row, tag, expected)
         arm_size, arm_sha = expected[APKS["arm64-v8a"]]
         arm = dict(version=name, packageName=preview_apk.PREVIEW_PACKAGE,
                     url=f"{base}/download/{tag}/{APKS['arm64-v8a']}",
-                    sha256=arm_sha, certificateSha256=PIN, sizeBytes=arm_size)
+                    sha256=arm_sha, certificateSha256=certificate(tag), sizeBytes=arm_size)
         emulator = {}
         if tag != ALPHA1:
             size, sha = expected[APKS["x86_64"]]
-            emulator = dict(size=size, sha=sha)
+            emulator = dict(size=size, sha=sha, notice=expected["preview.json"][1],
+                            signature=expected["preview.json.sig"][1])
         return dict(arm=arm, emulator=emulator)
 
 
 def main(task, tag=None):
+    if task == "wait":
+        wait_for_predecessor(tag)
+        return
     if task == "next":
         print(next_candidate())
         return
@@ -131,6 +224,9 @@ def main(task, tag=None):
         print(json.dumps(metadata(tag)["arm"], indent=2))
         return
     require(required("GITHUB_REPOSITORY") == REPO, "Unexpected repository")
+    if task in ("candidate", "reserve"):
+        candidate(tag, reserve=task == "reserve")
+        return
     if task == "guard":
         release.guard(tag, REPO, preview=True)
         return
@@ -152,6 +248,8 @@ def main(task, tag=None):
             checksum.write_bytes(f"{digest(apk)}  {filename}\n".encode("ascii"))
         else:
             raise ValueError("Unknown preview task")
+    if task in ("sign", "publish"):
+        check_notice(tag, out, sign=task == "sign")
     if task == "publish":
         release.publish(tag, REPO, out, preview=True)
 

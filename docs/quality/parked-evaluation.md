@@ -1,13 +1,15 @@
 # VELOX parked evaluation
 
-[Download the signed test APK](https://iwasifali.github.io/VELOX/download/) · [View the prerelease and checksums](https://github.com/iWasifAli/VELOX/releases/tag/v0.1.0-alpha.1)
+[Download the signed test APK](https://velox-sepia-pi.vercel.app/download) · [View the prerelease and checksums](https://github.com/iWasifAli/VELOX/releases)
 
 **Keep the car parked throughout the evaluation.** Leave the factory launcher, warnings and camera available. Exit VELOX before driving. No head unit has passed driving qualification. Skip the installation if the panel requires a firmware change or disabling a safety control.
 
 ## Install and open
 
+The signing key changed after alpha.1. Save needed local data before removing a legacy version. Android clears the preview's data on removal. New builds check for [preview updates](../../android/UPDATES.md) automatically by default.
+
 1. Check Android Settings for Android 10 or newer, a 64-bit ARM operating system, at least 2 GB of RAM and OpenGL ES 3.0. Some head units have 64-bit processors with a 32-bit Android installation. Those cannot install this build.
-2. Save `velox-preview.apk` from the download page. Compare the file size, SHA-256 and signing certificate with the values on the [release](https://github.com/iWasifAli/VELOX/releases/tag/v0.1.0-alpha.1). For desktop verification, save the checksum file alongside it and use the commands below with [Android Build Tools](https://developer.android.com/tools/apksigner).
+2. Save `velox-preview.apk` from the download page. Compare the file size, SHA-256 and signing certificate with the values on the [release](https://github.com/iWasifAli/VELOX/releases). For desktop verification, save the checksum file alongside it and use the commands below with [Android Build Tools](https://developer.android.com/tools/apksigner).
 3. Open the APK from Files. Allow installation from that source only if you trust it. Remove the permission afterward. Do not override an integrity or signature warning.
 4. Open **VELOX · Parked Test** from Apps. The package is `work.velox.launcher.preview`. Your existing Home app stays selected. The test uses its own local data and gets no production updates.
 

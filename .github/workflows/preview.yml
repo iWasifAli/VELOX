@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [main]
-    paths: ['.github/workflows/preview.yml', 'tools/release/**', 'android/app/build.gradle.kts']
+    paths: ['.github/workflows/preview.yml', 'tools/release/**', 'android/**', 'assets/vehicles/**', 'web/site/public/models/**']
 
 permissions:
   contents: read
@@ -23,22 +23,31 @@ jobs:
   build:
     if: github.event_name != 'push' || (github.ref == 'refs/heads/main' && !github.event.deleted) || (github.event.created && !github.event.deleted && !github.event.forced)
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     env:
       TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || '' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Calculate the next unsigned candidate without creating a tag
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ github.event.before }}
         run: |
+          python3 tools/release/preview.py wait "$PREVIOUS"
           candidate=$(python3 tools/release/preview.py next)
           echo "TAG=$candidate" >> "$GITHUB_ENV"
-          echo "Unsigned rehearsal only. Next candidate $candidate" >> "$GITHUB_STEP_SUMMARY"
+          echo "Next preview candidate $candidate" >> "$GITHUB_STEP_SUMMARY"
       - name: Check tooling and preview version
+        id: version
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
@@ -57,6 +66,7 @@ jobs:
             echo "TAG=$TAG" >> "$GITHUB_ENV"
           fi
           python3 tools/release/preview.py version "$TAG" >> "$GITHUB_ENV"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - name: Test and assemble both unsigned parked APKs
         run: |
           python3 -m unittest discover -s tools/release
@@ -73,7 +83,7 @@ jobs:
         if: github.event_name != 'push'
         run: python3 tools/release/smoke.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: github.event_name == 'push' && github.ref_type == 'tag'
+        if: github.event_name == 'push'
         with:
           name: unsigned-preview
           path: ${{ runner.temp }}/unsigned/*.apk
@@ -81,15 +91,43 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  publish:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+  checks:
     needs: build
-    environment: android-preview
+    if: github.event_name == 'push'
     permissions:
-      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Wait for the matching main website, Android and API runs
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for workflow in main.yml backend.yml; do
+            id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --event push \
+              --branch main --commit "$GITHUB_SHA" --limit 1 --json databaseId --jq '.[0].databaseId')
+            [[ "$id" =~ ^[0-9]+$ ]]
+            while true; do
+              state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '.conclusion // "waiting"')
+              echo "$workflow $id $state"
+              [[ "$state" == waiting ]] || break
+              sleep 30
+            done
+            [[ "$state" == success ]]
+          done
+
+  publish:
+    if: github.event_name == 'push'
+    needs: [build, checks]
     concurrency:
       group: velox-preview-publication
       cancel-in-progress: false
+    environment: ${{ github.ref == 'refs/heads/main' && 'android-preview-main' || 'android-preview' }}
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -102,7 +140,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
-          python3 tools/release/preview.py guard
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            python3 tools/release/preview.py candidate "$TAG"
+          else
+            [[ "$GITHUB_REF_NAME" == "$TAG" ]]
+            python3 tools/release/preview.py guard "$TAG"
+          fi
           bin="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
           if [[ ! -x "$bin/apksigner" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BUILD_TOOLS"
@@ -114,20 +157,28 @@ jobs:
         with:
           name: unsigned-preview
           path: ${{ runner.temp }}/unsigned
-      - run: python3 tools/release/preview.py inspect
+      - run: python3 tools/release/preview.py inspect "$TAG"
       - name: Sign only with the pinned preview identity
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: python3 tools/release/preview.py sign
+          PREVIEW_UPDATE_PRIVATE_KEY_B64: ${{ secrets.PREVIEW_UPDATE_PRIVATE_KEY_B64 }}
+        run: python3 tools/release/preview.py sign "$TAG"
+      - name: Reserve the verified version at this exact main commit
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release/preview.py reserve "$TAG"
       - name: Publish the verified prerelease without updating Latest
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/release/preview.py publish
+        run: python3 tools/release/preview.py publish "$TAG"
       - name: Verify anonymous download and prepare website review
-        run: python3 tools/release/preview.py metadata > "$RUNNER_TEMP/parked-preview.json"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release/preview.py metadata "$TAG" > "$RUNNER_TEMP/parked-preview.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: reviewed-download-candidate

@@ -78,7 +78,7 @@ private fun ToolGrid(s: Screen, cockpit: Cockpit) {
             add(Tool("Welcome and setup", Symbol.Driver, Page.Welcome))
         }
         add(Tool("Panel check", Symbol.Controls, Page.PanelCheck))
-        if (!BuildConfig.PARKED_PREVIEW) add(Tool("App updates", Symbol.Apps, Page.Updates))
+        add(Tool("App updates", Symbol.Apps, Page.Updates))
     }
     val c = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth()) {

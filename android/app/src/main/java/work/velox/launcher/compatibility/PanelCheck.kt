@@ -75,7 +75,7 @@ private fun inspect(context: Context): Inspection {
             Build.VERSION.SDK_INT >= 31 &&
             SpeechRecognizer.isOnDeviceRecognitionAvailable(context) },
         microphone = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
-        installer = if (BuildConfig.PARKED_PREVIEW) null else probe { pm.canRequestPackageInstalls() },
+        installer = probe { pm.canRequestPackageInstalls() },
         pairedAccess = pairedAccess(context),
         phones = PhoneStatus(when {
             !PhoneBridge(context).supported -> Access.Unknown

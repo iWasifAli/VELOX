@@ -98,6 +98,12 @@ function ParkedOffer({ offer }: { offer: Offer }) {
       <p>{offer.name === '0.1.0-alpha.1'
         ? 'This older build waits for a stationary GPS fix before opening Settings.'
         : 'Apps, Settings and the garage open without GPS or a parking prompt. Android restrictions still apply.'}</p>
+      {offer.name !== '0.1.0-alpha.1' && <p>
+        New signing certificate from alpha.2. If you have alpha.1 or a build signed with the old key,
+        save any data you need before uninstalling it. Uninstalling erases local profiles and settings.
+        Later previews download automatically by default. Approve the restart in Settings → App updates
+        and follow any Android prompts.
+      </p>}
       <h2>Install the preview</h2>
       <ol className="guide">
         <li>Compare the file checksum and signing certificate with the values above.</li>

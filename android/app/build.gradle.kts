@@ -99,6 +99,8 @@ android {
         manifestPlaceholders["homeCategory"] = if (parkedPreview) "work.velox.launcher.preview.TEST"
             else "android.intent.category.HOME"
         buildConfigField("boolean", "PARKED_PREVIEW", parkedPreview.toString())
+        val previewKey = if (parkedPreview) file("preview-public.b64").readText().trim() else ""
+        buildConfigField("String", "PREVIEW_PUBLIC_KEY_B64", "\"$previewKey\"")
         buildConfigField("String", "UPDATE_REPOSITORY", "\"$feedRepo\"")
         buildConfigField("String", "UPDATE_PUBLIC_KEY_B64", "\"$updatePem\"")
         buildConfigField("String", "ANDROID_SIGNER_SHA256", "\"$signerPin\"")

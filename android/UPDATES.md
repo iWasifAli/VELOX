@@ -8,7 +8,13 @@ The first foreground launch each process queues a check. Android WorkManager als
 
 Checks and downloads default to any connection, including mobile hotspots. Drivers can restrict downloads to unmetered networks or turn off automatic checks and downloads. Manual checks remain available. Pausing cancels a transfer and persists across process restarts. Resuming or retrying restarts a partial file from the beginning. A completed package is reused only after verification against the current offer. Low space, network interruption and rejection have separate recovery messages.
 
-## Configure a release
+## Parked previews from alpha.2
+
+The original alpha.1 installer cannot update itself. Its key was lost. Preserve any needed data before uninstalling an old-key build and installing a new-key preview from the [public site](https://velox-sepia-pi.vercel.app/download). Uninstalling erases local profiles and settings. Do not override a signature warning.
+
+New signed previews use the same check schedule and consent controls on a separate channel. The site returns a tag at /api/preview. This is a hint only. The panel verifies the tag-specific preview.json and preview.json.sig on GitHub with the independently pinned preview public key. The signed offer binds both ARM64 and emulator file hashes and sizes, SDK 29, preview package, APK signer and increasing version. Neither the stable feed nor a login is used. Approve a safe restart in Settings → App updates and confirm Android prompts. Preview builds never request unattended installation.
+
+## Configure a stable release
 
 See the [protected release procedure](../tools/release/README.md). Gradle reads these public environment values in the unsigned build job.
 
