@@ -40,6 +40,10 @@ This 1024 × 600 capture shows the native app on a simulated Android 15 panel. T
 
 ## Video demos
 
+[**Watch the 6:56 cockpit tour**](docs/media/velox-tour.mp4) · [Find a chapter](docs/media/cockpit-tour.md) · 31 MB
+
+Follow a driver from first launch through the garage, daily controls, voice assistance, sharing and updates. Android 15 captures and browser sessions show the screens. The tour labels simulated driving and voice requests. Three.js sequences show how the wheels turn with speed.
+
 These two silent recordings show the development website. Select a preview to open the 1280 × 800 MP4.
 
 | [Cockpit themes and day mode](docs/media/cockpit.mp4) | [Vehicle search, orbit and paint](docs/media/garage.mp4) |
