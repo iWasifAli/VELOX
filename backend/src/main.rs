@@ -121,6 +121,15 @@ async fn reserve(tx: &mut Tx<'_>, subject: &str, max: i32, daily: bool) -> Resul
 }
 
 async fn gate(State(app): State<App>, req: Request, next: Next) -> Result<Response> {
+    // These integrations put one-use references in paths. Keep issuance and
+    // redemption off until the hosting gateway and cookie policy are qualified.
+    let path = req.uri().path();
+    if app.vercel
+        && (path.starts_with("/v1/auth/pairing") || path.starts_with("/v1/passenger/"))
+        && env::var("VELOX_INVITATIONS").as_deref() != Ok("enabled")
+    {
+        return Err(Failure::Unavailable);
+    }
     let headers = req.headers();
     let staff = req.uri().path().starts_with("/v1/admin/");
     let expected = if staff {

@@ -82,7 +82,7 @@ class DeploymentTests(unittest.TestCase):
             cargo.write_text('#!/bin/sh\n[ "$*" = "run --quiet --release --locked --bin main -- check-hosting" ] || exit 2\nexit "$STATUS"\n')
             cargo.chmod(0o700)
             for expected, maintenance, status, ok in [
-                ("maintenance", "1", 0, True), ("connected", "", 0, True),
+                ("maintenance", "1", 0, True), ("connected", "", 0, True), ("connected", "0", 0, True),
                 ("connected", "1", 0, False), ("maintenance", "", 0, False),
                 ("unknown", "", 0, False), ("connected", "", 1, False),
             ]:

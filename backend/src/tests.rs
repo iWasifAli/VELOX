@@ -880,3 +880,30 @@ async fn maintenance_exposes_only_liveness_and_declines_customer_traffic() {
         assert_eq!(response.body["code"], "service_unavailable");
     }
 }
+
+#[tokio::test]
+async fn hosted_invitation_routes_fail_closed_until_gateway_review() {
+    let api = router(App {
+        feeds: Default::default(),
+        db: PgPool::connect_lazy("postgres://127.0.0.1/unused").unwrap(),
+        auth: auth::Supabase::new(SITE.to_owned(), "sb_publishable_fixture".into()).unwrap(),
+        vercel: true,
+        origin: HeaderValue::from_static(SITE),
+        admin_origin: None,
+    });
+    for path in [
+        "/v1/auth/pairing/fixture",
+        "/v1/passenger/invitations/fixture",
+    ] {
+        assert_eq!(
+            request(&api, "GET", path, "", Value::Null).await.status,
+            503
+        );
+    }
+    assert_eq!(
+        request(&api, "GET", "/v1/devices", "", Value::Null)
+            .await
+            .status,
+        401
+    );
+}
