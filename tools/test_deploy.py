@@ -41,3 +41,52 @@ class DeploymentTests(unittest.TestCase):
                         VERCEL_ORG_ID="team", VERCEL_PROJECT_ID="project"))
                     self.assertEqual(result.returncode == 0, success, result.stderr)
                     self.assertEqual(log.read_text().splitlines() if log.exists() else [], calls)
+
+    def test_api_promotion_requires_the_expected_public_state(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, script in {
+                "gh": 'echo "$GITHUB_SHA"',
+                "vercel": 'echo "$1" >> calls; echo "$RESULT"',
+                "curl": 'case "$*" in */health) echo "$LIVE";; */ready) echo "$READY";; *) exit 1;; esac',
+            }.items():
+                path = root / name
+                path.write_text("#!/bin/sh\n" + script + "\n")
+                path.chmod(0o700)
+            for mode, live, ready, success in [
+                ("maintenance", "maintenance", "", True),
+                ("connected", "ok", "ready", True),
+                ("connected", "maintenance", "", False),
+                ("maintenance", "ok", "", False),
+                ("connected", "ok", "failed", False),
+                ("", "maintenance", "", False),
+            ]:
+                log = root / "calls"
+                log.unlink(missing_ok=True)
+                response = dict(readyState="READY", target="production", url="https://candidate.vercel.app")
+                result = subprocess.run(["bash", Path(__file__).resolve().with_name("deploy-site"), "api"],
+                    cwd=root, capture_output=True, env=dict(PATH=folder + os.pathsep + os.defpath,
+                    RESULT=json.dumps(response), LIVE=json.dumps(dict(status=live)), READY=json.dumps(dict(status=ready)),
+                    API_MODE=mode, API_ORIGIN="https://example.vercel.app", GITHUB_REPOSITORY="test/repo",
+                    GITHUB_SHA="a"*40, GITHUB_STEP_SUMMARY="summary", VERCEL_TOKEN="test",
+                    VERCEL_ORG_ID="team", VERCEL_PROJECT_ID="project"))
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                self.assertEqual(log.read_text().splitlines() if log.exists() else [],
+                                 ["deploy", "promote"] if mode else [])
+
+    def test_api_build_rejects_unexpected_mode_before_using_cargo(self):
+        hook = Path(__file__).resolve().parents[1] / "backend/build.sh"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            cargo = root / "cargo"
+            cargo.write_text('#!/bin/sh\n[ "$*" = "run --quiet --release --locked --bin main -- check-hosting" ] || exit 2\nexit "$STATUS"\n')
+            cargo.chmod(0o700)
+            for expected, maintenance, status, ok in [
+                ("maintenance", "1", 0, True), ("connected", "", 0, True),
+                ("connected", "1", 0, False), ("maintenance", "", 0, False),
+                ("unknown", "", 0, False), ("connected", "", 1, False),
+            ]:
+                result = subprocess.run([hook], capture_output=True, env=dict(
+                    PATH=folder + os.pathsep + os.defpath, HOME=folder, STATUS=str(status),
+                    VELOX_EXPECTED_MODE=expected, VELOX_MAINTENANCE=maintenance))
+                self.assertEqual(result.returncode == 0, ok, result.stderr)

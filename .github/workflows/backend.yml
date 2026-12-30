@@ -1,0 +1,73 @@
+name: VELOX API checks and deployment
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && !github.event.deleted)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check Rust and exercise an isolated PostgreSQL cluster
+        working-directory: backend
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          db="$RUNNER_TEMP/pg"
+          initdb -D "$db" -U postgres -A trust -E UTF8 --no-locale
+          pg_ctl -D "$db" -o "-h '' -k $db" -l "$RUNNER_TEMP/postgres.log" start
+          trap 'pg_ctl -D "$db" stop' EXIT
+          DATABASE_URL="postgresql://postgres@localhost/postgres?host=$db" cargo test --locked --features postgres-tests
+
+  production:
+    needs: test
+    if: github.ref == 'refs/heads/main' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    environment: api-production
+    concurrency:
+      group: velox-production-api
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /backend/
+            /tools/deploy-site
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install the pinned deployment CLI
+        run: npm install --prefix "$RUNNER_TEMP/velox-cli" --ignore-scripts --no-audit --no-fund vercel@69.10.0
+      - name: Exchange the production job identity for a short-lived project token
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: ${{ secrets.VERCEL_ORG_ID }}
+          audience: https://github.com/iWasifAli
+      - name: Build without assigning domains, then promote only current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TELEMETRY_DISABLED: '1'
+          API_MODE: ${{ vars.API_MODE }}
+          API_ORIGIN: ${{ vars.API_ORIGIN }}
+        run: |
+          PATH="$RUNNER_TEMP/velox-cli/node_modules/.bin:$PATH" bash tools/deploy-site api

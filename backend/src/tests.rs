@@ -222,6 +222,21 @@ mod postgres {
         fixture(db.clone(), id).await
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn privileged_database_handle_is_not_ready(db: PgPool) {
+        let (api, _) = setup(&db).await;
+        assert_eq!(
+            request(&api, "GET", "/health", "", Value::Null)
+                .await
+                .status,
+            200
+        );
+        assert_eq!(
+            request(&api, "GET", "/ready", "", Value::Null).await.status,
+            503
+        );
+    }
+
     // Separate from service tests because this also drives the two browser applications.
     #[sqlx::test(migrations = false)]
     #[ignore = "requires tools/test-connected with compiled browser clients"]
@@ -846,5 +861,22 @@ mod postgres {
                 .status,
             204
         );
+    }
+}
+
+#[tokio::test]
+async fn maintenance_exposes_only_liveness_and_declines_customer_traffic() {
+    let api = maintenance();
+    let live = request(&api, "GET", "/health", "", Value::Null).await;
+    assert_eq!(live.status, 200);
+    assert_eq!(live.body, json!({"status":"maintenance"}));
+    for (method, path) in [
+        ("GET", "/ready"),
+        ("GET", "/v1/devices"),
+        ("POST", "/v1/auth/pairing"),
+    ] {
+        let response = request(&api, method, path, "", Value::Null).await;
+        assert_eq!(response.status, 503);
+        assert_eq!(response.body["code"], "service_unavailable");
     }
 }

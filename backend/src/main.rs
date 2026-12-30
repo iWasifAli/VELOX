@@ -220,6 +220,31 @@ async fn respond(req: Request, next: Next) -> Response {
     res
 }
 
+// Explicit operator switch. A missing or broken production setting must still fail startup.
+fn maintenance() -> Router {
+    Router::new()
+        .route(
+            "/health",
+            get(|| async { Json(json!({"status":"maintenance"})) }),
+        )
+        .fallback(|| async { Failure::Unavailable })
+        .layer(middleware::from_fn(respond))
+}
+
+async fn ready(State(app): State<App>) -> Result<Json<Value>> {
+    let ok = sqlx::query_scalar::<_, bool>(
+        "SELECT rolname = 'velox_api' AND NOT (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole)
+         AND has_table_privilege(current_user, 'velox.devices', 'SELECT')
+         FROM pg_roles WHERE rolname = current_user",
+    )
+    .fetch_one(&app.db)
+    .await?;
+    if !ok {
+        return Err(Failure::Unavailable);
+    }
+    Ok(Json(json!({"status":"ready"})))
+}
+
 fn router(app: App) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(app.origin.clone())
@@ -228,6 +253,7 @@ fn router(app: App) -> Router {
         .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION]);
     Router::new()
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
+        .route("/ready", get(ready))
         .merge(auth::routes())
         .merge(account::routes())
         .route(
@@ -269,6 +295,30 @@ async fn migrate(db: &PgPool) -> std::result::Result<(), vercel_runtime::Error> 
     Ok(())
 }
 
+async fn serve_vercel(app: Router) -> std::result::Result<(), vercel_runtime::Error> {
+    if env::args().nth(1).as_deref() == Some("check-hosting") {
+        use tower::ServiceExt;
+        let path = match env::var("VELOX_EXPECTED_MODE")?.as_str() {
+            "maintenance" => "/health",
+            "connected" => "/ready",
+            _ => return Err("Invalid deployment mode".into()),
+        };
+        let response = app
+            .oneshot(Request::get(path).body(axum::body::Body::empty())?)
+            .await?;
+        if response.status() != StatusCode::OK {
+            return Err("API preflight failed".into());
+        }
+        return Ok(());
+    }
+    vercel_runtime::run(
+        tower::ServiceBuilder::new()
+            .layer(vercel_runtime::axum::VercelLayer::new())
+            .service(app),
+    )
+    .await
+}
+
 #[tokio::main]
 async fn main() -> std::result::Result<(), vercel_runtime::Error> {
     tracing_subscriber::fmt()
@@ -277,6 +327,12 @@ async fn main() -> std::result::Result<(), vercel_runtime::Error> {
         .with_target(false)
         .init();
     let vercel = env::var("VERCEL").as_deref() == Ok("1");
+    if !vercel && env::args().nth(1).as_deref() == Some("check-hosting") {
+        return Err("Missing Vercel environment".into());
+    }
+    if vercel && env::var("VELOX_MAINTENANCE").as_deref() == Ok("1") {
+        return serve_vercel(maintenance()).await;
+    }
     let mut settings = PgConnectOptions::from_str(&env::var("DATABASE_URL")?)
         .map_err(|_| "Invalid PostgreSQL configuration")?
         .statement_cache_capacity(0)
@@ -331,13 +387,7 @@ async fn main() -> std::result::Result<(), vercel_runtime::Error> {
         )?,
     });
     if vercel {
-        use tower::ServiceBuilder;
-        return vercel_runtime::run(
-            ServiceBuilder::new()
-                .layer(vercel_runtime::axum::VercelLayer::new())
-                .service(app),
-        )
-        .await;
+        return serve_vercel(app).await;
     }
     let listener = tokio::net::TcpListener::bind((
         "127.0.0.1",

@@ -2,6 +2,13 @@
 set -euo pipefail
 : "${VERCEL_ORG_ID:?Missing Vercel team}" "${VERCEL_PROJECT_ID:?Missing Vercel project}" "${VERCEL_TOKEN:?OIDC exchange failed}"
 
+build_args=()
+if [[ ${1:-} == api ]]; then
+  build_args=(--build-env "VELOX_EXPECTED_MODE=$API_MODE")
+  [[ "$API_MODE" == maintenance || "$API_MODE" == connected ]]
+  [[ "$API_ORIGIN" =~ ^https://[a-z0-9-]+\.vercel\.app$ ]]
+fi
+
 check_main() {
   local latest
   latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
@@ -14,7 +21,7 @@ check_main() {
 
 check_main
 # Plain CI prints the deployment directly. Agent-mode CLI nests it under deployment.
-result=$(vercel deploy --prod --skip-domain --yes --json) || {
+result=$(vercel deploy --prod --skip-domain --yes --json "${build_args[@]}") || {
   echo "::error::Vercel build failed. Inspect the project build logs."
   exit 1
 }
@@ -26,3 +33,15 @@ url=$(jq -er '(.deployment // .) | select(.readyState == "READY" and .target == 
 check_main
 vercel promote "$url" --yes
 echo "Promoted $url for $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+if [[ ${1:-} == api ]]; then
+  probe() {
+    curl -fsS --retry 2 --max-time 15 "$API_ORIGIN/$1" | jq -e --arg state "$2" '.status == $state'
+  }
+  if [[ "$API_MODE" == maintenance ]]; then
+    probe health maintenance
+  else
+    probe health ok
+    probe ready ready
+  fi
+fi

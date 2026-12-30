@@ -1,0 +1,4 @@
+{
+  "framework": "axum",
+  "git": { "deploymentEnabled": false }
+}

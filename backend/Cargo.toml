@@ -25,3 +25,8 @@ tower = { version = "=0.5.3", features = ["util"] }
 
 [features]
 postgres-tests = []
+
+# Vercel's Axum builder runs cargo build --bin main for src/main.rs.
+[[bin]]
+name = "main"
+path = "src/main.rs"
