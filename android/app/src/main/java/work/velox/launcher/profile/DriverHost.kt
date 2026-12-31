@@ -74,6 +74,7 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
 
     private fun release(old: Cockpit) {
         old.pause()
+        old.cancelDiagnostics(clearDestination = true)
         old.greetingPlayer.close()
         old.navigation.end()
         old.endPassengers()
@@ -93,10 +94,12 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
     private fun replace(driver: Driver?, initialPage: work.velox.launcher.Page? = null) {
         epoch++
         release(cockpit)
+        work.velox.launcher.diagnostics.DiagnosticStorage.setActiveOwner(driver?.id)
         cockpit = Cockpit(app, this, driver, initialPage)
     }
 
     override fun onCleared() {
+        work.velox.launcher.diagnostics.DiagnosticStorage.setActiveOwner(null)
         app.unregisterReceiver(screenOff)
         release(cockpit)
         super.onCleared()
@@ -108,7 +111,10 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
         val start = epoch
         viewModelScope.launch {
             try {
-                val state = withContext(Dispatchers.IO) { store.cleanup(store.load()) }
+                val state = withContext(Dispatchers.IO) {
+                    runCatching { work.velox.launcher.diagnostics.DiagnosticStorage.pruneAll(app) }
+                    store.cleanup(store.load())
+                }
                 roster = state
                 if (initial && start == epoch) state.onStart()?.let { driver ->
                     replace(driver, cockpit.initialPage())

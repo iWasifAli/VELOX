@@ -38,13 +38,16 @@ private fun estimate(meters: Double, seconds: Double, miles: Boolean): String {
 }
 
 @Composable
-private fun RegionMap(session: MapSession, route: RoutePlan, point: GeoPoint?, follow: Boolean, modifier: Modifier) {
+private fun RegionMap(
+    session: MapSession, route: RoutePlan, point: GeoPoint?, follow: Boolean,
+    modifier: Modifier, onFailure: () -> Unit = {}
+) {
     key(session) {
         DisposableEffect(session) {
             session.attach()
             onDispose { /* Released by OfflineRouteMap after native detachment. */ }
         }
-        OfflineRouteMap(session.lease, route, point, modifier, follow, session::detach)
+        OfflineRouteMap(session.lease, route, point, modifier, follow, session::detach, onFailure)
     }
 }
 
@@ -307,7 +310,7 @@ private fun ItineraryEditor(cockpit: Cockpit, session: MapSession, miles: Boolea
             }
         }
         val route = plans[selection]
-        RegionMap(session, route, position, false, Modifier.fillMaxWidth().height(216.dp))
+        RegionMap(session, route, position, false, Modifier.fillMaxWidth().height(216.dp), cockpit::recordPerformanceFailure)
         val canStartTrip = journal != null && journal.interrupted == null && trip.active == null
         if (canStartTrip) {
             FilterChip(selected = startTrip, onClick = { startTrip = !startTrip },
@@ -353,7 +356,7 @@ internal fun GuidanceView(s: Screen, cockpit: Cockpit, active: Directions) {
                 (if (it.active) "✓ " else if (it.valid) "• " else "– ") + it.indications.joinToString("/")
             }, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        RegionMap(active.session, active.plan, active.position, true, Modifier.fillMaxWidth().weight(1f))
+        RegionMap(active.session, active.plan, active.position, true, Modifier.fillMaxWidth().weight(1f), cockpit::recordPerformanceFailure)
         val eta = if (progress == null || progress.arrived || progress.offRoute) "" else
             " · " + estimate(progress.remainingMeters, progress.remainingSeconds, miles)
         Text("$speed · Offline$eta", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp,

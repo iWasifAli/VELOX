@@ -15,6 +15,7 @@ import work.velox.launcher.trip.Trips
 import android.content.Intent
 import android.location.Location
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.speech.SpeechRecognizer
@@ -22,10 +23,15 @@ import android.view.KeyEvent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.json.JSONException
+import work.velox.launcher.diagnostics.DiagnosticKind
+import work.velox.launcher.diagnostics.DiagnosticReport
+import work.velox.launcher.diagnostics.DiagnosticStorage
 import work.velox.launcher.garage.Catalog
 import work.velox.launcher.garage.Garage
 import work.velox.launcher.garage.homePreview
@@ -115,7 +121,19 @@ class Cockpit internal constructor(
         get() = state.value
         set(value) { state.value = value }
 
-    private var foreground = false
+    internal val diagnostics: DiagnosticStorage? = owner?.let { DiagnosticStorage.forDriver(app, it) }
+    internal var diagnosticReport by mutableStateOf<DiagnosticReport?>(null)
+        private set
+    internal var diagnosticDestination by mutableStateOf<Uri?>(null)
+        private set
+    internal var diagnosticBusy by mutableStateOf(false)
+        private set
+    internal var diagnosticMessage by mutableStateOf<String?>(null)
+        private set
+    @Volatile private var pendingExportUri: Uri? = null
+    @Volatile private var diagnosticGeneration = 0L
+
+    @Volatile private var foreground = false
     private val welcome = Welcome()
     private var origin: Location? = null
     private var stopGps: (() -> Unit)? = null
@@ -138,6 +156,9 @@ class Cockpit internal constructor(
     val scenes = SceneControls(this, preferences, viewModelScope)
 
     init {
+        if (owner != null) viewModelScope.launch(Dispatchers.IO) {
+            runCatching { diagnostics?.prune() }
+        }
         if (owner != null && Build.VERSION.SDK_INT >= 29) viewModelScope.launch {
             try {
                 val (choice, last) = preferences.greeting()
@@ -259,6 +280,7 @@ class Cockpit internal constructor(
 
     fun pause() {
         foreground = false
+        cancelDiagnostics(clearDestination = true)
         music.cancelResume()
         launch = null
         refresh?.cancel()
@@ -291,15 +313,20 @@ class Cockpit internal constructor(
             } else navigation.tick(nowMs())
         }
         val accessible = unlocked()
-        if (!accessible && (now.unlocked || now.page != Page.Drive)) {
+        if (!accessible && (now.unlocked || now.page != Page.Drive || diagnosticReport != null || diagnosticDestination != null)) {
+            cancelDiagnostics(clearDestination = true)
             drive()
             now = now.copy(status = null, unlocked = false)
         }
         if (phone.startsAfter(now.phone)) {
+            cancelDiagnostics(clearDestination = true)
             navigation.silence()
             stopListening()
             message?.cancel()
             now = now.copy(status = null)
+        }
+        if (phone.busy && (diagnosticReport != null || diagnosticDestination != null)) {
+            cancelDiagnostics(clearDestination = true)
         }
         if (phone.busy && music.screen.value.connecting) music.cancelPendingPlay()
         music.callState(phone, access.driver?.takeIf { access.observe && drivers.cockpit === this },
@@ -346,12 +373,159 @@ class Cockpit internal constructor(
         startup.cancel()
         greetingPlayer.stop()
         offline.cancelSetup()
+        cancelDiagnostics(clearDestination = true)
         if (navigation.active == null) navigation.pause()
         scenes.cancelRequests()
         if (now.page == Page.Sound) tuning.cancelPreview()
         trips.clearPosition()
         stopListening()
         now = now.copy(page = Page.Drive, liveHome = previewAllowed(panel.busy), reviewedFavorite = null)
+    }
+
+    internal fun recordPerformanceFailure() {
+        val storage = diagnostics ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { storage.record(DiagnosticKind.PerformanceFailure) }
+        }
+    }
+
+    internal fun diagnosticsAllowed() = owner != null && now.page == Page.Settings && canEdit() && voiceProfile() == owner
+
+    private fun diagnosticsEligible(uri: Uri) =
+        owner != null && foreground && drivers.cockpit === this && now.page == Page.Settings &&
+            !now.listening && unlocked() && voiceProfile() == owner &&
+            pendingExportUri == uri &&
+            editorAudioFree(panel.managedCall) { calls.sample(panel.audioMode, phoneAccess()) }
+
+    internal fun cancelDiagnostics(clearDestination: Boolean = true, message: String? = null) {
+        diagnosticGeneration++
+        diagnostics?.cancel()
+        diagnosticReport = null
+        diagnosticBusy = false
+        if (clearDestination) {
+            val stale = diagnosticDestination ?: pendingExportUri
+            diagnosticDestination = null
+            pendingExportUri = null
+            if (stale != null) {
+                val app = getApplication<Application>()
+                viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+                    DiagnosticStorage.deleteExport(app, stale)
+                }
+            }
+        }
+        if (message != null) diagnosticMessage = message
+    }
+
+    internal fun reviewDiagnostics() {
+        val storage = diagnostics ?: return
+        if (!diagnosticsAllowed() || diagnosticBusy) return
+        val generation = ++diagnosticGeneration
+        diagnosticBusy = true
+        diagnosticMessage = null
+        diagnosticReport = null
+        viewModelScope.launch {
+            try {
+                val report = withContext(Dispatchers.IO) { storage.review() }
+                if (diagnosticGeneration != generation) return@launch
+                if (diagnosticsAllowed()) {
+                    diagnosticReport = report
+                } else {
+                    cancelDiagnostics(clearDestination = true)
+                }
+            } catch (_: CancellationException) {
+                if (diagnosticGeneration == generation) diagnosticReport = null
+            } catch (_: IOException) {
+                if (diagnosticGeneration == generation) {
+                    diagnosticReport = null
+                    diagnosticMessage = "Cannot read local diagnostics. Check panel storage."
+                }
+            } finally {
+                if (diagnosticGeneration == generation) diagnosticBusy = false
+            }
+        }
+    }
+
+    internal fun receiveDiagnosticDestination(uri: Uri?) {
+        val app = getApplication<Application>()
+        if (owner == null || drivers.cockpit !== this) {
+            if (uri != null && uri.scheme == "content") {
+                drivers.viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+                    DiagnosticStorage.deleteExport(app, uri)
+                }
+            }
+            return
+        }
+        if (uri == null || uri.scheme != "content") {
+            cancelDiagnostics(clearDestination = true, message = "Diagnostic export cancelled.")
+            return
+        }
+        val audioFree = editorAudioFree(panel.managedCall) { calls.sample(panel.audioMode, phoneAccess()) }
+        if (!unlocked() || voiceProfile() != owner || !audioFree) {
+            viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+                DiagnosticStorage.deleteExport(app, uri)
+            }
+            cancelDiagnostics(clearDestination = true, message = "Diagnostic export cancelled.")
+            return
+        }
+        // Picking a document paused the session; clear any pre-picker review and require reconfirmation.
+        cancelDiagnostics(clearDestination = true)
+        diagnosticGeneration++
+        diagnosticDestination = uri
+        pendingExportUri = uri
+        diagnosticMessage = null
+        notify("Return to Settings to confirm diagnostic export")
+    }
+
+    internal fun confirmDiagnosticExport(report: DiagnosticReport) {
+        val storage = diagnostics ?: return
+        val uri = diagnosticDestination ?: return
+        if (!diagnosticsAllowed() || diagnosticBusy || diagnosticReport !== report) return
+        val generation = ++diagnosticGeneration
+        diagnosticBusy = true
+        diagnosticMessage = null
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            var exported = false
+            try {
+                exported = withContext(Dispatchers.IO) {
+                    storage.export(report, { diagnosticGeneration == generation && diagnosticsEligible(uri) }) { bytes ->
+                        DiagnosticStorage.writeExport(app, uri, bytes)
+                    }
+                }
+                if (diagnosticGeneration != generation) {
+                    if (exported) {
+                        withContext(Dispatchers.IO + NonCancellable) {
+                            DiagnosticStorage.deleteExport(app, uri)
+                        }
+                    }
+                    return@launch
+                }
+                if (exported) {
+                    diagnosticDestination = null
+                    pendingExportUri = null
+                    diagnosticReport = null
+                    diagnosticMessage = "Redacted diagnostics saved."
+                } else {
+                    cancelDiagnostics(clearDestination = true, message = "Diagnostic export cancelled.")
+                }
+            } catch (_: CancellationException) {
+                if (exported || diagnosticGeneration != generation) {
+                    withContext(Dispatchers.IO + NonCancellable) {
+                        DiagnosticStorage.deleteExport(app, uri)
+                    }
+                }
+            } catch (_: IOException) {
+                if (diagnosticGeneration == generation) {
+                    cancelDiagnostics(clearDestination = true, message = "Could not save diagnostics. Incomplete file removed.")
+                }
+            } catch (_: SecurityException) {
+                if (diagnosticGeneration == generation) {
+                    cancelDiagnostics(clearDestination = true, message = "Export destination denied. Incomplete file removed.")
+                }
+            } finally {
+                if (diagnosticGeneration == generation) diagnosticBusy = false
+            }
+        }
     }
 
     // Access follows the current foreground session. GPS is only an input to
@@ -465,7 +639,12 @@ class Cockpit internal constructor(
         if (target == Page.Drive) {
             drive()
             notify("Select and unlock a driver to use setup")
-        } else now = now.copy(page = target, liveHome = false)
+        } else {
+            if (target != Page.Settings && (diagnosticReport != null || diagnosticDestination != null || diagnosticBusy)) {
+                cancelDiagnostics(clearDestination = true)
+            }
+            now = now.copy(page = target, liveHome = false)
+        }
     }
 
     internal fun finishWelcome(settings: Boolean) {

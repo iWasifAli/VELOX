@@ -41,7 +41,9 @@ private data class Frame(
 )
 
 @Composable
-fun Studio(model: Preview, car: Choice, modifier: Modifier, still: () -> Unit) {
+fun Studio(
+    model: Preview, car: Choice, modifier: Modifier, onFailure: () -> Unit = {}, still: () -> Unit
+) {
     var angle by remember { mutableStateOf(Frame(car.paint, car.finish, car.wheels)) }
     // Coalesce rapid typing. Orbit and paint changes keep the same plate texture.
     var plate by remember { mutableStateOf(car.plate) }
@@ -50,6 +52,7 @@ fun Studio(model: Preview, car: Choice, modifier: Modifier, still: () -> Unit) {
         plate = car.plate
     }
     var failed by remember { mutableStateOf(false) }
+    val reportFailure by rememberUpdatedState(onFailure)
     if (failed) {
         Text("3D unavailable on this panel. The reference image is still available.")
         TextButton(onClick = still) { Text("Show image") }
@@ -57,7 +60,14 @@ fun Studio(model: Preview, car: Choice, modifier: Modifier, still: () -> Unit) {
     }
     Box(modifier) {
         AndroidView(
-            factory = { ctx -> StudioTexture(ctx, model.asset, car.series.make) { failed = true } },
+            factory = { ctx ->
+                StudioTexture(ctx, model.asset, car.series.make) {
+                    if (!failed) {
+                        failed = true
+                        reportFailure()
+                    }
+                }
+            },
             modifier = Modifier.fillMaxSize(),
             update = { it.update(angle.copy(paint = car.paint, finish = car.finish, wheels = car.wheels, plate = plate)) }
         )
@@ -92,8 +102,11 @@ internal fun Context.homeResourcesAvailable(): Boolean = try {
 
 // Home has no gesture layer. Show the reference until a frame has reached the texture.
 @Composable
-internal fun HomeStudio(model: Preview, car: Choice, speedMps: Float?, ready: (Boolean) -> Unit) {
+internal fun HomeStudio(
+    model: Preview, car: Choice, speedMps: Float?, onFailure: () -> Unit = {}, ready: (Boolean) -> Unit
+) {
     val onReady by rememberUpdatedState(ready)
+    val reportFailure by rememberUpdatedState(onFailure)
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     if (lifecycle != Lifecycle.State.RESUMED || !LocalWindowInfo.current.isWindowFocused) return
     val app = LocalContext.current.applicationContext
@@ -110,7 +123,12 @@ internal fun HomeStudio(model: Preview, car: Choice, speedMps: Float?, ready: (B
     DisposableEffect(Unit) { onDispose { onReady(false) } }
     AndroidView(
         factory = { context ->
-            StudioTexture(context, model.asset, car.series.make, presented = { onReady(it) }) { failed = true }.apply {
+            StudioTexture(context, model.asset, car.series.make, presented = { onReady(it) }) {
+                if (!failed) {
+                    failed = true
+                    reportFailure()
+                }
+            }.apply {
                 importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 isFocusable = false
                 isClickable = false

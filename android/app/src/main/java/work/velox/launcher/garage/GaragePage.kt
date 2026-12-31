@@ -108,7 +108,7 @@ private fun BoxScope.PlateInset(car: Choice) {
 @Composable
 fun HomeVehicle(
     car: Choice, catalog: Catalog, modifier: Modifier, live: Boolean = false,
-    speedMps: Float? = null, example: Boolean = false
+    speedMps: Float? = null, example: Boolean = false, onFailure: () -> Unit = {}
 ) {
     val model = remember(car, catalog) { catalog.preview(car) }
     val colors = MaterialTheme.colorScheme
@@ -131,7 +131,7 @@ fun HomeVehicle(
                             Color.Transparent), center, size.width * .48f), size.width * .48f, center)
                     }
                 }) {
-                if (live) HomeStudio(model, car, speedMps) { ready = it }
+                if (live) HomeStudio(model, car, speedMps, onFailure = onFailure) { ready = it }
                 if (!ready) Poster(model, car, small = this@BoxWithConstraints.maxWidth < 360.dp)
                 TextBadge(car)
             }
@@ -296,7 +296,9 @@ private fun Editor(
                 Text(car.title, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Text(model.label, color = MaterialTheme.colorScheme.primary)
                 val stage = Modifier.fillMaxWidth().height(stageHeight)
-                if (interactive) key(model.asset, car.series.make) { Studio(model, car, stage) { interactive = false } }
+                if (interactive) key(model.asset, car.series.make) {
+                    Studio(model, car, stage, onFailure = cockpit::recordPerformanceFailure) { interactive = false }
+                }
                 else {
                     Box(stage) {
                         Poster(model, car)

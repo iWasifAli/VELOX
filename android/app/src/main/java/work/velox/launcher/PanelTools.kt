@@ -111,7 +111,67 @@ private fun ToolGrid(s: Screen, cockpit: Cockpit) {
 }
 
 @Composable
-fun PanelTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit, pickSpeech: () -> Unit) {
+private fun DiagnosticControls(cockpit: Cockpit, pickExport: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Local diagnostics", style = MaterialTheme.typography.titleMedium)
+        Text("Crash and performance counts stay on this panel for 14 days and are never sent automatically. " +
+            "No credentials, routes, contacts, conversations or media titles are stored.")
+        if (cockpit.diagnosticBusy) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        val report = cockpit.diagnosticReport
+        val destination = cockpit.diagnosticDestination
+        when {
+            destination != null && report != null -> {
+                Text("Last 14 days · Crashes: ${report.crashes} · Performance failures: ${report.performanceFailures}")
+                Text("Confirm saving only these two redacted counts to the selected file.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = !cockpit.diagnosticBusy, onClick = { cockpit.confirmDiagnosticExport(report) }) {
+                        Text("Confirm and save report")
+                    }
+                    TextButton(enabled = !cockpit.diagnosticBusy, onClick = {
+                        cockpit.cancelDiagnostics(clearDestination = true, message = "Diagnostic export cancelled.")
+                    }) { Text("Cancel export") }
+                }
+            }
+            destination != null -> {
+                Text("Export file chosen. Review current counts before saving.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = !cockpit.diagnosticBusy, onClick = cockpit::reviewDiagnostics) {
+                        Text("Review before saving")
+                    }
+                    TextButton(enabled = !cockpit.diagnosticBusy, onClick = {
+                        cockpit.cancelDiagnostics(clearDestination = true, message = "Diagnostic export cancelled.")
+                    }) { Text("Cancel export") }
+                }
+            }
+            report != null -> {
+                Text("Last 14 days · Crashes: ${report.crashes} · Performance failures: ${report.performanceFailures}")
+                Text("Manual export saves only these two counts as JSON.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = !cockpit.diagnosticBusy, onClick = pickExport) {
+                        Text("Choose export file")
+                    }
+                    TextButton(enabled = !cockpit.diagnosticBusy, onClick = {
+                        cockpit.cancelDiagnostics(clearDestination = false)
+                    }) { Text("Cancel review") }
+                }
+            }
+            else -> {
+                OutlinedButton(enabled = !cockpit.diagnosticBusy, onClick = cockpit::reviewDiagnostics) {
+                    Text("Review local diagnostics")
+                }
+            }
+        }
+        cockpit.diagnosticMessage?.let { Text(it) }
+    }
+}
+
+@Composable
+fun PanelTools(
+    s: Screen, cockpit: Cockpit, requestVoice: () -> Unit, pickSpeech: () -> Unit,
+    pickDiagnosticExport: () -> Unit = {}
+) {
     if (s.page == Page.Appearance) return AppearanceEditor(s, cockpit)
     val layout = s.layout
     if (s.page == Page.Apps) return ApplicationGrid(s, cockpit)
@@ -185,6 +245,9 @@ fun PanelTools(s: Screen, cockpit: Cockpit, requestVoice: () -> Unit, pickSpeech
                             else -> "Enable wheel voice button"
                         })
                     }
+                }
+                if (cockpit.owner != null && s.unlocked) item {
+                    DiagnosticControls(cockpit, pickDiagnosticExport)
                 }
             }
             Page.Navigator -> {

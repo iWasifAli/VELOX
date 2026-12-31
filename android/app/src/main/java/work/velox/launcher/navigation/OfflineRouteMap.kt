@@ -52,12 +52,16 @@ import org.maplibre.android.tile.TileOperation
 @Composable
 fun OfflineRouteMap(
     lease: Lease, plan: RoutePlan?, position: GeoPoint?, modifier: Modifier = Modifier,
-    follow: Boolean = false, onDetached: () -> Unit = {}
+    follow: Boolean = false, onDetached: () -> Unit = {}, onFailure: () -> Unit = {}
 ) = key(lease) {
     val owner = LocalLifecycleOwner.current
     val detached by rememberUpdatedState(onDetached)
+    val reportFailure by rememberUpdatedState(onFailure)
     val region = lease.region
     val renderer = remember { RoadMap(owner, region, approvedMapStyle(lease)) }
+    LaunchedEffect(renderer.failed) {
+        if (renderer.failed) reportFailure()
+    }
     DisposableEffect(renderer) {
         onDispose {
             renderer.dispose()

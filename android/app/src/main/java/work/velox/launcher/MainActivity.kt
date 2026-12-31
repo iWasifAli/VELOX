@@ -12,17 +12,42 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import work.velox.launcher.diagnostics.DiagnosticStorage
 import work.velox.launcher.updates.PanelUpdater
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
     private val drivers by viewModels<work.velox.launcher.profile.DriverHost>()
     private val cockpit get() = drivers.cockpit
+    private var diagnosticExportCockpit: Cockpit? = null
     private val musicFolder = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         cockpit.music.receivedFolder(uri)
         if (uri != null) cockpit.notify("Return to Music to confirm access")
+    }
+    private val diagnosticExport = registerForActivityResult(
+        object : ActivityResultContracts.CreateDocument("application/json") {
+            override fun createIntent(context: android.content.Context, input: String) =
+                super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+        }
+    ) { uri ->
+        val launching = diagnosticExportCockpit
+        diagnosticExportCockpit = null
+        if (launching == null || drivers.cockpit !== launching) {
+            if (uri != null && uri.scheme == "content") {
+                val app = application
+                lifecycleScope.launch(Dispatchers.IO + NonCancellable) {
+                    DiagnosticStorage.deleteExport(app, uri)
+                }
+            }
+            return@registerForActivityResult
+        }
+        launching.receiveDiagnosticDestination(uri)
     }
     private val location = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -39,6 +64,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DiagnosticStorage.installCrashHandler(application)
         PanelUpdater.start(application)
         enableEdgeToEdge()
         setContent {
@@ -76,6 +102,17 @@ class MainActivity : ComponentActivity() {
                     },
                     requestVoice = {
                         selected.edit { microphone.launch(Manifest.permission.RECORD_AUDIO) }
+                    },
+                    pickDiagnosticExport = {
+                        if (selected.diagnosticsAllowed() && selected.diagnosticReport != null && !selected.diagnosticBusy) {
+                            diagnosticExportCockpit = selected
+                            try {
+                                diagnosticExport.launch("velox-diagnostics.json")
+                            } catch (_: RuntimeException) {
+                                diagnosticExportCockpit = null
+                                selected.cancelDiagnostics(clearDestination = true, message = "File picker unavailable.")
+                            }
+                        }
                     }
                 )
             }

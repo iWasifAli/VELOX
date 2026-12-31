@@ -22,6 +22,11 @@ internal class Diagnostics(
         retained(kind)
     }
 
+    // Prune expired records without arming a review. Active reviews stay untouched.
+    fun prune() {
+        if (pending.get() == null) retained()
+    }
+
     fun review(): DiagnosticReport {
         // Reserve by identity before any I/O. A cancellation during the read
         // must also revoke an empty report, even when the counts match.

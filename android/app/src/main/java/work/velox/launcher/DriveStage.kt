@@ -129,7 +129,8 @@ internal fun Instruments(s: Screen, cockpit: Cockpit, orb: OrbFrame?) {
                             car != null && s.catalog != null && vehicleFits ->
                                 HomeVehicle(car, s.catalog, Modifier.weight(1f),
                                     live = s.liveHome && !s.layout.reducedMotion && !s.listening && !s.audioBusy,
-                                    speedMps = roll, example = s.displayCar == null)
+                                    speedMps = roll, example = s.displayCar == null,
+                                    onFailure = cockpit::recordPerformanceFailure)
                             s.unlocked -> {
                                 Text(s.layout.theme.name, color = c.secondary, fontSize = 18.sp,
                                     fontWeight = FontWeight.SemiBold, maxLines = 1)

@@ -42,7 +42,14 @@ import work.velox.launcher.voice.OrbFrame
 import work.velox.launcher.voice.rememberVoiceOrb
 
 @Composable
-fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestVoice: () -> Unit, pickMusic: () -> Unit) {
+fun Dashboard(
+    s: Screen,
+    cockpit: Cockpit,
+    requestLocation: () -> Unit,
+    requestVoice: () -> Unit,
+    pickMusic: () -> Unit,
+    pickDiagnosticExport: () -> Unit = {}
+) {
     val pickSpeech = work.velox.launcher.voice.rememberSpeechPicker(cockpit)
     val scheme = s.layout.appearance.scheme()
     val window = androidx.activity.compose.LocalActivity.current?.window
@@ -119,7 +126,7 @@ fun Dashboard(s: Screen, cockpit: Cockpit, requestLocation: () -> Unit, requestV
                             "Precise location powers speed, navigation and optional trip tracking. You can use the rest of VELOX without it.",
                             "Allow GPS", true, requestLocation, cockpit::drive
                         )
-                        else -> PanelTools(s, cockpit, requestVoice, pickSpeech)
+                        else -> PanelTools(s, cockpit, requestVoice, pickSpeech, pickDiagnosticExport)
                     }
                 }
             }
