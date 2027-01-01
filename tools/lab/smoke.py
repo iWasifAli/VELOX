@@ -152,7 +152,7 @@ def confirm_home(query, first_frame):
     home = int(match[1] or 0) * 1000 + int(match[2])
     require(home >= first_frame, "Fully drawn time precedes the first frame")
 
-    cockpit = retention.Cockpit(query, PACKAGE, focused)
+    cockpit = retention.Cockpit(query, PACKAGE, preview_window)
     retention.dock_centers(cockpit.read("Settings", "Apps"))
     cockpit.tap("Settings", "Apps")
     cockpit.tap("Done", "Drivers")
@@ -329,7 +329,7 @@ def exercise(args, folder, code, baseline_sha256):
         require(baseline_sha256 is None or previous_hash == baseline_sha256,
                 "Baseline differs from the verified clean install")
         if args.check_retention:
-            cockpit = retention.Cockpit(query, PACKAGE, focused)
+            cockpit = retention.Cockpit(query, PACKAGE, preview_window, typing_focus=focused)
             cockpit.prepare()
             check_guest_health(query)
             require(installed_version(query) == (tag, previous)
@@ -371,7 +371,8 @@ def exercise(args, folder, code, baseline_sha256):
         check_guest_health(query)
     return dict(report, apk=apk.name, apk_sha256=installed_hash, tag=args.tag, version_code=code,
                 previous_code=previous, previous_apk_sha256=previous_hash, foreground=COMPONENT,
-                frames=frames, data_retention_checked=args.check_retention)
+                frames=frames, data_retention_checked=args.check_retention,
+                driver_side_checked=args.check_retention)
 
 
 def run(argv, *, baseline_sha256=None):
@@ -389,7 +390,7 @@ def trial(argv, *, baseline_sha256=None):
     parser.add_argument("--tag", required=True, help="signed preview tag, v0.1.0-alpha.2 or later")
     parser.add_argument("--upgrade", action="store_true", help="replace an older lab preview in place")
     parser.add_argument("--check-retention", action="store_true",
-                        help="create a synthetic driver in a fresh lab preview and verify its appearance after upgrade")
+                        help="verify a synthetic driver's appearance and dock layout across an upgrade")
     parser.add_argument("--check-warm-return", action="store_true",
                         help="open Android Settings and verify the original cockpit resumes and accepts input")
     cold = parser.add_mutually_exclusive_group()

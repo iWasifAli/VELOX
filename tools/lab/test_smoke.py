@@ -147,6 +147,7 @@ class SmokeTests(unittest.TestCase):
             self.assertEqual(result["apk"], "velox-preview-x86_64.apk")
             self.assertEqual(result["previous_code"], self.target - 1)
             self.assertFalse(result["data_retention_checked"])
+            self.assertFalse(result["driver_side_checked"])
             self.assertEqual(self.verify.call_args.args[1:], (f"v0.1.0-alpha.{self.target - 1}", "x86_64"))
 
     def test_universal_install_and_upgrade_on_an_x86_64_guest_use_the_primary_apk(self):
@@ -173,6 +174,7 @@ class SmokeTests(unittest.TestCase):
             result = self.check("--upgrade", "--check-retention")
             self.assertEqual(seen, [4, 5])
             self.assertTrue(result["data_retention_checked"])
+            self.assertTrue(result["driver_side_checked"])
             self.assertEqual(result["previous_apk_sha256"], hashlib.sha256(self.baseline_bytes).hexdigest())
             self.assertNotIn("LabPilot", json.dumps(result))
 
@@ -230,6 +232,38 @@ class SmokeTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "lost driver"):
                 self.check("--upgrade", "--check-retention")
             self.assertEqual(self.installed, 5)
+
+    def test_lab_guest_replaced_after_the_focus_check_cannot_receive_a_swipe(self):
+        self.replies["shell pm list packages -3 -u --user 0"] = "package:" + smoke.PACKAGE
+        self.installed = 4
+
+        def replace_guest(args, **kwargs):
+            response = self.adb(args, **kwargs)
+            if self.commands[-1] == "shell dumpsys window":
+                self.replies["emu avd id"] = "other\nOK"
+            return response
+
+        def swipe(cockpit):
+            cockpit.send("swipe", "512", "410", "512", "190", "500")
+
+        with patch.object(subprocess, "run", side_effect=replace_guest), \
+                patch.object(smoke.retention.Cockpit, "prepare", swipe), self.assertRaisesRegex(RuntimeError, "unowned"):
+            self.check("--upgrade", "--check-retention")
+        self.assertFalse(any(c.startswith(("shell input", "install")) for c in self.commands))
+        self.assertEqual(self.installed, 4)
+
+    def test_retention_rejects_ambiguous_or_keyboard_focus_for_coordinates(self):
+        self.replies["shell pm list packages -3 -u --user 0"] = "package:" + smoke.PACKAGE
+        self.installed = 4
+        keyboard = ("mCurrentFocus=Window{ee u0 InputMethod}\nmInputMethodWindow=Window{ee u0 InputMethod}\n"
+                    + self.windows.splitlines()[1])
+        for window in [keyboard, self.windows + "\n" + self.windows]:
+            self.replies["shell dumpsys window"] = window
+            for event in [("tap", "512", "376"), ("swipe", "512", "410", "512", "190", "500")]:
+                with patch.object(smoke.retention.Cockpit, "prepare", lambda ui: ui.send(*event)), \
+                        self.assertRaisesRegex(RuntimeError, "preview window"):
+                    self.check("--upgrade", "--check-retention")
+        self.assertFalse(any(c.startswith(("shell input", "install")) for c in self.commands))
 
     def test_untrusted_installed_apk_blocks_upgrade(self):
         self.replies["shell pm list packages -3 -u --user 0"] = "package:" + smoke.PACKAGE
