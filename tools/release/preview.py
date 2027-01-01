@@ -62,8 +62,9 @@ def check_notice(tag, folder, *, sign=False):
 
 
 def verify(apk, tag, abi):
-    preview_apk.inspect(apk, *preview_version(tag), abi)
+    abis = preview_apk.inspect(apk, *preview_version(tag), abi)
     release.check_signer(command("apksigner", "verify", "--verbose", "--print-certs", apk), certificate(tag))
+    return abis
 
 
 def check_public(row, tag, expected):

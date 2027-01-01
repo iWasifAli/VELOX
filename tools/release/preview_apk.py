@@ -48,3 +48,4 @@ def inspect(apk, name, code, abi):
     if code > 1:
         expected["PREVIEW_PUBLIC_KEY_B64"] = PUBLIC_KEY.read_text().strip()
     check_dex(apk, "work.velox.launcher", expected)
+    return abis

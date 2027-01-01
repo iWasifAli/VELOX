@@ -30,6 +30,24 @@ adb shell grep -w neon /proc/cpuinfo
 
 On a TS7 reporting ARMv7, an ABI list containing only 32-bit ARM rules out the alpha.5 panel file. Verify the downloaded byte count and hash before retrying. A partial download, an HTML error page or an older OS can also produce this dialog. Use the original APK in local storage and leave enough space for Android to extract its libraries. Keep the current installation and avoid firmware changes. If installation still fails on a compatible, verified file, record the exact Package Manager failure from a controlled parked installation and redact identifiers.
 
+### Compare a signed preview with an authorized panel
+
+From the repository root, use Python 3.12, JDK 17, Android SDK Platform Tools, Build Tools 35.0.0 and GNU binutils on your computer. With the vehicle stationary, use a computer already authorized for ADB. Set `PANEL_SERIAL` locally to the one intended device. Use the exact version on the download page and the local copy of the primary APK. For the alpha.5 example, run
+
+```sh
+python3 tools/release/panel_check.py --serial "$PANEL_SERIAL" --tag v0.1.0-alpha.5 --apk ./velox-preview.apk
+```
+
+The [check](../../tools/release/panel_check.py) verifies the preview identity, signing certificate, alignment and packaged libraries before it queries the target. It only reads the API level, supported ABIs and, when needed, CPU features. It never installs, uninstalls, changes settings or includes the serial or raw CPU information in its JSON report. Compare `apkSha256` with the download page.
+
+| Result | What to do |
+|---|---|
+| `unsupported-api` or `unsupported-abi` | Keep the current setup. The signed preview cannot run on the reported configuration. |
+| `check-panel` or `check-neon` | Verify the Android API, architecture or ARMv7 NEON support independently. |
+| `api-abi-match` | Continue the parked checks above. This result covers API and processor support only. Storage, firmware policy, installed signer and safe operation still need separate evidence. |
+
+Only `api-abi-match` returns exit code 0. An incompatible or uncertain configuration returns 1. A file, verification or tool failure returns 2.
+
 ## Try the cockpit
 
 - Start without an account. Check that all eight controls fit and that Android Home returns to the factory launcher. Stop if factory controls, audio warnings or the camera become unavailable.
