@@ -3,14 +3,37 @@ info:
   title: VELOX website and panel handoff
   version: 1.0.0-draft
   description: >
-    Proposed v1 HTTP contract for the four website requests that inspect and
-    confirm a scan. Other service groups are described in the architecture.
+    v1 HTTP contract for the signed-in cockpit settings view and the four
+    website requests that inspect and confirm a scan.
     A successful guest request does not grant access to a catalog.
 servers:
   - url: /
 security:
   - driverBearer: []
 paths:
+  /v1/account/settings:
+    get:
+      operationId: readCockpitSettings
+      summary: Review the current driver's portable settings
+      description: >
+        Requires an active driver session. Accepts no account, device or
+        category selector. Panel credentials cannot access this view.
+        Returns only stored settings and active panel grants. No restore,
+        registration, consent, resolution or other mutation takes place.
+      responses:
+        '200':
+          description: Both categories are present even on a new account.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CockpitSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Failure'
   /v1/auth/pairing/{token}:
     parameters:
       - $ref: '#/components/parameters/Token'
@@ -139,6 +162,84 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    CockpitSettings:
+      type: object
+      additionalProperties: false
+      required: [accountId, appearance, controls]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        appearance:
+          allOf:
+            - $ref: '#/components/schemas/Setting'
+            - properties:
+                value:
+                  $ref: '#/components/schemas/Appearance'
+                alternatives:
+                  items:
+                    $ref: '#/components/schemas/Appearance'
+        controls:
+          allOf:
+            - $ref: '#/components/schemas/Setting'
+            - properties:
+                value:
+                  $ref: '#/components/schemas/DrivingControls'
+                alternatives:
+                  items:
+                    $ref: '#/components/schemas/DrivingControls'
+    Setting:
+      type: object
+      additionalProperties: false
+      required: [enabledPanels, revision, value, alternatives]
+      properties:
+        enabledPanels:
+          description: Unexpired registrations with an active grant for this category.
+          type: integer
+          minimum: 0
+        revision:
+          description: Positive signed 64-bit decimal as text, or null when no copy exists.
+          type: [string, 'null']
+          pattern: '^[1-9][0-9]{0,18}$'
+        value:
+          description: A null value with a revision represents a deletion.
+          type: [object, 'null']
+        alternatives:
+          description: Competing versions in server order. A null alternative represents a deletion.
+          type: array
+          maxItems: 4
+      if:
+        properties:
+          revision: {type: 'null'}
+      then:
+        properties:
+          value: {type: 'null'}
+          alternatives: {maxItems: 0}
+    Appearance:
+      type: [object, 'null']
+      additionalProperties: false
+      required: [theme, light]
+      properties:
+        theme:
+          enum: [Modern, Clean, Futuristic, Elegant, Simple, Sport]
+        light:
+          enum: [System, Day, Night]
+        brightness:
+          enum: [50, 70, 85, 100]
+    DrivingControls:
+      type: [object, 'null']
+      additionalProperties: false
+      required: [miles, rightDriver, order]
+      properties:
+        miles: {type: boolean}
+        rightDriver: {type: boolean}
+        order:
+          type: array
+          minItems: 8
+          maxItems: 8
+          uniqueItems: true
+          items:
+            enum: [Voice, Home, Maps, Softer, Louder, Mute, Play, Next]
     Invitation:
       type: object
       additionalProperties: false

@@ -71,6 +71,156 @@ async fn prepare(db: &PgPool) {
 
 const EXPORT: &str = "/v1/account/export";
 const ACCOUNT: &str = "/v1/account";
+const SETTINGS: &str = "/v1/account/settings";
+
+#[sqlx::test(migrations = false)]
+async fn cockpit_settings_show_only_the_owners_portable_values_and_active_grants(db: PgPool) {
+    prepare(&db).await;
+    let (name, runtime) = role(&db, "velox_api", include_str!("../maintenance/grants.sql")).await;
+    let (api, jwt, owner) = setup(&db, Some(runtime.clone())).await;
+    let (other_api, other_jwt, other) = setup(&db, Some(runtime.clone())).await;
+    let empty = json!({"enabledPanels":0, "revision":null, "value":null, "alternatives":[]});
+    let initial = request(&api, "GET", SETTINGS, &jwt, Value::Null).await;
+    assert_eq!(initial.status, 200);
+    assert_eq!(
+        initial.body,
+        json!({"accountId":owner,"appearance":empty,"controls":empty})
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM velox.sync_accounts")
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+        0
+    );
+
+    let mut active = Vec::new();
+    for (driver, theme) in [(owner, "Elegant"), (other, "Sport")] {
+        sqlx::query("INSERT INTO velox.sync_accounts(driver,revision) VALUES($1,9007199254740993)")
+            .bind(driver)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO velox.sync_records(driver,category,record_id,revision,value,alternatives,bytes)
+            VALUES ($1,'appearance','default',9007199254740993,$2,'[null,{\"theme\":\"Clean\",\"light\":\"Night\"}]',100),
+                   ($1,'controls','default',8,'null','[]',10),
+                   ($1,'places','default',7,'{\"name\":\"Private place\"}','[]',10),
+                   ($1,'appearance','other',6,'{\"private\":true}','[]',10)")
+            .bind(driver).bind(json!({"theme":theme,"light":"Day","brightness":85}))
+            .execute(&db).await.unwrap();
+        for (live, enabled) in [(true, true), (false, true), (true, false)] {
+            let device:Uuid=sqlx::query_scalar("INSERT INTO velox.devices(driver,name,credential,expires_at)
+                VALUES($1,'Private name',$2,now()+CASE WHEN $3 THEN interval '1 hour' ELSE interval '-1 hour' END) RETURNING id")
+                .bind(driver).bind(hash(&secret())).bind(live).fetch_one(&db).await.unwrap();
+            sqlx::query(
+                "INSERT INTO velox.sync_permissions(driver,device,category,version,enabled)
+                VALUES($1,$2,'appearance',4,$3)",
+            )
+            .bind(driver)
+            .bind(device)
+            .bind(enabled)
+            .execute(&db)
+            .await
+            .unwrap();
+            if live && enabled {
+                active.push(device);
+            }
+        }
+    }
+    let mut expected = json!({"accountId":owner,
+        "appearance":{"enabledPanels":1, "revision":"9007199254740993",
+          "value":{"theme":"Elegant","light":"Day","brightness":85},
+          "alternatives":[null,{"theme":"Clean","light":"Night"}]},
+        "controls":{"enabledPanels":0,"revision":"8","value":null,"alternatives":[]}});
+    assert_eq!(
+        request(&api, "GET", SETTINGS, &jwt, Value::Null).await.body,
+        expected
+    );
+    let second = request(&other_api, "GET", SETTINGS, &other_jwt, Value::Null).await;
+    assert_eq!(second.body["accountId"], other.to_string());
+    assert_eq!(second.body["appearance"]["value"]["theme"], "Sport");
+    assert_eq!(second.body["appearance"]["enabledPanels"], 1);
+    let target = format!("/v1/devices/{}", active[0]);
+    assert_eq!(
+        request(&api, "DELETE", &target, &jwt, Value::Null)
+            .await
+            .status,
+        204
+    );
+    expected["appearance"]["enabledPanels"] = json!(0);
+    assert_eq!(
+        request(&api, "GET", SETTINGS, &jwt, Value::Null).await.body,
+        expected
+    );
+    for column in [
+        "value = '{\"pin\":\"invalid\"}'",
+        "value = 'null', alternatives = '[{\"navigator\":\"private\"}]'",
+    ] {
+        sqlx::query(&format!(
+            "UPDATE velox.sync_records SET {column} WHERE driver=$1 AND category='controls'"
+        ))
+        .bind(owner)
+        .execute(&db)
+        .await
+        .unwrap();
+        assert_eq!(
+            request(&api, "GET", SETTINGS, &jwt, Value::Null)
+                .await
+                .status,
+            503
+        );
+    }
+    release(&db, name, runtime).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn cockpit_settings_require_an_active_driver_session_and_reject_selectors(db: PgPool) {
+    prepare(&db).await;
+    let (api, jwt, owner) = setup(&db, None).await;
+    for token in ["", "vpx_fixture", "__Host-velox-guest=fixture"] {
+        assert_eq!(
+            request(&api, "GET", SETTINGS, token, Value::Null)
+                .await
+                .status,
+            401
+        );
+    }
+    assert_eq!(
+        request(
+            &api,
+            "GET",
+            "/v1/account/settings?category=places",
+            &jwt,
+            Value::Null
+        )
+        .await
+        .status,
+        400
+    );
+    assert_eq!(
+        request(&api, "POST", SETTINGS, &jwt, json!({"accountId":owner}))
+            .await
+            .status,
+        405
+    );
+    assert_eq!(
+        request(&api, "GET", "/v1/sync", &jwt, Value::Null)
+            .await
+            .status,
+        403
+    );
+    sqlx::query("INSERT INTO velox.staff(id,services) VALUES($1,true)")
+        .bind(owner)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        request(&api, "GET", SETTINGS, &jwt, Value::Null)
+            .await
+            .status,
+        401
+    );
+}
 
 #[sqlx::test(migrations = false)]
 async fn recent_session_and_exact_confirmation_required_even_with_valid_jwt(db: PgPool) {
@@ -262,7 +412,7 @@ async fn restricted_owner_pagination_revocation_and_closure_exclude_other_driver
             .status,
         401
     );
-    for path in ["/v1/usage", "/v1/devices"] {
+    for path in ["/v1/usage", "/v1/devices", SETTINGS] {
         assert_eq!(
             request(&api, "GET", path, &jwt, Value::Null).await.status,
             401

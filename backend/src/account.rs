@@ -2,6 +2,7 @@ use super::*;
 
 pub fn routes() -> Router<App> {
     Router::new()
+        .route("/v1/account/settings", get(sync::settings))
         .route("/v1/account/export", post(export))
         .route("/v1/account", delete(close))
 }

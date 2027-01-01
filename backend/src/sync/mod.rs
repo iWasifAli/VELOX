@@ -21,6 +21,61 @@ pub fn routes() -> Router<App> {
         .route("/v1/sync/pull", post(pull))
 }
 
+#[derive(sqlx::FromRow)]
+struct Setting {
+    category: String,
+    enabled_panels: i64,
+    revision: Option<i64>,
+    value: Value,
+    alternatives: DbJson<Vec<Value>>,
+}
+
+// Browser sessions may review these two portable records. Never grant a web
+// client a panel registration or read private journal data on this route.
+pub(super) async fn settings(State(app): State<App>, headers: HeaderMap) -> Result<Json<Value>> {
+    let owner = app.auth.driver(&headers).await?;
+    let mut tx = app.db.begin().await?;
+    sqlx::query("SELECT set_config('velox.sync_owner',$1,true)")
+        .bind(owner.to_string())
+        .execute(&mut *tx)
+        .await?;
+    // Check active ownership, live grants and retained copies in one snapshot.
+    // A missing record differs from a deletion, which has a revision.
+    let rows = sqlx::query_as::<_, Setting>(
+        "SELECT c.category, r.revision, coalesce(r.value,'null'::jsonb) AS value,
+                coalesce(r.alternatives,'[]'::jsonb) AS alternatives,
+                (SELECT count(*) FROM velox.sync_permissions p
+                 JOIN velox.devices d ON d.id=p.device AND d.driver=p.driver
+                 WHERE p.driver=a.id AND p.category=c.category AND p.enabled
+                   AND d.expires_at>statement_timestamp()) AS enabled_panels
+         FROM velox.accounts a CROSS JOIN (VALUES ('appearance'),('controls')) AS c(category)
+         LEFT JOIN velox.sync_records r
+           ON r.driver=a.id AND r.category=c.category AND r.record_id='default'
+         WHERE a.id=$1",
+    )
+    .bind(owner)
+    .fetch_all(&mut *tx)
+    .await?;
+    if rows.is_empty() {
+        return Err(Failure::Unauthorized);
+    }
+    let mut response = json!({"accountId": owner});
+    for row in rows {
+        for value in std::iter::once(&row.value).chain(row.alternatives.iter()) {
+            documents::validate(&row.category, "default", value)
+                .map_err(|_| Failure::Unavailable)?;
+        }
+        response[&row.category] = json!({
+            "enabledPanels": row.enabled_panels,
+            "revision": row.revision.map(|revision| revision.to_string()),
+            "value": row.value,
+            "alternatives": row.alternatives,
+        });
+    }
+    tx.commit().await?;
+    Ok(Json(response))
+}
+
 #[derive(Serialize, sqlx::FromRow, Default)]
 struct Permission {
     enabled: bool,

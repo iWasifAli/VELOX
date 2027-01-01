@@ -2,7 +2,7 @@
 
 **Status** Proposed v1 interfaces for implementation and testing. The public website has a client integration boundary. The presence of a contract does not imply a deployed service.
 
-Use HTTPS, versioned REST paths, OpenAPI 3.1 and typed Kotlin and TypeScript clients. Keep one authoritative schema per operation. The initial machine-readable files are `contracts/openapi/velox.yaml` and `contracts/events/realtime.schema.json`. The first covers the four scanner requests below. The second describes private change notifications. Expand coverage before implementing the additional route families, compare Utoipa output in CI and version breaking changes separately.
+Use HTTPS, versioned REST paths, OpenAPI 3.1 and typed Kotlin and TypeScript clients. Keep one authoritative schema per operation. The initial machine-readable files are `contracts/openapi/velox.yaml` and `contracts/events/realtime.schema.json`. The first covers the four scanner requests below and the signed-in cockpit settings view at `GET /v1/account/settings`. The second describes private change notifications. Expand coverage before implementing the additional route families, compare Utoipa output in CI and version breaking changes separately.
 
 ## Website handoff
 

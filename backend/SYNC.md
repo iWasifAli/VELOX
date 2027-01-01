@@ -8,6 +8,14 @@ This implements the panel store for [driver sync](../specs/011-profiles-cloud-sy
 2. Storage begins paused with zero allowance. Provision it through a reviewed staff policy. Existing backups remain readable and removable during a pause or after a reduction. Storage counts the UTF-8 bytes of retained compact JSON values, including conflicting alternatives. It excludes indexing, tombstone and retry metadata. Staff usage reserves whole MiB, rounded up. The driver receives exact bytes from sync and fractional MiB from the usage endpoint.
 3. Verify a prepared panel against two independent test accounts. The API accepts a registered panel bearer via HTTPS without a browser Origin. It derives ownership from that registration, checks expiration and locks the device against concurrent revocation. Each transaction sets the row-security owner locally and serializes changes per account. No cloud account identifier supplied in a request body can select another owner.
 
+## Signed-in website
+
+`GET /v1/account/settings` accepts an active driver's verified web session. It returns only the default appearance and driving controls for that account. It uses the same verified identity as the device list. It accepts no selector or panel credential. The driver can view these settings without exporting the rest of the account. See the [response contract](../contracts/openapi/velox.yaml).
+
+Each category includes the number of unexpired panel registrations with permission, the latest cloud revision, its value and up to four alternatives. A grant allows backup. It does not imply an active connection or automatic upload. Withdrawal and revocation leave existing cloud copies intact. A missing revision means no copy exists. A revision with a null value is a deletion. The website receives revisions as decimal strings to preserve all 64 bits. Keep this response out of persistent browser storage and discard it on session changes.
+
+Reading settings cannot register a panel, grant permission, send commands, resolve a conflict or restore a layout. Browser sessions cannot call the native sync routes. The following endpoints use only the panel credential.
+
 ## Panel contract
 
 All success responses are HTTP 200 JSON with caching disabled. Send JSON POST bodies and use no query string. All version, revision, cursor and timestamp fields are non-negative 64-bit integers. Clients should keep operation state by account, registration and category. Never follow an authentication failure by replaying old changes under another account.
