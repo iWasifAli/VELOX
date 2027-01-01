@@ -178,3 +178,11 @@ dependencies {
 }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
+// Export only the host test runtime. The journey and its HTTP adapter stay out of APKs.
+tasks.register("backupTestClasspath") {
+    val runtime = tasks.named<Test>("testDebugUnitTest").get().classpath
+    dependsOn(runtime)
+    val output = layout.buildDirectory.file("backup-test.classpath")
+    doLast { output.get().asFile.writeText(runtime.asPath) }
+}

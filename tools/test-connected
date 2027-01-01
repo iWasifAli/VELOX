@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Prepare both real browser bundles before the short-lived panel invitation starts.
 cd "$(dirname "$0")/.."
+if [[ $# -gt 1 || ( $# -eq 1 && ${1-} != --backup ) ]]; then
+  echo "Usage: tools/test-connected [--backup]" >&2
+  exit 2
+fi
 : "${DATABASE_URL:?Set DATABASE_URL to an isolated local PostgreSQL test cluster}"
 node --input-type=module <<'JS'
 let local = false
@@ -16,6 +19,26 @@ if (!local) {
   process.exit(2)
 }
 JS
+
+run_connected_case() {
+  # Cargo also exits successfully for a filter that matches zero tests.
+  (cd backend && cargo test --locked --features postgres-tests --bin main "$1" -- --ignored --exact --color never) |
+    awk -v expected="test $1 ... ok" '
+      { print }
+      $0 == expected { passed++ }
+      END { if (passed != 1) { print "Expected exactly one pass for " expected > "/dev/stderr"; exit 1 } }'
+}
+
+if [[ ${1-} == --backup ]]; then
+  : "${JAVA_HOME:?Set JAVA_HOME to JDK 17}"
+  (cd android && env -u DATABASE_URL -u PGPASSWORD ./gradlew --dependency-verification strict :app:backupTestClasspath)
+  VELOX_BACKUP_TEST_CP=$(<android/app/build/backup-test.classpath)
+  export VELOX_BACKUP_TEST_CP
+  run_connected_case tests::sync_cases::android_queue_recovery
+  exit
+fi
+
+# Prepare both real browser bundles before the short-lived panel invitation starts.
 preview=$(mktemp -d)
 trap 'rm -rf -- "$preview"' EXIT
 export VITE_API_ORIGIN=https://api.velox.test
@@ -24,4 +47,5 @@ export VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_browser_fixture
 export VITE_BADGE_MAKES=''
 (cd web/site && ./node_modules/.bin/vite build --outDir "$preview" --logLevel error)
 (cd web/passenger && ./node_modules/.bin/vite build --outDir "$preview/passenger" --logLevel error)
-(cd backend && VELOX_TEST_SITE="$preview" cargo test --locked --features postgres-tests browser_pairing_and_guest_revocation -- --ignored)
+export VELOX_TEST_SITE="$preview"
+run_connected_case tests::postgres::browser_pairing_and_guest_revocation

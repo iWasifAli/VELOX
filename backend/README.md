@@ -19,6 +19,8 @@ For integration tests, point `DATABASE_URL` at an isolated local PostgreSQL data
 
 ### Check the connected phone and passenger journey
 
+For a separate two-panel test, run [the Android backup journey](../android/BACKUP.md#run-the-two-panel-backup-test) with `tools/test-connected --backup`. It uses the same loopback PostgreSQL requirements and the Android toolchain. The default command still runs the browser journey below.
+
 The [API workflow](../.github/workflows/backend.yml) runs this journey on pull requests and before production promotion. It uses a disposable password and a PostgreSQL listener bound to IPv4 loopback. The browser test uses the same synthetic publishable key format as the [website tests](../web/site/tests/environment.ts).
 
 From the repository root, install locked dependencies in `web/site` and `web/passenger` with `npm ci` in each. Install Playwright Chromium or set `CHROMIUM_PATH` to a compatible browser. Set `DATABASE_URL` to an isolated PostgreSQL test role at `127.0.0.1` without query parameters, then run [`tools/test-connected`](../tools/test-connected). The script builds both clients into a temporary directory and runs the explicitly selected SQLx browser test. Ordinary Cargo test runs skip this test.

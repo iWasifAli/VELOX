@@ -1,0 +1,148 @@
+package work.velox.launcher.sync
+
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.Proxy
+import java.net.URL
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import work.velox.launcher.Layout
+import work.velox.launcher.LightMode
+import work.velox.launcher.Theme
+
+// Host-only entry point for tools/test-connected --backup. The Rust test creates
+// the two registrations and sends the disposable fixture credentials over stdin.
+private val category = Category.Appearance
+
+private class TestApi(private val port: Int) {
+    fun call(method: String, path: String, token: String, body: JSONObject? = null): SyncReply {
+        val url = URL("http://127.0.0.1:$port/v1/$path")
+        val connection = url.openConnection(Proxy.NO_PROXY) as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 5_000
+            connection.requestMethod = method
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            if (method == "DELETE") connection.setRequestProperty("Origin", "https://site.velox.test")
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            }
+            val code = connection.responseCode
+            if (code != 200) return SyncReply(code)
+            return SyncReply(code, JSONObject(connection.inputStream.bufferedReader().use { it.readText() }))
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+private class TestPanel(private val api: TestApi) : BackupStore, SyncTransport {
+    val device = UUID.fromString(readln())
+    private val token = readln()
+    private val disk = mutableMapOf<Pair<Binding, Category>, String>()
+    private var now = System.currentTimeMillis()
+    var client = BackupClient(this, this) { now }
+        private set
+    var offline = false
+    var loseNextReceipt = false
+    var uploads = 0
+    var pulls = 0
+    var rejections = 0
+
+    override fun binding(device: UUID) = disk.keys.map { it.first }.distinct().singleOrNull { it.device == device }
+    override fun read(binding: Binding, category: Category) = disk[binding to category]
+    override fun write(binding: Binding, category: Category, value: String) { disk[binding to category] = value }
+    override fun discard(binding: Binding, category: Category) { disk.remove(binding to category) }
+
+    override suspend fun request(deviceId: UUID, path: String, body: JSONObject?): SyncReply {
+        check(deviceId == device)
+        if (offline) throw IOException()
+        val write = path == "sync" && body != null
+        if (write) uploads++
+        if (path == "sync/pull") pulls++
+        val result = api.call(if (body == null) "GET" else "POST", path, token, body)
+        if (result.code == 401) rejections++
+        if (write && loseNextReceipt && result.code == 200) {
+            loseNextReceipt = false
+            throw IOException()
+        }
+        return result
+    }
+
+    suspend fun enable() {
+        check(client.refresh(device).deviceId == device)
+        check(client.consent(category, true).categories.getValue(category).enabled)
+    }
+
+    suspend fun send(theme: Theme): CategoryState {
+        val record = PortableSettings.appearance(Layout(theme = theme, light = LightMode.Day))
+        return client.upload(category, listOf(record)).categories.getValue(category)
+    }
+
+    suspend fun review(): RemoteRecord {
+        val view = client.pull(category)
+        check(view.loaded == category)
+        return view.categories.getValue(category).records.single()
+    }
+
+    suspend fun restartOnline() {
+        client.detach()
+        offline = false
+        now += 6_000L
+        client = BackupClient(this, this) { now }
+        check(client.reconnect(device, this) == null)
+    }
+}
+
+fun main() = runBlocking {
+    val api = TestApi(readln().toInt())
+    val owner = readln()
+    val first = TestPanel(api)
+    val second = TestPanel(api)
+    first.enable()
+    second.enable()
+
+    // Drop a committed receipt, then reopen the queue with the same registration.
+    val initial = checkNotNull(first.client.refresh(first.device).dailyWrites)
+    first.loseNextReceipt = true
+    check(first.send(Theme.Elegant).pending == 1 && !first.loseNextReceipt)
+    val original = second.review()
+    val charged = checkNotNull(second.client.refresh(second.device).dailyWrites)
+    // The account window can roll over at midnight UTC during either transfer.
+    check(charged.used == 1L || charged.resetAtMs > initial.resetAtMs && charged.used == 0L)
+    first.restartOnline()
+    val recovered = first.client.refresh(first.device)
+    check(first.uploads == 2 && recovered.categories.getValue(category).pending == 0)
+    val after = checkNotNull(recovered.dailyWrites)
+    check(after.used == if (after.resetAtMs == charged.resetAtMs) charged.used else 0L)
+    check(original.value!!.getString("theme") == "Elegant" && first.review().revision == original.revision)
+
+    first.offline = true
+    check(first.send(Theme.Sport).pending == 1)
+    check(second.send(Theme.Simple).pending == 0)
+    val pulls = first.pulls
+    first.restartOnline()
+    check(first.pulls == pulls)
+    val blocked = first.client.refresh(first.device).categories.getValue(category)
+    check(blocked.pending == 1 && blocked.blocked)
+    val conflict = first.review()
+    val versions = listOf(conflict.value, conflict.alternatives.single())
+    check(versions.map { it!!.getString("theme") }.toSet() == setOf("Sport", "Simple"))
+    val resolved = first.client.resolve(category, "default", 1, conflict.revision)
+    check(resolved.categories.getValue(category).pending == 0)
+    val winner = second.review()
+    check(winner.alternatives.isEmpty())
+    check(winner.value!!.getString("theme") == versions[1]!!.getString("theme"))
+
+    first.offline = true
+    check(first.send(Theme.Clean).pending == 1)
+    val before = first.uploads
+    check(api.call("DELETE", "devices/${first.device}", owner).code == 204)
+    first.restartOnline()
+    check(first.rejections == 1 && first.uploads == before)
+    check(second.review().revision == winner.revision)
+}

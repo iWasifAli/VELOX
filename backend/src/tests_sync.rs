@@ -14,7 +14,7 @@ async fn panel(db: &PgPool, driver: Uuid) -> (Uuid, String) {
     (id, key)
 }
 
-async fn setup(db: &PgPool) -> (Router, Uuid, String, String) {
+async fn account(db: &PgPool) -> (Router, Uuid, String) {
     sqlx::raw_sql("CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);")
         .execute(db)
         .await
@@ -26,7 +26,12 @@ async fn setup(db: &PgPool) -> (Router, Uuid, String, String) {
         .execute(db)
         .await
         .unwrap();
-    let (api, _jwt) = fixture(db.clone(), driver).await;
+    let (api, owner) = fixture(db.clone(), driver).await;
+    (api, driver, owner)
+}
+
+async fn setup(db: &PgPool) -> (Router, Uuid, String, String) {
+    let (api, driver, _) = account(db).await;
     let a = panel(db, driver).await.1;
     let b = panel(db, driver).await.1;
     (api, driver, a, b)
@@ -432,4 +437,40 @@ async fn resolving_to_the_stored_value_adds_no_bytes_even_with_a_tombstone(db: P
             429
         );
     }
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires tools/test-connected --backup with compiled Kotlin clients"]
+async fn android_queue_recovery(db: PgPool) {
+    let (api, driver, owner) = account(&db).await;
+    budget(&db).await;
+    let (first, a) = panel(&db, driver).await;
+    let (second, b) = panel(&db, driver).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move { axum::serve(listener, api).await.unwrap() });
+    let result = tokio::task::spawn_blocking(move || {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let java =
+            std::path::PathBuf::from(std::env::var_os("JAVA_HOME").unwrap()).join("bin/java");
+        let mut child = Command::new(java)
+            .env_clear()
+            .args(["-Xmx512m", "-cp"])
+            .arg(std::env::var_os("VELOX_BACKUP_TEST_CP").unwrap())
+            .arg("work.velox.launcher.sync.BackupJourneyKt")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(
+            child.stdin.take().unwrap(),
+            "{port}\n{owner}\n{first}\n{a}\n{second}\n{b}"
+        )
+        .unwrap();
+        child.wait().unwrap()
+    })
+    .await
+    .unwrap();
+    server.abort();
+    assert!(result.success(), "Android queue journey failed");
 }

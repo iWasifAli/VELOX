@@ -22,7 +22,15 @@ The dashboard watches Android’s validated default network while this driver is
 
 An automatic attempt can send only the original reviewed upload. It never exports new edits, restores data, selects a conflict winner, submits a deletion, or changes a permission. The client rechecks the current registration, account, server pause and category consent before sending. A conflict stops the upload. Open **Review cloud copies** to fetch the versions. Review any permission changes or blocked categories on this page.
 
-Turning off a category queues the local withdrawal before waiting for network access. Leaving the screen cannot cancel this local discard. If private storage cannot save it, VELOX tries to remove the discarded category’s local transfer cache. If even deletion fails, all clients in the running app must finish that local discard before reopening the queue. A full process restart loses this in-memory safeguard. Keep the panel offline, restore writable storage and verify the category is off before reconnecting. Revoke the panel from another device if necessary. Cloud erasure always needs its own confirmation.
+Turning off a category queues the local withdrawal before waiting for network access. Leaving the screen cannot cancel this local discard. If private storage cannot save it, VELOX tries to remove the discarded category’s local transfer cache. If even deletion fails, all clients in the running app must finish that local discard before reopening the queue. A full process restart loses this in-memory safeguard. If you cannot confirm the stop, keep the panel offline and revoke its registration from another online device before reconnecting. Restore writable storage before linking again. Cloud erasure always needs its own confirmation.
+
+## Run the two-panel backup test
+
+From the repository root, run `tools/test-connected --backup`. Prepare the [Android build tools](README.md) with `JAVA_HOME` pointing to JDK 17, install Node and use the [isolated PostgreSQL test setup](../backend/README.md#check-the-connected-phone-and-passenger-journey). The database must be disposable and listen on 127.0.0.1. The test creates its own registrations and needs no real account.
+
+The test runs two Kotlin backup clients against the Rust API. The first client loses a successful receipt, restarts and retries. The test checks that both clients see one revision and the account pays for one write. The clients then submit competing themes, review the conflict and choose a winner. Finally the owner revokes the first panel with a change pending and the test checks for a denied discovery before any upload.
+
+The JVM clients use in-memory storage and a loopback HTTP adapter. Android Keystore, production HTTPS, network callbacks, touchscreen operation and physical panels need separate checks. The helper and its credentials stay outside the app.
 
 ## Access controls and transport
 
