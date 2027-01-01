@@ -5,7 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import java.security.MessageDigest
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -93,28 +98,33 @@ class InstallerRecoveryTest {
         }
     }
 
+    private val payload = "synthetic payload".toByteArray()
+
+    private fun stagedUpdate(answer: suspend (UpdateOffer) -> UpdateStatus): Pair<PrivateInstaller, UpdateOffer> {
+        val directory = app.cacheDir.resolve("updates").apply { mkdirs() }
+        directory.resolve("velox.apk").writeBytes(payload)
+        val hash = MessageDigest.getInstance("SHA-256").digest(payload).hex()
+        val offer = UpdateOffer("fixture", 999999L, payload.size.toLong(), "", "", hash, 29)
+        val feed = object : ReleaseFeed {
+            override fun matches(offer: UpdateOffer, apk: AppIdentity?) = true
+            override suspend fun check(assets: Assets) = answer(offer)
+        }
+        val client = PanelUpdates({ feed }, { directory }, { null })
+        return PrivateInstaller(app, client, prefs, {}, allowUnattended = false) to offer
+    }
+
     @Test
     @Config(shadows = [RefusingInstaller::class])
     fun preparationIsRecoverableBeforeTheLastNetworkCheckAndAfterFailedCleanup() = runBlocking {
-        val directory = app.cacheDir.resolve("updates").apply { mkdirs() }
-        val bytes = "synthetic payload".toByteArray()
-        directory.resolve("velox.apk").writeBytes(bytes)
-        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).hex()
-        val offer = UpdateOffer("fixture", 999999L, bytes.size.toLong(), "", "", hash, 29)
         var checks = 0
-        val feed = object : ReleaseFeed {
-            override fun matches(offer: UpdateOffer, apk: AppIdentity?) = true
-            override suspend fun check(assets: Assets): UpdateStatus {
-                if (++checks == 1) return UpdateStatus.Available(offer)
-                val id = prefs.getInt("session", -1)
-                assertNotNull(packages.getSessionInfo(id))
-                assertFalse(prefs.contains("submittedVersion"))
-                assertTrue(UpdateController(app).installer.waiting.value)
-                return UpdateStatus.Unavailable
-            }
+        val (installer, offer) = stagedUpdate { current ->
+            if (++checks == 1) return@stagedUpdate UpdateStatus.Available(current)
+            val id = prefs.getInt("session", -1)
+            assertNotNull(packages.getSessionInfo(id))
+            assertFalse(prefs.contains("submittedVersion"))
+            assertTrue(UpdateController(app).installer.waiting.value)
+            UpdateStatus.Unavailable
         }
-        val client = PanelUpdates({ feed }, { directory }, { null })
-        val installer = PrivateInstaller(app, client, prefs, {}, allowUnattended = false)
         installer.submit(offer) { true }
         assertEquals(2, checks)
         assertTrue(installer.busy)
@@ -126,6 +136,65 @@ class InstallerRecoveryTest {
     private fun result(id: Int, status: Int) = Intent("${app.packageName}.INSTALL_RESULT")
         .putExtra(PackageInstaller.EXTRA_SESSION_ID, id)
         .putExtra(PackageInstaller.EXTRA_STATUS, status)
+
+    @Test fun cancellationDuringRecheckKeepsTheStagedFileForManualRetry() = runBlocking {
+        val rechecking = CompletableDeferred<Int>()
+        var checks = 0
+        val (installer, offer) = stagedUpdate { current ->
+            when (++checks) {
+                1, 3 -> UpdateStatus.Available(current)
+                2 -> {
+                    rechecking.complete(prefs.getInt("session", -1))
+                    awaitCancellation()
+                }
+                else -> UpdateStatus.Unavailable
+            }
+        }
+        val job = launch { installer.submit(offer) { true } }
+        val id = withTimeout(10_000) { rechecking.await() }
+        assertNotNull(packages.getSessionInfo(id))
+        installer.receive(result(id, PackageInstaller.STATUS_FAILURE_ABORTED))
+        assertEquals(id, prefs.getInt("session", -1))
+        assertTrue(installer.busy)
+        assertFalse(installer.waiting.value)
+        job.cancelAndJoin()
+        assertNull(packages.getSessionInfo(id))
+        assertFalse(prefs.contains("session"))
+        assertFalse(prefs.contains("submittedVersion"))
+        assertFalse(installer.busy)
+        assertFalse(installer.waiting.value)
+        assertArrayEquals(payload, app.cacheDir.resolve("updates/velox.apk").readBytes())
+        assertEquals(2, checks)
+        installer.submit(offer) { true }
+        assertEquals(4, checks)
+        assertFalse(installer.busy)
+        assertTrue(packages.mySessions.isEmpty())
+    }
+
+    @Test fun decliningAnOpenedPromptClearsTheSessionAndIgnoresLateApproval() {
+        val id = pendingPrompt(app.packageName)
+        val installer = PanelUpdater.get(app).installer
+        val receiver = InstallReceiver()
+        val prompt = result(id, PackageInstaller.STATUS_PENDING_USER_ACTION)
+            .putExtra(Intent.EXTRA_INTENT, Intent("fixture.approval"))
+        val prompts = mutableListOf<String?>()
+        installer.confirm = { prompts.add(it.action) }
+        try {
+            receiver.onReceive(app, prompt)
+            assertTrue(installer.waiting.value)
+            assertEquals(999999L, prefs.getLong("submittedVersion", -1))
+            receiver.onReceive(app, result(id, PackageInstaller.STATUS_FAILURE_ABORTED))
+            receiver.onReceive(app, prompt)
+            receiver.onReceive(app, result(id, PackageInstaller.STATUS_SUCCESS))
+            assertEquals(listOf("fixture.approval"), prompts)
+            assertFalse(installer.busy)
+            assertFalse(installer.waiting.value)
+            assertFalse(prefs.contains("session"))
+            assertFalse(prefs.contains("submittedVersion"))
+        } finally {
+            installer.confirm = null
+        }
+    }
 
     @Test
     @Config(shadows = [RefusingInstaller::class])
