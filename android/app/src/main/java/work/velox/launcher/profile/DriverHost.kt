@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import work.velox.launcher.Cockpit
+import work.velox.launcher.garage.Catalog
 import work.velox.launcher.greeting.StartupGreeting
 
 // One active cockpit. Switching replaces its whole Compose subtree, scope and private stores.
@@ -31,6 +32,14 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
     }
 
     private val store = DriverStore(app)
+    // The provisional Guest and the unlocked driver share only immutable bundled assets.
+    // Coordinate concurrent first reads without retaining any driver's garage.
+    private val bundledCatalog by lazy {
+        fun read(name: String) = app.assets.open("garage/$name.json").bufferedReader().use { it.readText() }
+        Catalog(read("pakistan"), read("artwork"))
+    }
+    internal suspend fun vehicleCatalog() = withContext(Dispatchers.IO) { bundledCatalog }
+
     // A restricted OEM boot counter may restart the bounded pause on process restart.
     private val boot by lazy {
         runCatching { Settings.Global.getLong(app.contentResolver, Settings.Global.BOOT_COUNT) }
@@ -111,10 +120,7 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
         val start = epoch
         viewModelScope.launch {
             try {
-                val state = withContext(Dispatchers.IO) {
-                    runCatching { work.velox.launcher.diagnostics.DiagnosticStorage.pruneAll(app) }
-                    store.cleanup(store.load())
-                }
+                val state = withContext(Dispatchers.IO) { store.cleanup(store.load()) }
                 roster = state
                 if (initial && start == epoch) state.onStart()?.let { driver ->
                     replace(driver, cockpit.initialPage())
@@ -124,6 +130,10 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
             } catch (_: Exception) {
                 message = "Private storage unavailable. Guest controls still work."
             } finally { busy = false }
+            // Diagnostic expiry is independent of choosing the safe startup profile.
+            withContext(Dispatchers.IO) {
+                runCatching { work.velox.launcher.diagnostics.DiagnosticStorage.pruneAll(app) }
+            }
         }
     }
 

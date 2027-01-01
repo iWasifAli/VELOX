@@ -1,7 +1,8 @@
-"""Install and launch a locally verified signed preview on an existing VELOX lab emulator."""
+"""Install and launch a locally verified signed preview on an isolated VELOX lab emulator."""
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -120,8 +121,51 @@ def check_guest_health(query):
             "Android recorded a crash or unresponsive process. Recheck on a clean guest")
 
 
+def drawn_events(query):
+    logs = query("shell", "logcat", "-d", "-b", "main", "-b", "system", "-v", "raw", "-s", "ActivityTaskManager:I")
+    return [line for line in logs.splitlines() if "Fully drawn " + PACKAGE in line]
+
+
+def cold_launch(query):
+    require(not drawn_events(query), "Unexpected old fully drawn evidence")
+    launch = query("shell", "am", "start", "-W", "--user", "0", "-n", COMPONENT, timeout=120)
+    component = re.escape(COMPONENT)
+    result = re.fullmatch(r"Starting: Intent \{ cmp=" + component + r" \}\nStatus: ok\nLaunchState: COLD\nActivity: "
+                          + component + r"\nTotalTime: ([1-9][0-9]*)\nWaitTime: [0-9]+\nComplete", launch)
+    require(result, "Expected a single cold preview launch with a first-frame time")
+    return int(result[1])
+
+
+def confirm_home(query, first_frame):
+    deadline = time.monotonic() + 10
+    while not (events := drawn_events(query)):
+        require(time.monotonic() < deadline, "Missing fully drawn marker")
+        time.sleep(.25)
+    match = re.fullmatch("Fully drawn " + re.escape(COMPONENT) + r": \+(?:([1-9][0-9]?)s)?([0-9]{1,3})ms", events[0])
+    require(len(events) == 1 and match, "Ambiguous or unsupported fully drawn marker")
+    home = int(match[1] or 0) * 1000 + int(match[2])
+    require(home >= first_frame, "Fully drawn time precedes the first frame")
+
+    cockpit = retention.Cockpit(query, PACKAGE, focused)
+    nodes = cockpit.read("Settings", "Apps")
+    mute = "Unmute media" if any(n.get("content-desc") == "Unmute media" for n in nodes) else "Mute media"
+    for label in ("Home", "Maps", "Voice command", "Raise media volume", "Lower media volume",
+                  mute, "Play media", "Next track"):
+        buttons = [n for n in nodes if n.get("content-desc") == label]
+        require(len(buttons) == 1 and buttons[0].get("enabled") == buttons[0].get("clickable") == "true",
+                "Missing or unavailable dock action: " + label)
+        retention.center(buttons[0])
+    cockpit.tap("Settings", "Apps")
+    cockpit.tap("Done", "Drivers")
+    cockpit.read("Settings", "Apps")
+    require(drawn_events(query) == events, "Fully drawn evidence changed during interaction")
+    return dict(first_frame_ms=first_frame, home_ms=home, meets_2s_target=home <= 2000,
+                within_4s_limit=home <= 4000, home_interaction_checked=True)
+
+
 def exercise(args, folder, code, baseline_sha256):
     guest, name, state = device.attach(args.api, args.port)
+    require(not args.measure_cold_home or state["acceleration"] == "hardware", "Timing requires acceleration")
     report = guest.info(name, args.api, state["token"], state["acceleration"])
 
     def query(*command, timeout=None):
@@ -159,10 +203,16 @@ def exercise(args, folder, code, baseline_sha256):
     require(installed_version(query) == (args.tag, code), "Installed preview version differs from the verified APK")
     installed_hash = read_installed(query, folder, preview.digest)
     require(installed_hash == expected_hash, "Installed preview APK differs from the verified file")
-    started = query("shell", "am", "start", "--user", "0", "-n", COMPONENT, timeout=120)
-    require("Starting:" in started and "Error:" not in started, "Could not start the preview")
+    if args.measure_cold_home:
+        initial = cold_launch(query)
+    else:
+        started = query("shell", "am", "start", "--user", "0", "-n", COMPONENT, timeout=120)
+        require("Starting:" in started and "Error:" not in started, "Could not start the preview")
     frames = await_render(query)
     check_guest_health(query)
+    if args.measure_cold_home:
+        report.update(confirm_home(query, initial))
+        check_guest_health(query)
     if args.check_retention:
         cockpit.restore()
         check_guest_health(query)
@@ -180,7 +230,14 @@ def run(argv, *, baseline_sha256=None):
     parser.add_argument("--upgrade", action="store_true", help="replace an older lab preview in place")
     parser.add_argument("--check-retention", action="store_true",
                         help="create a synthetic driver in a fresh lab preview and verify its appearance after upgrade")
+    parser.add_argument("--measure-cold-home", action="store_true",
+                        help="start a fresh accelerated API 35 profile and time a clean Home launch")
     args = parser.parse_args(argv)
+    if args.measure_cold_home:
+        require(args.api == 35 and not args.upgrade, "Cold Home requires --api 35 and a clean install")
+        home = Path(os.environ.get("VELOX_AVD_HOME", "")).expanduser()
+        require(os.environ.get("VELOX_AVD_HOME") and home.is_dir() and not home.is_symlink()
+                and not any(home.iterdir()), "Set VELOX_AVD_HOME to a new empty directory")
     require(not args.check_retention or args.upgrade, "--check-retention requires --upgrade")
     require(baseline_sha256 is None or args.upgrade, "Expected baseline requires --upgrade")
     _, code = preview.preview_version(args.tag)
@@ -188,7 +245,15 @@ def run(argv, *, baseline_sha256=None):
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         verified_copy(args.folder, folder, args.tag)
-        return exercise(args, folder, code, baseline_sha256)
+        if not args.measure_cold_home:
+            return exercise(args, folder, code, baseline_sha256)
+        options = ["--api", "35", "--port", str(args.port)]
+        device.run(["create", *options])
+        device.run(["start", "--timeout", "600", *options])
+        try:
+            return exercise(args, folder, code, None)
+        finally:
+            device.run(["stop", *options])
 
 
 if __name__ == "__main__":

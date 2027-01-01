@@ -60,7 +60,7 @@ A driver rearranges shortcuts offline, opens a favorite app and returns to VELOX
 
 ### Functional Requirements
 
-- **FR-001** VELOX MUST offer selection as Android Home where supported, ordinary app access elsewhere and a path back to factory Home or launcher settings.
+- **FR-001** VELOX MUST offer selection as Android Home where supported, ordinary app access elsewhere and a path back to factory Home or launcher settings. Use an explicit Android choice for the default. On every driving dashboard, Exit MUST remain accessible without GPS or prior app discovery. Open a single visible factory launcher or offer a choice among several. When blocked, offer Home settings and an explicit close action. Exiting alone MUST preserve the default. Keep parked builds out of the Home role.
 - **FR-002** Initial setup MUST allow local use, show a panel capability summary and offer optional login, AI configuration and customization without delaying essential controls. Open Settings directly and offer setup there. Include an Updates entry in Settings for builds with updates.
 - **FR-003** Home MUST work before network, location, vehicle artwork, update checks and Bluetooth are ready. Factory alerts and cameras always take priority. On Android 10 or later offer an optional personal welcome. Use an installed offline English voice, the panel’s local morning, afternoon or evening, a driver-chosen name and a randomly selected calm seat belt reminder. Exclude the last spoken line. Play a quiet, short ascending accompaniment under the first words. Offer preview and stop without GPS. Skip a late or interrupted welcome. Detected travel suppresses automatic startup audio only. Never enable a microphone, delay Home, override mute or compete with guidance and calls.
 - **FR-004** The default VELOX driving dock MUST expose volume up/down, mute, play/pause, next, voice, Home and navigation in one touch each without scrolling. Unavailable actions MUST communicate their state.
@@ -79,7 +79,7 @@ A driver rearranges shortcuts offline, opens a favorite app and returns to VELOX
 
 ### Measurable Outcomes
 
-- **SC-001** On the lowest supported panel, Home accepts input within 2 seconds of a cold application start and 500 ms of resume. Visible touch feedback occurs within 100 ms.
+- **SC-001** On the lowest supported panel, Home accepts input within 2 seconds of a cold application start and 500 ms of resume. Visible touch feedback occurs within 100 ms. Count any cold start beyond the driver's 4-second ceiling separately. The meter sweep MUST NOT delay the first action.
 - **SC-002** Each available default driving action takes one tap and zero scrolls in the cockpit and guidance views on every supported layout.
 - **SC-003** Every tested camera takeover remains unobstructed through cold start, wake and active guidance.
 

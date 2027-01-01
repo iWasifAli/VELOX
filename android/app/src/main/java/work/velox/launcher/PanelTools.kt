@@ -201,7 +201,7 @@ fun PanelTools(
                     }
                 }
                 item { ToolGrid(s, cockpit, backupHint) }
-                if (!BuildConfig.PARKED_PREVIEW) item { Choice("Android Home selection") { cockpit.homeSettings() } }
+                if (!BuildConfig.PARKED_PREVIEW) item { HomeChoice(cockpit) }
                 item { Text("Panel preferences", style = MaterialTheme.typography.titleLarge) }
                 item {
                     Choice(if (layout.rightDriver) "Driver on right" else "Driver on left") {
@@ -301,6 +301,16 @@ fun PanelTools(
             else -> Unit
         }
     }
+}
+
+@Composable
+internal fun HomeChoice(cockpit: Cockpit) {
+    // The system role activity verifies the calling package via a result launch.
+    val request = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) {}
+    Choice("Use VELOX as Home") { cockpit.homeSettings { request.launch(it) } }
+    Text("Approve in Android to open VELOX with Home. Exit returns to the factory screen. Change the default in Apps → Change Android Home.")
 }
 
 @Composable

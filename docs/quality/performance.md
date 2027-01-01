@@ -37,6 +37,12 @@ Texture dimensions and resolution ranges are engineering defaults for tuning. Ne
 
 Use GPU capabilities, available RAM, density, measured frame times, memory pressure, concurrent workloads and thermal status where available. First reduce reflections and shadows, then resolution, model detail and motion cadence within the appropriate budgets. Recover detail gradually when headroom returns. A still vehicle is reserved for explicit preference, a failed asset or renderer, or severe resource pressure. Static operation under normal load cannot qualify a 2 GB device for rich visuals. Record the trigger, duration and recovery of every forced fallback.
 
+## Timing a cold Home
+
+Start the clock at Android handoff. Separate the system's first displayed frame from the focused, resumed and unlocked driving screen reported by `MainActivity` to Android's fully drawn reporter. Neither timestamp alone proves that the dock accepts input. Record an actual touch and its effect at the earliest usable frame. The end of the welcome animation is a separate event. Do not sum these elapsed times or include the panel's OS boot time.
+
+Keep all ten samples. Record the worst dock latency, each miss of the 2-second target and each launch beyond the 4-second ceiling. Do not discard timeouts. Run both with Android Home selected and, separately, from Apps on builds that support both. Compare warm wake separately. Use a disposable emulator for repeatability and a physical panel for sign-off.
+
 ## Proposed reproducible test method
 
 1. Use an optimized release build with baseline profiles. Record hardware, firmware, available memory, storage, power, temperature, light mode, driver side, theme, graphics tier, permissions and dataset editions. Include a 2 GB physical panel and a higher-capability comparison.

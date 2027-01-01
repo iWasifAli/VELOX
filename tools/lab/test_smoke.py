@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 import device
@@ -101,6 +101,8 @@ class SmokeTests(unittest.TestCase):
                      f"  versionName=0.1.0-alpha.{self.installed}\n  User 0: installed=true")
         else:
             value = self.replies[command]
+            if isinstance(value, list):
+                value = value.pop(0)
         return subprocess.CompletedProcess(args, 0, value + "\n")
 
     def check(self, *flags, **kwargs):
@@ -322,3 +324,104 @@ class SmokeTests(unittest.TestCase):
             self.assertTrue(smoke.focused(windows))
             self.assertFalse(smoke.focused(windows.replace("123", "999", 1)))
             self.assertFalse(smoke.focused(windows.replace("MainActivity", "MainActivityOther")))
+
+    cold_start = (f"Starting: Intent {{ cmp={smoke.COMPONENT} }}\nStatus: ok\nLaunchState: COLD\n"
+                  f"Activity: {smoke.COMPONENT}\nTotalTime: 801\nWaitTime: 899\nComplete")
+    drawn = f"Fully drawn {smoke.COMPONENT}: +"
+
+    def test_cold_home_requires_a_new_profile_and_refuses_upgrades(self):
+        with patch.object(device, "run") as run:
+            for flags in [(), ("--api", "35"), ("--api", "35", "--upgrade")]:
+                with self.subTest(flags=flags), self.assertRaises(RuntimeError):
+                    self.check("--measure-cold-home", *flags)
+            run.assert_not_called()
+        self.assertFalse(self.commands)
+
+    def test_cold_home_stops_owned_guest_on_error_and_refuses_software(self):
+        home = self.root / "new"
+        home.mkdir()
+        os.environ["VELOX_AVD_HOME"] = str(home)
+        with patch.object(device, "run") as run, patch.object(device, "attach", return_value=(None, "", self.state)):
+            with self.assertRaisesRegex(RuntimeError, "acceleration"):
+                self.check("--api", "35", "--measure-cold-home")
+            self.assertEqual([c.args[0][0] for c in run.call_args_list], ["create", "start", "stop"])
+        self.assertFalse(self.commands)
+
+    dock = ["Voice command", "Home", "Maps", "Raise media volume", "Lower media volume",
+            "Mute media", "Play media", "Next track"]
+
+    def test_cold_home_measures_verified_install_and_checks_controls_on_owned_api35(self):
+        home = self.root / "new"
+        home.mkdir()
+        os.environ["VELOX_AVD_HOME"] = str(home)
+        avd = "velox-35-default-x86_64"
+
+        def boot(args):
+            if args[0] == "start":
+                folder = device.profile(home, avd, 35, True)
+                session = dict(self.state, acceleration="hardware")
+                (folder / "velox-session.json").write_text(json.dumps(session))
+
+        buttons = "".join(f'<node package="{smoke.PACKAGE}" content-desc="{name}" clickable="true" '
+                          f'enabled="true" bounds="[{i*100},500][{i*100+80},580]"/>' for i, name in enumerate(self.dock))
+        def screen(*labels):
+            nodes = "".join(f'<node package="{smoke.PACKAGE}" text="{label}" enabled="true" '
+                            'bounds="[50,10][110,70]"/>' for label in labels)
+            return "<hierarchy>" + nodes + (buttons if "Apps" in labels else "") + "</hierarchy>"
+        drive = screen("Apps", "Settings")
+        event = self.drawn + "2s18ms"
+        self.replies.update({
+            "emu avd name": avd + "\nOK",
+            "shell getprop ro.build.version.sdk": "35",
+            "shell am start -W --user 0 -n " + smoke.COMPONENT: self.cold_start,
+            "shell logcat -d -b main -b system -v raw -s ActivityTaskManager:I": ["", event, event],
+            "shell -tt uiautomator dump /dev/tty": [drive, drive, screen("Done", "Drivers"), drive],
+            "shell input tap 80 40": "",
+        })
+        with patch.object(device, "run", side_effect=boot) as run:
+            report = self.check("--api", "35", "--measure-cold-home")
+        self.assertEqual([c.args[0][0] for c in run.call_args_list], ["create", "start", "stop"])
+        self.assertEqual(report["first_frame_ms"], 801)
+        self.assertEqual(report["home_ms"], 2018)
+        self.assertFalse(report["meets_2s_target"])
+        self.assertTrue(report["within_4s_limit"])
+        self.assertEqual(self.commands.count("shell input tap 80 40"), 2)
+        self.assertNotIn("Fully drawn", json.dumps(report))
+
+    def test_cold_launch_rejects_old_or_ambiguous_evidence(self):
+        old = Mock(return_value=self.drawn + "980ms")
+        with self.assertRaisesRegex(RuntimeError, "old"):
+            smoke.cold_launch(old)
+        self.assertEqual(old.call_count, 1)
+        for bad in ["", self.cold_start.replace("COLD", "HOT"), self.cold_start.replace("ok", "timeout"),
+                    self.cold_start.replace("MainActivity", "Other", 1), self.cold_start.replace("801", "0"),
+                    self.cold_start + "\nTotalTime: 77"]:
+            with self.subTest(start=bad), self.assertRaises(RuntimeError):
+                smoke.cold_launch(Mock(side_effect=["", bad]))
+
+    def test_cold_home_rejects_missing_wrong_ambiguous_and_impossible_times(self):
+        good = self.drawn + "1s55ms"
+        for events in ["", good + "\n" + good, good.replace("MainActivity", "Other"),
+                       self.drawn + "2.0s", self.drawn + "1234ms", self.drawn + "800ms"]:
+            with self.subTest(events=events), patch.object(smoke.time, "monotonic", side_effect=[0, 12]), \
+                    self.assertRaises(RuntimeError):
+                smoke.confirm_home(Mock(return_value=events), 801)
+
+    def test_cold_home_reports_thresholds_and_requires_interaction(self):
+        with patch("retention.Cockpit") as ui:
+            nodes = [{"content-desc": name, "enabled": "true", "clickable": "true", "bounds": "[10,10][90,90]"}
+                     for name in self.dock]
+            ui.return_value.read.return_value = nodes
+            for duration, target, limit in [("899ms", True, True), ("2s0ms", True, True),
+                                            ("4s0ms", False, True), ("4s1ms", False, False)]:
+                result = smoke.confirm_home(Mock(return_value=self.drawn + duration), 801)
+                self.assertEqual((target, limit), (result["meets_2s_target"], result["within_4s_limit"]))
+            good = self.drawn + "901ms"
+            with self.assertRaisesRegex(RuntimeError, "changed"):
+                smoke.confirm_home(Mock(side_effect=[good, good + "\n" + good]), 801)
+            ui.return_value.tap.side_effect = RuntimeError("Settings unavailable")
+            with self.assertRaisesRegex(RuntimeError, "Settings unavailable"):
+                smoke.confirm_home(Mock(return_value=good), 801)
+            nodes[0]["clickable"] = "false"
+            with self.assertRaisesRegex(RuntimeError, "dock"):
+                smoke.confirm_home(Mock(return_value=good), 801)

@@ -197,6 +197,7 @@ private fun Cockpit.waitingForWake(s: Screen) =
 
 @Composable
 private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean, orb: OrbFrame?) {
+    val exit = if (s.page == Page.Drive) factoryExitAction() else null
     val assistant by cockpit.assistant.state.collectAsState()
     val prompt = assistant.confirm
     val confirmationId = assistant.confirmationId
@@ -242,7 +243,7 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean, orb: OrbF
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val home = s.page == Page.Drive && s.systemHome != null
+        val home = exit != null
         val compact = maxWidth < 560.dp
         val sharing by cockpit.passengers.screen.collectAsState()
         val shared = s.page == Page.Drive && s.unlocked && sharing.session != null
@@ -264,7 +265,7 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean, orb: OrbF
                 } else feedback(true, canFitRouteReview(width - 28, controls,
                     trip.recording, LocalDensity.current.fontScale))
                 if (shared) SmallControl("Stop", "Stop sharing", cockpit::endPassengers)
-                if (home) SmallControl("System", "System Home", cockpit::systemHome)
+                if (exit != null) FactoryExit(compact = true, exit = exit)
                 if (s.phone.managed) SmallControl("Calls", "Call controls", cockpit::callControls)
             }
             return@BoxWithConstraints
@@ -280,16 +281,12 @@ private fun Header(s: Screen, cockpit: Cockpit, compactRoute: Boolean, orb: OrbF
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (!stack) feedback(compact)
-                if (s.page == Page.Drive) {
+                if (exit != null) {
                     if (shared && !stack) {
                         TextButton(onClick = cockpit::endPassengers) { Text("Stop sharing") }
                     }
-                    if (home) {
-                        TextButton(onClick = cockpit::systemHome) {
-                            Text(if (compact && shallow) "System" else "System Home", maxLines = 1)
-                        }
-                        if (stack) Spacer(Modifier.weight(1f))
-                    }
+                    FactoryExit(compact || shared || !themeFits, exit)
+                    if (stack) Spacer(Modifier.weight(1f))
                     if (s.phone.managed) {
                         FilledTonalButton(onClick = cockpit::callControls) {
                             Text(if (compact && shallow) "Calls" else "Call controls", maxLines = 1)

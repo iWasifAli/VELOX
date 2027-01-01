@@ -124,6 +124,7 @@ class ConnectedSettingsTest {
 
     private fun settings(tool: String) {
         tap("Settings")
+        awaitPanel { panel.onNodeWithText("Done").isDisplayed() }
         tap(tool)
     }
 
@@ -380,10 +381,8 @@ class ConnectedSettingsTest {
         awaitPanel { visible("New appearance") }
         remote.pull = { SyncReply(401) }
         remote.revisions = { SyncReply(200, JSONObject().put("appearance", "5")) }
-        awaitPanel {
-            panel.mainClock.advanceTimeBy(15_100L)
-            clearAttempts > 0 && !visible("New appearance")
-        }
+        panel.mainClock.advanceTimeBy(15_100L)
+        awaitPanel { clearAttempts > 0 && !visible("New appearance") }
         val denied = requests.size
         panel.mainClock.advanceTimeBy(30_100L)
         panel.waitForIdle()

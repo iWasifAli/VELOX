@@ -3,6 +3,7 @@ package work.velox.launcher
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Application
+import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -75,23 +76,8 @@ class Panel(private val context: Application) {
     }
 
     suspend fun applications(): List<AppLink> = withContext(Dispatchers.IO) {
-        val pm = context.packageManager
-        val navigation = navigationPackages()
-        listOf(Intent.CATEGORY_HOME, Intent.CATEGORY_LAUNCHER).flatMap { category ->
-            val query = Intent(Intent.ACTION_MAIN).addCategory(category)
-            @Suppress("DEPRECATION")
-            pm.queryIntentActivities(query, 0).mapNotNull { info ->
-                val a = info.activityInfo
-                if (!a.exported || !a.enabled || a.packageName == context.packageName) null
-                else AppLink(
-                    ComponentName(a.packageName, a.name).flattenToString(),
-                    info.loadLabel(pm).toString(),
-                    category == Intent.CATEGORY_HOME,
-                    a.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0,
-                    category == Intent.CATEGORY_LAUNCHER && a.packageName in navigation
-                )
-            }
-        }.distinctBy { it.component }.sortedWith(
+        (context.launchTargets(Intent.CATEGORY_HOME) +
+            context.launchTargets(Intent.CATEGORY_LAUNCHER, navigationPackages())).distinctBy { it.component }.sortedWith(
             compareByDescending<AppLink> { it.home }.thenBy { it.title.lowercase() }
         )
     }
@@ -109,7 +95,16 @@ class Panel(private val context: Application) {
 
     fun maps(): Intent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MAPS)
 
-    fun homeSettings() = Intent(Settings.ACTION_HOME_SETTINGS)
+    fun homeSettings(request: Boolean = false): Intent {
+        if (request && !BuildConfig.PARKED_PREVIEW && Build.VERSION.SDK_INT >= 29) try {
+            val roles = context.getSystemService(RoleManager::class.java)
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME) && !roles.isRoleHeld(RoleManager.ROLE_HOME))
+                return roles.createRequestRoleIntent(RoleManager.ROLE_HOME)
+        } catch (_: RuntimeException) {
+            // Some aftermarket builds expose the service but disable role requests.
+        }
+        return Intent(Settings.ACTION_HOME_SETTINGS)
+    }
 
     fun app(link: AppLink): Intent? = ComponentName.unflattenFromString(link.component)?.let {
         if (link.home) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setComponent(it)

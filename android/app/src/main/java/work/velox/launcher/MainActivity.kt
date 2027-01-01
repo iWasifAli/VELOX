@@ -4,30 +4,40 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import android.view.KeyEvent
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import work.velox.launcher.diagnostics.DiagnosticStorage
 import work.velox.launcher.updates.PanelUpdater
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
     // One opportunity per process. Rotation, unlocking and returning from another app never replay it.
     private companion object { var cold = true }
     private var openingAt by mutableLongStateOf(-1L)
+    internal var focusEpoch = 0L
+        private set
     private val drivers by viewModels<work.velox.launcher.profile.DriverHost>()
     private val cockpit get() = drivers.cockpit
     private var diagnosticExportCockpit: Cockpit? = null
@@ -74,11 +84,12 @@ class MainActivity : ComponentActivity() {
         if (cold && savedInstanceState == null) openingAt = SystemClock.elapsedRealtime()
         cold = false
         DiagnosticStorage.installCrashHandler(application)
-        PanelUpdater.start(application)
         enableEdgeToEdge()
         setContent {
             val selected = drivers.cockpit
-            androidx.compose.runtime.key(selected) {
+            val state by lifecycle.currentStateAsState()
+            val windowInfo = LocalWindowInfo.current
+            val ready = androidx.compose.runtime.key(selected) {
                 androidx.compose.runtime.LaunchedEffect(selected) {
                     if (hasWindowFocus() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) activate()
                 }
@@ -126,8 +137,14 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 )
+                screen.homeReady(windowInfo.isWindowFocused, state)
             }
+            // Keep one reporter across driver changes. The guest dock works before profile setup.
+            val homeReady by rememberUpdatedState(ready)
+            ReportDrawnWhen { homeReady }
         }
+        // Startup may go straight to another page. Updates must not wait for Home.
+        window.decorView.afterFirstDraw { PanelUpdater.start(application) }
     }
 
     private fun handleVoiceKey(event: KeyEvent) =
@@ -160,6 +177,7 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) {
+            focusEpoch++
             openingAt = -1L
             cockpit.pause()
         } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) activate()
@@ -180,8 +198,29 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        focusEpoch++
         openingAt = -1L
         cockpit.pause()
         super.onPause()
     }
+}
+
+internal fun Screen.homeReady(focused: Boolean, state: Lifecycle.State) =
+    page == Page.Drive && unlocked && focused && state == Lifecycle.State.RESUMED
+
+internal fun View.afterFirstDraw(action: () -> Unit) {
+    viewTreeObserver.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
+        private var posted = false
+
+        override fun onDraw() {
+            if (posted) return
+            posted = true
+            // Neither listener removal nor update scheduling belongs inside draw dispatch.
+            Handler(Looper.getMainLooper()).post {
+                val tree = viewTreeObserver
+                if (tree.isAlive) tree.removeOnDrawListener(this)
+                action()
+            }
+        }
+    })
 }

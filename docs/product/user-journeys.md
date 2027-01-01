@@ -4,7 +4,7 @@ Test these as complete sequences in addition to the scenarios in each [individua
 
 ## J01 · The underground garage
 
-**001 / 003 / 011 / 014 / 015** · Start offline with a locked profile and no position fix. Put the car into reverse immediately during launch, again on wake and again during a model load. The factory view takes priority each time. Return to a neutral, responsive dashboard with speed unavailable. Connecting a familiar phone offers a profile. No previous destination or caller appears before access is established. A welcome animation cannot delay input or replay after the interruption.
+**001 / 003 / 011 / 014 / 015** · Start offline with a locked profile and no position fix. Put the car into reverse immediately during launch, again on wake and again during a model load. The factory view takes priority each time. Return to a neutral, responsive dashboard with speed unavailable. Connecting a familiar phone offers a profile. No previous destination or caller appears before access is established. A welcome animation cannot delay input or replay after the interruption. On a Home-capable build, approve VELOX in Android, press Home and verify the cockpit opens. Tap Exit during the sweep and confirm factory Home appears. Press Home again and then restore the factory default from Apps. Repeat with multiple factory launchers and with a restricted picker. The parked preview must never claim Home.
 
 ## J02 · First trip without an account
 

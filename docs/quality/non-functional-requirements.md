@@ -10,7 +10,7 @@ Use the [performance protocol](performance.md) for timing, load and sampling. Te
 
 | ID | Acceptance target | Verification |
 |---|---|---|
-| NFR-001 | Usable Home within 2 seconds cold and 500 ms on resume after Android handoff. | J01, ten launches and ten wakes |
+| NFR-001 | Usable Home within 2 seconds cold and 500 ms on resume after Android handoff. Record every cold start above 4 seconds separately. | J01, ten launches and ten wakes |
 | NFR-002 | Default essential actions reachable in one touch with no scrolling and visible feedback within 100 ms. | J03 and J10, both driver sides |
 | NFR-003 | Active animated guidance sustains at least 30 fps with concurrent audio. The car’s rendering cannot consume this budget. | J02, J10, separate frame traces |
 | NFR-004 | Every supported 2 GB panel offers all six themes, interactive 3D and customization. Target 15–30 fps and 50–75% linear resolution for the active car layer on that tier. | J05, J10, full gallery and live scene |

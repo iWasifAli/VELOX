@@ -41,6 +41,15 @@ From `android/` with production settings unset, build an unsigned test package u
 
 The old preview signing key is unavailable. Save needed data before removing alpha.1 and installing the new preview. Later signed previews use [automatic preview checks](UPDATES.md). Use [the parked release instructions](../tools/release/README.md#parked-evaluation) before distribution. The explicit component for a signed test installation is `work.velox.launcher.preview/work.velox.launcher.MainActivity`.
 
+## Home and Exit
+
+A regular build can replace the dashboard that Android opens after boot or when you press Home. First check that the factory camera, alerts and steering controls still work. In **Settings → Use VELOX as Home**, approve the system request or select VELOX in the Android Home picker. A panel that locks the launcher can still run VELOX from Apps. The parked preview cannot become the default.
+
+- **Exit** beside the clock closes the cockpit and opens the single visible factory Home. With several factory launchers, choose one or cancel. Exit does not change the default, so the Home button can bring VELOX back.
+- If the manufacturer hides or blocks the launcher, use **Android Home settings** or **Close VELOX**. Closing alone may reopen VELOX if Android still uses it as Home. To switch permanently, use **Apps → Change Android Home** and select the original launcher.
+- The dock can be used during the 1.68-second sweep. The first touch skips the animation and performs its action. Reduced motion, detected travel, a call or active guidance suppress the effect. Speed stays unavailable until Android supplies a valid reading.
+- Measure from Android's handoff, excluding the time the head unit spends booting its OS. The dock target is 2 seconds cold and 500 ms on resume. Record launches over 4 seconds separately. See the [timing procedure](../docs/quality/performance.md). The animation length cannot establish launch time.
+
 ## First drive through the interface
 
 - **Home** starts without an account, internet or GPS. Eight controls provide voice, dashboard, external map launch, music volume down and up, mute, play or pause and next. Choose a local or USB track in the [music library](MEDIA.md) or use the active panel player. In panel mode, Android sends media keys and a dispatch message cannot confirm playback. A fixed-volume device may require its own controls.

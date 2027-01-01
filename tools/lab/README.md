@@ -48,6 +48,21 @@ The release gate validates each stage against its requested tag, version code, p
 
 Previews through code 5 use the x86_64 companion in this lab. Newer clean installs use the universal primary. Upgrades verify the installed base APK from the guest and stay on its original channel. The tool reads the installed package without copying driver data.
 
+## Measure one cold Home launch
+
+Use a reviewed signed preview with the Home timing marker, the default English layout and a free emulator port. After SDK setup, run this command instead of starting a guest. Use a new empty directory for every sample.
+
+```sh
+VELOX_AVD_HOME="$(mktemp -d)" python3 -B tools/lab/smoke.py --api 35 --measure-cold-home \
+  --folder "$PREVIEW" --tag "$TAG"
+```
+
+This optional run creates a hardware-accelerated Android 15 lab guest, verifies a clean install and requests shutdown even on a failed check. It leaves the disk in the temporary directory. Existing profiles and upgrades are refused. The release gate is unchanged.
+
+`first_frame_ms` comes from Android’s cold `am start -W` TotalTime. `home_ms` measures from the same launch through the focused, resumed, unlocked Drive screen’s fully drawn marker. Keep both times separately. Old, ambiguous or missing evidence fails the run. The test checks all eight dock actions for accessible click targets and opens Settings and returns Home. This confirms interaction after launch. Input latency needs separate measurement.
+
+Keep all ten samples, including slow runs. The result flags `meets_2s_target` and `within_4s_limit` apply to Home at 2,000 and 4,000 ms inclusive. An overrun still returns timing data. Compare builds under fixed conditions and follow the [physical panel procedure](../../docs/quality/performance.md) before making performance claims.
+
 ## Check a driver's settings across an upgrade
 
 Use a clean disposable guest with the default English language, display size and keyboard. Install the earlier signed baseline with the first command above. Leave the cockpit open and run the following **in place of the plain upgrade command**.

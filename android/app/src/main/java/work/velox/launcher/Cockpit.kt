@@ -198,10 +198,7 @@ class Cockpit internal constructor(
         }
         viewModelScope.launch {
             try {
-                val catalog = withContext(Dispatchers.IO) {
-                    fun read(name: String) = app.assets.open("garage/$name.json").bufferedReader().use { it.readText() }
-                    Catalog(read("pakistan"), read("artwork"))
-                }
+                val catalog = drivers.vehicleCatalog()
                 preferences.garage(catalog).collect { now = now.copy(catalog = catalog, garage = it) }
             } catch (_: IOException) {
                 now = now.copy(catalogFailed = true)
@@ -903,7 +900,17 @@ class Cockpit internal constructor(
         notify(if (requested) "Call controls requested" else "Use the factory phone controls")
     }
 
-    fun homeSettings() = edit { launch?.invoke(panel.homeSettings()) }
+    fun homeSettings(requestRole: ((Intent) -> Unit)? = null) = edit {
+        if (requestRole != null) {
+            try {
+                requestRole(panel.homeSettings(request = true))
+                return@edit
+            } catch (_: RuntimeException) {
+                // A customized Android build can expose roles but block their confirmation UI.
+            }
+        }
+        launch?.invoke(panel.homeSettings())
+    }
 
     internal fun favoritesVisible() = foreground && drivers.cockpit === this && now.page == Page.Drive &&
         navigation.active == null && !now.listening && !assistant.state.value.active && unlocked()

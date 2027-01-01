@@ -39,6 +39,8 @@ The main image shows the native Android 10 dashboard on a simulated 1280 × 720 
 
 [**▶ Cold start · 0:11**](docs/media/cockpit-opening.mp4) · Watch the dial sweep to full scale as light crosses the emblem, then return as the car comes into view. The 1.68-second animation plays once at normal speed and once in slow motion. The dock stays live and the digits show only measured speed. This simulation uses the VELOX mark.
 
+**Home and Exit** · On [Home-capable builds](android/README.md#home-and-exit), choose **Settings → Use VELOX as Home** and approve the Android prompt once. Tap **Exit** beside the clock to open the factory dashboard for this session. **Apps → Change Android Home** restores your preferred default. The parked preview remains an ordinary app.
+
 The short guides use captured screens, chapter markers and on-screen instructions. Select a preview to open the MP4. [Read all steps and recording details](docs/media/guides.md).
 
 | [01 · Check an APK](docs/media/check-apk.mp4) | [02 · Edit the cockpit](docs/media/driver-settings.mp4) | [03 · Restore on Android](docs/media/panel-restore.mp4) |
