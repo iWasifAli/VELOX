@@ -4,7 +4,7 @@
 
 | Candidate | Known | Unverified | Status |
 |---|---|---|---|
-| Owner's 2025 aftermarket Android panel | Aftermarket installation running Android | Model, firmware, Android API, resolution, RAM, graphics support, steering controls, sensors, cameras and factory integrations | Awaiting physical qualification |
+| TS7 aftermarket panel | Photos show ARMv7, 1280×720 and reported 4 GB RAM. Owner reports Android 10+. The installer displayed a parsing error. | Actual API level and supported ABIs, NEON, free space, downloaded hash, exact install result, firmware behavior and factory handoffs | Awaiting physical qualification |
 | Launch regions | International scope, English interface | Country coverage, data rights, search quality, traffic, lane availability, region sizes | No verified coverage claims yet |
 
 ## Android 10 feature baseline
@@ -20,11 +20,11 @@ All product features must have a supported route on Android 10 (API 29) and newe
 
 | Tier | Android | Memory | CPU | Graphics target |
 |---|---|---|---|---|
-| Minimum | 9 or newer | 2 GB | ARM64 | Compatible OpenGL ES 3.0 |
+| Minimum | 9 or newer | 2 GB | ARM64, ARMv7 with NEON, x86 or x86_64 | Compatible OpenGL ES 3.0 |
 | Recommended | 11 or newer | 4 GB | ARM64 | OpenGL ES 3.1 or newer |
 | High-end | 13 or newer | 6–8 GB and above | ARM64 | Vulkan-capable |
 
-Confirm OS ABI support as well as CPU architecture. Check actual ABI packaging, native library alignment including 16 KB page-size configurations where applicable, firmware permission behavior and storage available for installation and regional updates. Separate the minimum OS used for compatibility tests from the current target SDK needed for updates. Network access is optional for the downloaded core on all tiers.
+The [parked installation guide](parked-evaluation.md) lists version-specific ABI requirements. Confirm OS ABI support as well as CPU architecture. Check actual ABI packaging, native library alignment including 16 KB page-size configurations where applicable, firmware permission behavior and storage available for installation and regional updates. Separate the minimum OS used for compatibility tests from the current target SDK needed for updates. Network access is optional for the downloaded core on all tiers.
 
 Each supported configuration retains rich 3D and all six themes. Apply the [separate budgets](performance.md) for guidance and vehicle rendering. Cover landscape, portrait, ultrawide, both driver sides, day and night, full and reduced motion, and larger font settings. Validate English labels, km/h and mph, 12/24-hour clocks and Celsius/Fahrenheit. Keep interface text externalized for additional languages.
 

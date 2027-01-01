@@ -9,8 +9,6 @@ import java.security.MessageDigest
 import java.security.Signature
 import java.security.interfaces.RSAPublicKey
 import java.util.Base64
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -89,7 +87,7 @@ class PreviewUpdatesTest {
 
     private fun client(
         installed: AppIdentity = current,
-        abi: PreviewAbi? = PreviewAbi.Arm64,
+        abi: UpdateApk? = UpdateApk.Primary,
         sdk: Int = 29,
         key: RSAPublicKey = previewKeys.public as RSAPublicKey,
         discovery: Assets = discoveryServer,
@@ -108,7 +106,7 @@ class PreviewUpdatesTest {
     }
 
     @Test fun verifiesValidArm64PreviewAndStreamsIntoPrivateStorage() = runBlocking {
-        val updates = client(abi = PreviewAbi.Arm64)
+        val updates = client(abi = UpdateApk.Primary)
         val offer = (updates.check() as UpdateStatus.Available).offer
         assertEquals("0.1.0-alpha.2", offer.versionName)
         assertEquals(2L, offer.versionCode)
@@ -129,7 +127,7 @@ class PreviewUpdatesTest {
     }
 
     @Test fun derivesEmulatorUrlAndUsesEmulatorDigestAndSizeForX86_64() = runBlocking {
-        val updates = client(abi = PreviewAbi.X86_64)
+        val updates = client(abi = UpdateApk.Emulator)
         val offer = (updates.check() as UpdateStatus.Available).offer
         assertEquals("0.1.0-alpha.2", offer.versionName)
         assertEquals(2L, offer.versionCode)
@@ -244,15 +242,15 @@ class PreviewUpdatesTest {
             "}" to ",\"extra\":1}"
         )) {
             publish(base.replace(from, to))
-            assertEquals("accepted $to on arm64", UpdateStatus.Rejected, client(abi = PreviewAbi.Arm64).check())
-            assertEquals("accepted $to on x86_64", UpdateStatus.Rejected, client(abi = PreviewAbi.X86_64).check())
+            assertEquals("accepted $to on arm64", UpdateStatus.Rejected, client(abi = UpdateApk.Primary).check())
+            assertEquals("accepted $to on x86_64", UpdateStatus.Rejected, client(abi = UpdateApk.Emulator).check())
         }
 
         // Tampered APK bytes and bad inspected APK identity.
         publish(base)
         val offer = (client().check() as UpdateStatus.Available).offer
         val staged = temp.newFile("velox.apk").apply { writeText("prior") }
-        for (bad in listOf(arm64Bytes + 0, arm64Bytes.copyOf(10), ByteArray(arm64Bytes.size))) {
+        for (bad in listOf(arm64Bytes + 0, ByteArray(arm64Bytes.size))) {
             arm64Payload = bad
             assertEquals(UpdateStatus.Rejected, client().download(offer))
             assertEquals("prior", staged.readText())
@@ -296,43 +294,24 @@ class PreviewUpdatesTest {
         )
     }
 
-    @Test fun detectsAbiFromNativeDirOrSupportedAbisAndValidatesArchive() = runBlocking {
-        assertEquals(
-            PreviewAbi.Arm64,
-            detectPreviewAbi("/data/app/~~abc/work.velox.launcher.preview/lib/arm64", arrayOf("x86_64", "arm64-v8a"))
-        )
-        assertEquals(
-            PreviewAbi.Arm64,
-            detectPreviewAbi("/data/app/lib/arm64-v8a/", arrayOf("x86_64"))
-        )
-        assertEquals(
-            PreviewAbi.X86_64,
-            detectPreviewAbi("/data/app/~~abc/work.velox.launcher.preview/lib/x86_64", arrayOf("arm64-v8a", "x86_64"))
-        )
-        assertEquals(PreviewAbi.Arm64, detectPreviewAbi(null, arrayOf("armeabi-v7a", "arm64-v8a", "x86_64")))
-        assertEquals(PreviewAbi.X86_64, detectPreviewAbi("", arrayOf("x86", "x86_64", "arm64-v8a")))
-        assertNull(detectPreviewAbi("/data/app/lib/arm", arrayOf("armeabi-v7a", "x86")))
-
-        // Unsupported ABI or SDK < 29 is Incompatible.
+    @Test fun unsupportedAbiOrSdkRejectsPreview() = runBlocking {
         assertEquals(UpdateStatus.Incompatible, client(abi = null).check())
         assertEquals(UpdateStatus.Incompatible, client(sdk = 28).check())
+    }
 
-        fun archive(vararg paths: String): File = temp.newFile().also { file ->
-            ZipOutputStream(file.outputStream()).use { zip ->
-                paths.forEach { zip.putNextEntry(ZipEntry(it)) }
-            }
+    @Test fun shortDownloadCanRetryWithoutReplacingStagedBytes() = runBlocking {
+        val updates = client()
+        val offer = (updates.check() as UpdateStatus.Available).offer
+        val staged = temp.newFile("velox.apk").apply { writeText("prior") }
+        for (size in listOf(0, arm64Bytes.size - 1)) {
+            arm64Payload = arm64Bytes.copyOf(size)
+            assertEquals(UpdateStatus.Unavailable, updates.download(offer))
+            assertEquals("prior", staged.readText())
+            assertFalse(temp.root.resolve("velox.partial.apk").exists())
         }
-        val arm64Apk = archive("classes.dex", "lib/arm64-v8a/libvelox.so")
-        val x86Apk = archive("classes.dex", "lib/x86_64/libvelox.so")
-        val x86_32Apk = archive("classes.dex", "lib/x86/libvelox.so")
-        assertTrue(supportsAbi(arm64Apk, "arm64-v8a"))
-        assertFalse(supportsAbi(arm64Apk, "x86_64"))
-        assertTrue(supportsAbi(x86Apk, "x86_64"))
-        assertFalse(supportsAbi(x86Apk, "arm64-v8a"))
-        assertFalse(supportsAbi(x86_32Apk, "arm64-v8a"))
-        assertFalse(supportsAbi(x86_32Apk, "x86_64"))
-        assertTrue(supportsArm64(arm64Apk))
-        assertFalse(supportsArm64(x86Apk))
+        arm64Payload = arm64Bytes
+        assertEquals(UpdateStatus.Downloaded(offer), updates.download(offer))
+        assertArrayEquals(arm64Bytes, staged.readBytes())
     }
 
     @Test fun blocksCrossChannelOffersWrongSignersAndUntrustedEndpoints() = runBlocking {
@@ -377,7 +356,7 @@ class PreviewUpdatesTest {
                     PREVIEW_SIGNER_SHA256,
                     stableInstalled,
                     35,
-                    arm64 = true
+                    compatible = true
                 )
             },
             directory = { temp.root },

@@ -5,13 +5,13 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Process
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
-import java.util.zip.ZipFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -89,6 +89,8 @@ class PanelUpdates internal constructor(
                 }
             }
             ensureActive()
+            // A connection may close with a clean EOF before the promised byte count.
+            if (downloaded < offer.apkSizeBytes) return@run UpdateStatus.Unavailable
             require(downloaded == offer.apkSizeBytes && digest.digest().hex() == offer.apkSha256)
             require(channel.matches(offer, inspect(partial)))
             ensureActive()
@@ -132,6 +134,7 @@ class PanelUpdates internal constructor(
         ): PanelUpdates {
             val app = context.applicationContext
             if (BuildConfig.PARKED_PREVIEW) return if (BuildConfig.DEBUG) disabled(app) else createPreview(app)
+            val target by app.installedTarget()
             val packages = app.packageManager
             val flags = PackageManager.GET_SIGNING_CERTIFICATES
             return PanelUpdates(
@@ -145,14 +148,14 @@ class PanelUpdates internal constructor(
                         StableFeed(
                             repository, publicKey(publicKeyB64), signerSha256.lowercase(),
                             requireNotNull(current?.identity()), Build.VERSION.SDK_INT,
-                            "arm64-v8a" in Build.SUPPORTED_ABIS
+                            target != null
                         )
                     }
                 },
                 directory = { app.cacheDir.resolve("updates") },
                 inspect = { file ->
                     val apk = packages.getPackageArchiveInfo(file.absolutePath, flags)
-                    apk?.identity()?.takeIf { supportsArm64(file) }
+                    apk?.candidate(file, target)
                 }
             )
         }
@@ -161,6 +164,7 @@ class PanelUpdates internal constructor(
         internal fun createPreview(context: Context): PanelUpdates {
             require(BuildConfig.PARKED_PREVIEW && !BuildConfig.DEBUG)
             val app = context.applicationContext
+            val target by app.installedTarget()
             val packages = app.packageManager
             val flags = PackageManager.GET_SIGNING_CERTIFICATES
             fun currentPackage(): PackageInfo? = try {
@@ -173,17 +177,11 @@ class PanelUpdates internal constructor(
                     val current = requireNotNull(currentPackage())
                     val identity = requireNotNull(current.identity())
                     val key = publicKey(BuildConfig.PREVIEW_PUBLIC_KEY_B64)
-                    val abi = detectPreviewAbi(current.applicationInfo?.nativeLibraryDir, Build.SUPPORTED_ABIS)
-                    PreviewFeed(key, identity, Build.VERSION.SDK_INT, abi)
+                    PreviewFeed(key, identity, Build.VERSION.SDK_INT, target)
                 },
                 directory = { app.cacheDir.resolve("updates") },
                 inspect = { file ->
-                    val current = currentPackage()
-                    val abi = detectPreviewAbi(current?.applicationInfo?.nativeLibraryDir, Build.SUPPORTED_ABIS)
-                    if (abi == null) null
-                    else packages.getPackageArchiveInfo(file.absolutePath, flags)
-                        ?.identity()
-                        ?.takeIf { supportsAbi(file, abi.abi) }
+                    packages.getPackageArchiveInfo(file.absolutePath, flags)?.candidate(file, target)
                 }
             )
         }
@@ -216,16 +214,15 @@ private fun PackageInfo.identity(): AppIdentity? {
     return AppIdentity(packageName, versionName ?: return null, longVersionCode, signer, info.minSdkVersion)
 }
 
-internal fun supportsAbi(file: File, abi: String): Boolean = ZipFile(file).use { archive ->
-    var hasNative = false
-    val prefix = "lib/$abi/"
-    for (entry in archive.entries()) {
-        if (entry.name.startsWith("lib/") && entry.name.endsWith(".so")) {
-            if (entry.name.startsWith(prefix)) return@use true
-            hasNative = true
-        }
-    }
-    !hasNative
+private fun PackageInfo.candidate(file: File, target: UpdateApk?): AppIdentity? {
+    val info = applicationInfo ?: return null
+    val extract = info.flags and ApplicationInfo.FLAG_EXTRACT_NATIVE_LIBS != 0
+    return identity()?.takeIf { target?.accepts(file, extract) == true }
 }
 
-internal fun supportsArm64(file: File): Boolean = supportsAbi(file, "arm64-v8a")
+// First use is in the updater's IO context. Package replacement restarts the process.
+private fun Context.installedTarget(): Lazy<UpdateApk?> = lazy {
+    val info = applicationInfo
+    installedUpdateApk(File(info.sourceDir), info.nativeLibraryDir, Build.SUPPORTED_ABIS,
+        Process.is64Bit(), BuildConfig.PARKED_PREVIEW)
+}

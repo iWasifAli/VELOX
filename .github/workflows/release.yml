@@ -101,7 +101,7 @@ jobs:
         with:
           name: unsigned-apk
           path: ${{ runner.temp }}/unsigned
-      - name: Validate unsigned APK identity, ARM64 ELF alignment and compiled updater pins
+      - name: Validate unsigned APK identity, all native ABIs and compiled updater pins
         run: python3 tools/release/release.py inspect
       - name: Sign and verify the APK and update manifest
         env:

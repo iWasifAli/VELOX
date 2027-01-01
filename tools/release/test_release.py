@@ -19,7 +19,8 @@ REPO = "owner/VELOX"
 PACKAGE = "work.example.velox"
 PIN = "1a" * 32
 BADGING = ("package: name='work.example.velox' versionCode='1002003' versionName='1.2.3' "
-           "platformBuildVersionName='15'\nsdkVersion:'28'\ntargetSdkVersion:'35'\nnative-code: 'arm64-v8a'")
+           "platformBuildVersionName='15'\nsdkVersion:'28'\ntargetSdkVersion:'35'\n"
+           "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'")
 CERT = f"Signer #1 certificate SHA-256 digest: {PIN}"
 
 
@@ -45,12 +46,14 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(badging=bad), self.assertRaises(ValueError):
                 release.check_package(bad, PACKAGE, TAG)
 
-    def test_arm64_compatibility(self):
-        for abi in ("x86_64", "armeabi-v7a", ""):
-            with self.assertRaisesRegex(ValueError, "ARM64"):
-                release.check_package(BADGING.split("\nnative-code:")[0] + f"\nnative-code: '{abi}'", PACKAGE, TAG)
-        multi = BADGING.split("\nnative-code:")[0] + "\nnative-code: 'x86_64' 'arm64-v8a'"
-        self.assertEqual(release.check_package(multi, PACKAGE, TAG), 28)
+    def test_stable_requires_exactly_four_abis(self):
+        base, targets = BADGING.split("native-code: ")
+        reordered = " ".join(reversed(targets.split()))
+        self.assertEqual(release.check_package(base + "native-code: " + reordered, PACKAGE, TAG), 28)
+        for bad in (base, BADGING + " 'x86'", BADGING + " 'mips'", BADGING + "\nnative-code: " + targets,
+                    *(BADGING.replace(abi, "") for abi in targets.split())):
+            with self.subTest(badging=bad), self.assertRaisesRegex(ValueError, "ABI"):
+                release.check_package(bad, PACKAGE, TAG)
 
     def test_panel_size_budget(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -115,10 +118,12 @@ class ReleaseTests(unittest.TestCase):
             for call in run.call_args_list:
                 self.assertIn(f"repos/{REPO}/releases", call.args[2])
 
-    @patch("release.command", return_value=BADGING)
+    @patch("release.command")
     @patch("release.native.inspect")
     @patch("release.subprocess.run")
     def test_protected_inspection_requires_the_exact_build_config(self, dump, native, command):
+        tree = "E: application (line=50)"
+        command.side_effect = lambda *args: tree if "xmltree" in args else BADGING
         settings = {"UPDATE_REPOSITORY": REPO, "ANDROID_SIGNER_SHA256": PIN, "UPDATE_PUBLIC_KEY_B64": "public"}
         fields = "".join(f'<field name="{name}" value="{value}" type="java.lang.String" visibility="public" '
                          'static="true" final="true"/>' for name, value in settings.items())
@@ -148,6 +153,10 @@ class ReleaseTests(unittest.TestCase):
             content = group
             self.assertEqual(28, release.inspect(apk, PACKAGE, TAG, REPO))
             native.assert_called_with(apk)
+            tree += "\n  A: android:extractNativeLibs(0x010104ea)=(type 0x12)0x0"
+            with self.assertRaisesRegex(ValueError, "extractNativeLibs"):
+                release.inspect(apk, PACKAGE, TAG, REPO)
+            tree = "E: application (line=50)"
             native.side_effect = ValueError("bad ELF")
             with self.assertRaisesRegex(ValueError, "bad ELF"):
                 release.inspect(apk, PACKAGE, TAG, REPO)

@@ -6,7 +6,7 @@ The default build runs as a regular Android application and advertises an option
 
 Use JDK 17, Android SDK Platform 35, Build Tools 35.0.0, Platform Tools and NDK 27.0.12077973. Install the NDK with `sdkmanager "ndk;27.0.12077973"` so the release build can strip native debug information. Set `JAVA_HOME` and `ANDROID_HOME` or configure the SDK with Android Studio. The first build needs access to Gradle, Google Maven and Maven Central.
 
-Run these commands in `android/` from a checkout with the Gradle wrapper. The build targets API 35, supports API 28 and later, and packages ARM64 native dependencies. Use an ARM64 test panel with a 64-bit Android installation.
+Run these commands in `android/` from a checkout with the Gradle wrapper. The build targets API 35, supports API 28 and later, and bundles native libraries for `arm64-v8a`, `armeabi-v7a` with NEON, `x86` and `x86_64`. Android extracts the selected libraries on installation. Allow space for the download and extracted files.
 
 ```sh
 ./gradlew --max-workers=2 :app:testReleaseUnitTest
@@ -25,7 +25,9 @@ adb shell am start -n work.velox.launcher/.MainActivity
 
 ## Parked evaluation package
 
-**Keep the vehicle stationary throughout testing.** Use the separate **VELOX · Parked Test** app on Android 10 or newer with a 64-bit ARM operating system, 2 GB or more of RAM and OpenGL ES 3.0. These are minimum targets. No aftermarket panel is qualified for driving.
+**Keep the vehicle stationary throughout testing.** Use the separate **VELOX · Parked Test** app on Android 10 or newer with a matching Android ABI, 2 GB or more of RAM and OpenGL ES 3.0. These are minimum targets. No aftermarket panel is qualified for driving.
+
+The [installation guide](../docs/quality/parked-evaluation.md) distinguishes ARM64-only previews through alpha.5 from four-ABI primary builds starting at code 6. For an x86_64-only companion, add `-PpreviewAbi=x86_64`. Keep the same artifact type when testing updates.
 
 The evaluation package uses `work.velox.launcher.preview` and a separate signing certificate. It launches from Apps and leaves Home selection unchanged. Stable updates and account linking are disabled. The [preview manifest](app/src/parked/AndroidManifest.xml) allows user-confirmed installation and removes unattended update permission. Local settings and profiles stay separate. Uninstalling the preview removes its app data.
 
@@ -33,7 +35,7 @@ From `android/` with production settings unset, build an unsigned test package u
 
 ```sh
 ./gradlew --dependency-verification strict -PparkedPreview=true \
-  -PversionName=0.1.0-alpha.2 -PversionCode=2 \
+  -PversionName=0.1.0-alpha.6 -PversionCode=6 \
   :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
 ```
 

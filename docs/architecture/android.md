@@ -46,7 +46,7 @@ All supported panels receive all six themes, the full range of customization and
 
 | Target | Android 9+ · 2 GB | Android 11+ · 4 GB | Android 13+ · 6–8 GB or more |
 |---|---|---|---|
-| CPU and graphics | ARM64, compatible OpenGL ES 3.0 | ARM64, GLES 3.1+ | ARM64, Vulkan where validated |
+| CPU and graphics | ARM64, ARMv7 with NEON, x86 or x86_64, compatible OpenGL ES 3.0 | ARM64, GLES 3.1+ | ARM64, Vulkan where validated |
 | Screen | Adaptive | HD reference | Full HD or larger reference |
 | Controls | 30–60 fps | 60 fps target | 60 fps target |
 | Animated guidance | At least 30 fps | 30–60 fps | 60 fps target |

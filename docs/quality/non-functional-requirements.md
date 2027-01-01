@@ -33,7 +33,7 @@ Use the [compatibility matrix](compatibility.md) to distinguish a device limitat
 | NFR-014 | After process death, power loss or a cancelled download, retain the last complete state, region and usable installation. Recover without duplicating a trip or resuming private actions. | J01, J08 and J11, interrupt each commit stage |
 | NFR-015 | Synchronize only approved categories. Resolve revision conflicts without silent data loss. Duplicated operations apply once. | J06, J08, two panels and a delayed retry |
 | NFR-016 | Each acknowledged passenger request appends once to the right queue, with no playback or source takeover. | J07, retries, expiry and profile switch |
-| NFR-017 | On Android 9+ ARM64 qualification panels, validate Home or app mode, all core functions and explicit optional capability fallbacks per firmware. | J01 and J10, dated device report |
+| NFR-017 | On Android 9+ qualification panels across ARM64, ARMv7 with NEON, x86 and x86_64, validate Home or app mode, all core functions and explicit optional capability fallbacks per firmware. | J01 and J10, dated device report |
 | NFR-018 | Every approved stable tag must reach 100% of compatible eligible installations at their next successful check. Check and download automatically on reconnect by default. Install only a newer verified build with restart approval, no active guidance, call or factory takeover and any required Android approval. | J11, tag validation, stable feed, managed rollout and rejection tests |
 
 ## Privacy and security

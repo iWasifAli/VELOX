@@ -91,8 +91,7 @@ def check_package(badging, package, tag):
             "Refusing a debuggable or split APK")
     sdk = re.search(r"^sdkVersion:'([0-9]+)'$", badging, re.MULTILINE)
     require(sdk and 0 < int(sdk[1]) <= 28, "APK must support Android 9")
-    native = re.search(r'^native-code:(.*)$', badging, re.MULTILINE)
-    require(native and "'arm64-v8a'" in native[1], "Native libraries must include ARM64")
+    native.check_abis(badging)
     return int(sdk[1])
 
 
@@ -155,6 +154,7 @@ def inspect(apk, package, tag, repo):
     require(apk.stat().st_size <= 256 * 1024 * 1024, "APK exceeds the update client size limit")
     command("zipalign", "-c", "-P", "16", "4", apk)
     sdk = check_package(command("aapt", "dump", "badging", apk), package, tag)
+    native.check_extraction(command("aapt", "dump", "xmltree", apk, "AndroidManifest.xml"))
     native.inspect(apk)
     check_compiled_settings(apk, package, repo)
     return sdk
@@ -229,7 +229,7 @@ def publish(tag, repo, out, *, preview=False):
         assets.extend([out / "preview.json", out / "preview.json.sig"])
         notes = ("Public test prerelease for parked evaluation only. No qualified panels. "
                  "Android 10+, work.velox.launcher.preview. No Home role or stable updates. "
-                 "Use velox-preview.apk for ARM64, x86_64 only for the emulator. "
+                 "Use velox-preview.apk for panels and velox-preview-x86_64.apk only for the emulator. "
                  "New preview certificate since alpha.1. Save local data before removing a legacy install. "
                  "Future preview updates download automatically by default. Approve restart in App updates.")
         options = ["-F", "prerelease=true", "-f", "body=" + notes]

@@ -56,8 +56,9 @@ if (parkedPreview) require(updatePem.isEmpty() && signerPin.isEmpty() && provide
     "The parked preview is separate from production updates and connected accounts"
 }
 
-val previewAbi = providers.gradleProperty("previewAbi").orElse("arm64-v8a").get()
-require(previewAbi == "arm64-v8a" || (parkedPreview && previewAbi == "x86_64"))
+val previewAbi = providers.gradleProperty("previewAbi").orNull
+require(previewAbi == null || (parkedPreview && previewAbi == "x86_64"))
+val panelAbis = setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
 
 val garageAssets = layout.buildDirectory.dir("generated/garageAssets")
 val bundleGarage by tasks.registering(Sync::class) {
@@ -111,8 +112,11 @@ android {
         targetSdk = 35
         versionCode = providers.gradleProperty("versionCode").orElse("1").get().toInt()
         versionName = providers.gradleProperty("versionName").orElse("0.0.1").get()
-        ndk { abiFilters += previewAbi }
+        ndk { abiFilters += if (previewAbi == null) panelAbis else setOf("x86_64") }
     }
+
+    // Keep a single primary download within the feed limit. Android extracts its chosen ABI.
+    packaging.jniLibs.useLegacyPackaging = previewAbi == null
 
     if (parkedPreview) {
         for (type in listOf("debug", "release")) {
@@ -143,7 +147,7 @@ tasks.withType<Test>().configureEach {
 kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
 
 dependencies {
-    // Reviewed ARM64 artifacts. Both native libraries have 16 KiB ELF segment alignment.
+    // Verify every packaged native library in tools/release/native.py before signing.
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation("org.maplibre.gl:android-sdk:12.3.1")

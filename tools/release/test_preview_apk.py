@@ -20,6 +20,8 @@ application-label:'VELOX · Parked Test'
 native-code: 'arm64-v8a'
 uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'"""
 TREE = "E: queries\n  android.intent.category.HOME\nE: application (line=50)\n  work.velox.launcher.preview.TEST"
+UNIVERSAL = "'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'"
+EXTRACT = "\n  A: android:extractNativeLibs(0x010104ea)=(type 0x12)"
 
 
 class PreviewTests(unittest.TestCase):
@@ -54,6 +56,29 @@ class PreviewTests(unittest.TestCase):
                 inspect(BADGING + "\n" + extra)
         with self.assertRaises(ValueError):
             inspect(tree=TREE + "\n  android.intent.category.HOME")
+
+    def test_only_new_primary_apks_are_universal_and_require_extraction(self):
+        def check(code, targets, slot="arm64-v8a", tree=TREE):
+            name = f"0.1.0-alpha.{code}"
+            badging = BADGING.replace(TAG[1:], name).replace("Code='2'", f"Code='{code}'")
+            if code == 1:
+                badging = badging.split("uses-permission")[0]
+            return preview_apk.check_identity(badging.replace("'arm64-v8a'", targets), tree, name, code, slot)
+
+        for code in range(1, 6):
+            self.assertEqual(check(code, "'arm64-v8a'"), ("arm64-v8a",))
+            with self.assertRaises(ValueError):
+                check(code, UNIVERSAL)
+        for code in (5, 6):
+            self.assertEqual(check(code, "'x86_64'", "x86_64", TREE + EXTRACT + "0x0"), ("x86_64",))
+            with self.assertRaises(ValueError):
+                check(code, UNIVERSAL, "x86_64")
+        self.assertEqual(set(check(6, UNIVERSAL)), {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"})
+        check(6, UNIVERSAL, tree=TREE + EXTRACT + "0xffffffff")
+        with self.assertRaises(ValueError):
+            check(6, UNIVERSAL, tree=TREE + EXTRACT + "0x0")
+        with self.assertRaises(ValueError):
+            check(6, "'arm64-v8a'")
 
     @patch("release.command")
     def test_existing_draft_or_newer_prerelease_blocks_publication(self, run):

@@ -7,8 +7,6 @@ import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.Signature
 import java.util.Base64
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -69,12 +67,12 @@ class PanelUpdatesTest {
 
     private fun client(
         installed: AppIdentity = current,
-        arm64: Boolean = true,
+        compatible: Boolean = true,
         assets: Assets = server,
         sdk: Int = 28,
         folder: File = temp.root
     ) = PanelUpdates(
-        feed = { StableFeed("iWasifAli/VELOX", publicKey(encodedKey), pin, installed, sdk, arm64) },
+        feed = { StableFeed("iWasifAli/VELOX", publicKey(encodedKey), pin, installed, sdk, compatible) },
         directory = { folder },
         inspect = { inspected },
         assets = assets
@@ -223,7 +221,7 @@ class PanelUpdatesTest {
     @Test fun enforcesInstalledVersionCertificateAndHardware() = runBlocking {
         assertEquals(UpdateStatus.UpToDate, client(installed = next).check())
         assertEquals(UpdateStatus.Rejected, client(installed = next.copy(versionCode = 2_000_000)).check())
-        assertEquals(UpdateStatus.Incompatible, client(arm64 = false).check())
+        assertEquals(UpdateStatus.Incompatible, client(compatible = false).check())
         publish(manifest.replace(": 28,", ": 35,"))
         assertEquals(UpdateStatus.Incompatible, client().check())
         assertEquals(UpdateStatus.Incompatible, client(sdk = 34).check())
@@ -257,7 +255,7 @@ class PanelUpdatesTest {
         val updates = client()
         val offer = (updates.check() as UpdateStatus.Available).offer
         val staged = temp.newFile("velox.apk").apply { writeText("prior build") }
-        for (invalid in listOf(expected + 0, expected.copyOf(10), ByteArray(expected.size))) {
+        for (invalid in listOf(expected + 0, ByteArray(expected.size))) {
             payload = invalid
             assertEquals(UpdateStatus.Rejected, updates.download(offer))
         }
@@ -308,15 +306,19 @@ class PanelUpdatesTest {
         }
     }
 
-    @Test fun rejectsArchivesWithOnlyUnsupportedNativeLibraries() {
-        fun archive(vararg paths: String): File = temp.newFile().also { file ->
-            ZipOutputStream(file.outputStream()).use { zip ->
-                paths.forEach { zip.putNextEntry(ZipEntry(it)) }
-            }
+    @Test fun shortDownloadCanRetryWithoutReplacingStagedBytes() = runBlocking {
+        val updates = client()
+        val offer = (updates.check() as UpdateStatus.Available).offer
+        val staged = temp.newFile("velox.apk").apply { writeText("prior") }
+        for (size in listOf(0, expected.size - 1)) {
+            payload = expected.copyOf(size)
+            assertEquals(UpdateStatus.Unavailable, updates.download(offer))
+            assertEquals("prior", staged.readText())
+            assertFalse(temp.root.resolve("velox.partial.apk").exists())
         }
-        assertTrue(supportsArm64(archive("classes.dex")))
-        assertFalse(supportsArm64(archive("lib/x86/a.so")))
-        assertTrue(supportsArm64(archive("lib/x86/a.so", "lib/arm64-v8a/a.so")))
+        payload = expected
+        assertEquals(UpdateStatus.Downloaded(offer), updates.download(offer))
+        assertArrayEquals(expected, staged.readBytes())
     }
 
     companion object {

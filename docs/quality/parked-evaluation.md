@@ -8,7 +8,7 @@
 
 The signing key changed after alpha.1. Save needed local data before removing a legacy version. Android clears the preview's data on removal. New builds check for [preview updates](../../android/UPDATES.md) automatically by default.
 
-1. Check Android Settings for Android 10 or newer, a 64-bit ARM operating system, at least 2 GB of RAM and OpenGL ES 3.0. Some head units have 64-bit processors with a 32-bit Android installation. Those cannot install this build.
+1. Confirm Android 10 or newer (API 29+), at least 2 GB of RAM and OpenGL ES 3.0. Use the panel's Android ABI list in the optional compatibility check. Previews through alpha.5 require `arm64-v8a`. The primary build from code 6 also packages `armeabi-v7a` with NEON, `x86` and `x86_64`. Verify NEON separately on 32-bit ARM. A matching ABI alone cannot establish support.
 2. Save `velox-preview.apk` from the download page. Compare the file size, SHA-256 and signing certificate with the values on the [release](https://github.com/iWasifAli/VELOX/releases). For desktop verification, save the checksum file alongside it and use the commands below with [Android Build Tools](https://developer.android.com/tools/apksigner).
 3. Open the APK from Files. Allow installation from that source only if you trust it. Remove the permission afterward. Do not override an integrity or signature warning.
 4. Open **VELOX · Parked Test** from Apps. The package is `work.velox.launcher.preview`. Your existing Home app stays selected. The test uses its own local data and gets no production updates.
@@ -17,6 +17,18 @@ The signing key changed after alpha.1. Save needed local data before removing a 
 sha256sum -c velox-preview.apk.sha256
 apksigner verify --verbose --print-certs velox-preview.apk
 ```
+
+## If Android reports a package parsing problem
+
+A vendor firmware label or processor name cannot establish the Android API or app ABI. Check both with a device info app or the commands below on an authorized computer connected to the panel. If several targets are attached, specify the correct serial using `adb -s SERIAL`.
+
+```sh
+adb shell getprop ro.build.version.sdk
+adb shell getprop ro.product.cpu.abilist
+adb shell grep -w neon /proc/cpuinfo
+```
+
+On a TS7 reporting ARMv7, an ABI list containing only 32-bit ARM rules out the alpha.5 panel file. Verify the downloaded byte count and hash before retrying. A partial download, an HTML error page or an older OS can also produce this dialog. Use the original APK in local storage and leave enough space for Android to extract its libraries. Keep the current installation and avoid firmware changes. If installation still fails on a compatible, verified file, record the exact Package Manager failure from a controlled parked installation and redact identifiers.
 
 ## Try the cockpit
 
@@ -37,8 +49,8 @@ A useful report includes the APK version, panel model, Android version, memory, 
 Use an Android Automotive OS virtual device on API 29 or newer with at least 2 GB of RAM and OpenGL ES 3.0. This tests a regular Android activity running in a parked vehicle. The phone projection simulator for Android Auto uses a different application model.
 
 1. In Android Studio, open **Device Manager**, start the Automotive device and wait for it to finish booting. Use the Android SDK Platform Tools directory or add it to your terminal path.
-2. Run `adb devices` and `adb shell getprop ro.product.cpu.abi`. Use the public `velox-preview.apk` for `arm64-v8a`. Use the separately supplied `velox-preview-x86_64.apk` for `x86_64`. If multiple devices are attached, insert `-s SERIAL` after `adb` in each command.
-3. Drag the matching APK into the running emulator or install it from the download directory. For an x86_64 image use the commands below. Substitute the ARM64 filename on ARM devices.
+2. Run `adb devices` and `adb shell getprop ro.product.cpu.abi`. Use the matching primary APK or the separate `velox-preview-x86_64.apk` for an x86_64-only test. If multiple devices are attached, insert `-s SERIAL` after `adb` in each command.
+3. Drag the matching APK into the running emulator or install it from the download directory. For an x86_64 image use the commands below. Substitute the primary filename for a compatible panel build.
 
 ```sh
 adb install -r velox-preview-x86_64.apk

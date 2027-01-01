@@ -67,7 +67,7 @@ D01–D03 record the first design discussion. D04 onward cover architecture, ope
 | D01 | Use a grouped Spec Kit collection with separate quality reviews. | [Index](requirements.md) |
 | D02 | Design across three surfaces, giving the cockpit first priority. | [Design system](../design/design-system.md) |
 | D03 | Set the frontend and rendering choices now. Keep broader architecture for a later discussion. | [Frontend choices](../design/frontend.md) |
-| D04 | Qualify Android 9 and later with a 64-bit ARM environment, 2 GB of RAM and compatible graphics. Compare 4 GB and 6 GB or larger panels. | [Panel targets](../quality/compatibility.md) |
+| D04 | Qualify Android 9 and later with a supported ARM or x86 Android ABI, 2 GB of RAM and compatible graphics. Compare 4 GB and 6 GB or larger panels. | [Panel targets](../quality/compatibility.md) |
 | D05 | Offer all six themes, customization, interactive garage and live 3D even at 2 GB. Reserve still imagery for preference, actual rendering failure or severe resource pressure. | [Vehicle](../../specs/003-vehicle-garage/spec.md) |
 | D06 | Measure the moving car layer separately. Target 15–30 fps and 50–75% scene resolution on 2 GB while animated guidance sustains at least 30 fps and controls remain sharp. | [Rendering targets](../quality/performance.md) |
 | D07 | Start with 1,000 accounts, 100 daily users and 25 simultaneous panels. Test 50 simultaneous panels plus web activity. | [Capacity](../operations/service-operations.md) |
@@ -107,7 +107,7 @@ Use [J10 and J11](user-journeys.md) to verify access during simulated movement a
 - Keeping navigation in front is the requirement. Visual guidance by default on calls is the proposed audio policy. A mandatory factory takeover remains outside VELOX control.
 - A location-aware suggestion can be dismissed. It cannot silently activate a scene. The service budget affects only the hosted action that consumed it.
 - Pakistan is the first vehicle catalog market. Manufacturer artwork, deployment regions, physical compatibility and numeric service allowances require evidence or operator decisions. See the [release record](../quality/release-criteria.md).
-- Android 9+, 2 GB and ARM64 describe the intended qualification floor. No RAM label alone proves support. The lowest supported tier must deliver a live vehicle under normal load.
+- Android 9+, 2 GB and compatible graphics and native libraries describe the intended qualification floor. No RAM label alone proves support. The lowest supported tier must deliver a live vehicle under normal load.
 - Account login restores only selected synchronized data. The old device's PIN, phone pairing and provider keys never travel with a backup.
 - The 24-hour recovery objectives, retention periods, optional managed rollout percentages and numeric service targets are engineering defaults. Reassess them with provider evidence and private testing.
 - A free personal deployment does not restrict the Apache 2.0 license granted for VELOX-owned code. A deployment with different use must qualify for its own service terms.

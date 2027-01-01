@@ -35,11 +35,6 @@ internal data class AppIdentity(
     val minSdk: Int
 )
 
-internal enum class PreviewAbi(val abi: String, val apkFileName: String) {
-    Arm64("arm64-v8a", "velox-preview.apk"),
-    X86_64("x86_64", "velox-preview-x86_64.apk")
-}
-
 internal interface ReleaseFeed {
     suspend fun check(assets: Assets): UpdateStatus
     fun matches(offer: UpdateOffer, apk: AppIdentity?): Boolean
@@ -84,20 +79,6 @@ internal fun parsePreviewTag(raw: ByteArray): Pair<String, Long> {
     return tag to previewVersionCode(tag.substring(1))
 }
 
-internal fun detectPreviewAbi(nativeLibraryDir: String?, supportedAbis: Array<String>): PreviewAbi? {
-    when (nativeLibraryDir?.trimEnd('/', '\\')?.substringAfterLast('/')?.substringAfterLast('\\')) {
-        "arm64", "arm64-v8a" -> return PreviewAbi.Arm64
-        "x86_64" -> return PreviewAbi.X86_64
-    }
-    return supportedAbis.firstNotNullOfOrNull { abi ->
-        when (abi) {
-            "arm64-v8a" -> PreviewAbi.Arm64
-            "x86_64" -> PreviewAbi.X86_64
-            else -> null
-        }
-    }
-}
-
 private fun verifySignature(key: RSAPublicKey, raw: ByteArray, signature: ByteArray): Boolean {
     val verifier = Signature.getInstance("SHA256withRSA")
     verifier.initVerify(key)
@@ -136,7 +117,7 @@ internal class StableFeed(
     private val signer: String,
     private val installed: AppIdentity,
     private val deviceSdk: Int,
-    private val arm64: Boolean
+    private val compatible: Boolean
 ) : ReleaseFeed {
     private val releases = "https://github.com/$repository/releases"
     private val notice = "$releases/latest/download/update.json"
@@ -171,7 +152,7 @@ internal class StableFeed(
         require(number("apkSizeBytes") in 1..MAX_APK_BYTES && text("apkSha256").matches(sha256))
         val sdk = number("minSdk")
         require(sdk in 1..Int.MAX_VALUE.toLong())
-        if (!arm64 || sdk > deviceSdk) return UpdateStatus.Incompatible
+        if (!compatible || sdk > deviceSdk) return UpdateStatus.Incompatible
         require(code >= installed.versionCode)
         if (code == installed.versionCode) {
             require(name == installed.versionName)
@@ -192,7 +173,7 @@ internal class PreviewFeed(
     private val key: RSAPublicKey,
     private val installed: AppIdentity,
     private val deviceSdk: Int,
-    private val abi: PreviewAbi?,
+    private val abi: UpdateApk?,
     private val discovery: Assets = PreviewDiscovery
 ) : ReleaseFeed {
     private val releases = "https://github.com/$PREVIEW_REPOSITORY/releases"
@@ -223,7 +204,7 @@ internal class PreviewFeed(
         require("v$name" == tag)
         val code = previewVersionCode(name)
         require(code == tagCode && code == number("versionCode"))
-        require(text("apkUrl") == "$releases/download/$tag/${PreviewAbi.Arm64.apkFileName}")
+        require(text("apkUrl") == "$releases/download/$tag/${UpdateApk.Primary.apkFileName}")
         val notesUrl = "$releases/tag/$tag"
         require(text("releaseNotesUrl") == notesUrl)
         val apkSize = number("apkSizeBytes")
@@ -241,8 +222,8 @@ internal class PreviewFeed(
             return UpdateStatus.UpToDate
         }
         val (size, digest) = when (abi) {
-            PreviewAbi.Arm64 -> apkSize to apkDigest
-            PreviewAbi.X86_64 -> emulatorSize to emulatorDigest
+            UpdateApk.Primary -> apkSize to apkDigest
+            UpdateApk.Emulator -> emulatorSize to emulatorDigest
         }
         val url = "$releases/download/$tag/${abi.apkFileName}"
         return UpdateStatus.Available(UpdateOffer(name, code, size, notesUrl, url, digest, sdk.toInt()))

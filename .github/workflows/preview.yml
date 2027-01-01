@@ -62,7 +62,7 @@ jobs:
           python3 tools/check_specs.py
           python3 tools/check_art.py
           if [[ -z "$TAG" ]]; then
-            TAG=v0.1.0-alpha.2
+            TAG=v0.1.0-alpha.6
             echo "TAG=$TAG" >> "$GITHUB_ENV"
           fi
           python3 tools/release/preview.py version "$TAG" >> "$GITHUB_ENV"
