@@ -142,6 +142,36 @@ class SmokeTests(unittest.TestCase):
         self.assertEqual(self.check("--upgrade")["apk"], "velox-preview.apk")
         self.assertEqual(self.verify.call_args.args[1:], ("v0.1.0-alpha.6", "arm64-v8a"))
 
+    def test_retention_must_be_requested_for_a_verified_upgrade(self):
+        with self.assertRaisesRegex(RuntimeError, "requires --upgrade"):
+            self.check("--check-retention")
+        self.assertFalse(self.commands)
+        self.replies["shell pm list packages -3 -u --user 0"] = "package:" + smoke.PACKAGE
+        self.installed = 4
+        with patch("retention.Cockpit") as cockpit:
+            seen = []
+            cockpit.return_value.prepare.side_effect = lambda: seen.append(self.installed)
+            cockpit.return_value.restore.side_effect = lambda: seen.append(self.installed)
+            result = self.check("--upgrade", "--check-retention")
+            self.assertEqual(seen, [4, 5])
+            self.assertTrue(result["data_retention_checked"])
+            self.assertNotIn("LabPilot", json.dumps(result))
+
+    def test_failed_setup_prevents_replacement_and_lost_preferences_fail_the_run(self):
+        self.replies["shell pm list packages -3 -u --user 0"] = "package:" + smoke.PACKAGE
+        self.installed = 4
+        with patch("retention.Cockpit") as cockpit:
+            cockpit.return_value.prepare.side_effect = RuntimeError("setup failed")
+            with self.assertRaisesRegex(RuntimeError, "setup failed"):
+                self.check("--upgrade", "--check-retention")
+            self.assertEqual(self.installed, 4)
+            cockpit.return_value.restore.assert_not_called()
+            cockpit.return_value.prepare.side_effect = None
+            cockpit.return_value.restore.side_effect = RuntimeError("lost driver")
+            with self.assertRaisesRegex(RuntimeError, "lost driver"):
+                self.check("--upgrade", "--check-retention")
+            self.assertEqual(self.installed, 5)
+
     def test_untrusted_installed_apk_blocks_upgrade(self):
         self.replies["shell pm list packages -3 -u --user 0"] = "package:" + smoke.PACKAGE
         self.target, self.installed = 7, 6

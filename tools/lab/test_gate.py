@@ -37,7 +37,7 @@ class PreviewGateTests(unittest.TestCase):
         profiles = [["--api", "29", "--port", "5580"], ["--api", "35", "--port", "5582"]]
         expected = [candidate + options for options in profiles]
         for options in profiles:
-            expected.extend([baseline + options, candidate + ["--upgrade"] + options])
+            expected.extend([baseline + options, candidate + ["--upgrade", "--check-retention"] + options])
         self.assertEqual([call.args[0] for call in self.smoke.call_args_list], expected)
 
     def test_upgrade_failure_stops_owned_guest_and_blocks_publication(self):

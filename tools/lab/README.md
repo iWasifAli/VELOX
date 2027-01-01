@@ -44,13 +44,25 @@ The smoke test requires a single-user emulator, refuses unrelated third-party ap
 
 Previews through code 5 use the x86_64 companion in this lab. Newer clean installs use the universal primary. Upgrades verify the installed base APK from the guest and stay on its original channel. The tool reads the installed package without copying driver data.
 
+## Check a driver's settings across an upgrade
+
+Use a clean disposable guest with the default English language, display size and keyboard. Install the earlier signed baseline with the first command above. Leave the cockpit open and run the following **in place of the plain upgrade command**.
+
+```sh
+python3 -B tools/lab/smoke.py --folder "$ALPHA5" --tag v0.1.0-alpha.5 --upgrade --check-retention
+```
+
+The test creates an extra local driver named `LabPilot` without a PIN through Settings → Drivers. It sets **Elegant** and **Day**, applies the changes and checks the cockpit and Settings. After the verified replacement it expects a neutral Guest cockpit and both driver choices. It selects the synthetic driver and checks the saved theme and lighting again. A missing label, ambiguous tap, keyboard still covering the form or unexpected Android window fails the test. If it stops partway through, inspect that guest and start a new test with a fresh profile. Never use personal information in this lab.
+
+UI Automator reads accessible controls through the guest terminal. The test leaves no UI dump file on the guest and keeps screen contents out of JSON. The result `data_retention_checked: true` covers that local profile and its two display preferences only. It gives no assurance about PIN recovery, cloud backup, trips, maps or other private records. The ordinary `--upgrade` path skips UI interaction and returns `false`.
+
 ## Release evidence
 
 The smoke test checks the guest event buffer for Android crashes and unresponsive processes before installation and after launch. It also rejects a focused Android hang dialog. On an interactive guest you can inspect the issue and select **Wait** to diagnose recovery. Record any manual intervention separately. Repeat the check on a fresh accelerated guest before release.
 
 [Preview CI](../../.github/workflows/preview.yml) checks KVM, SDK availability and the latest public prerelease before signing. The [release verifier](../release/preview.py) checks all six public files and keeps a separate baseline directory. The previous release must have a signed notice and a lower version code. A legacy or missing baseline blocks publication.
 
-After signing, the ephemeral Linux runner starts API 29 then 35 for clean installs of the candidate. It repeats both boots on fresh disks for the upgrade path. On each upgrade guest it installs and launches the baseline, then replaces it with the candidate on the same disk. Each launch must pass the foreground, process, frame and guest health checks. A failed check or stuck shutdown blocks automatic tag reservation and publication. The runner prints JSON results. It does not upload AVD disks, emulator logs or unpublished signed packages. Guests have network access. Signing variables are restricted to the signing step. The stable workflow has no equivalent automated boot check yet.
+After signing, the ephemeral Linux runner starts API 29 then 35 for clean installs of the candidate. It repeats both boots on fresh disks for the upgrade path. On each upgrade guest it installs and launches the baseline, creates the synthetic driver and changes the display preferences. It replaces the baseline on the same disk using `--upgrade --check-retention`. Both guests must start in Guest mode and restore the selected driver’s preferences after an explicit switch. Each launch must pass the foreground, process, frame and guest health checks. A failed check or stuck shutdown blocks automatic tag reservation and publication. The runner prints JSON results. It does not upload AVD disks, emulator logs or unpublished signed packages. Guests have network access. Signing variables are restricted to the signing step. The stable workflow has no equivalent automated boot check yet.
 
 To run the full preview gate locally on a KVM host, use two verified release folders. This example uses the published x86_64 companions. Each run leaves its guest disks in fresh temporary directories.
 
@@ -59,6 +71,6 @@ python3 -B tools/lab/gate.py --folder "$ALPHA5" --tag v0.1.0-alpha.5 \
   --baseline "$ALPHA4" --previous v0.1.0-alpha.4
 ```
 
-For each candidate, exercise both clean installation and upgrade on API 29 and 35. Separately test the in-app installer, denial and recovery, retained profiles, setup, voice permission, local audio, navigation, calls and interrupted journeys using the [journeys](../../docs/product/user-journeys.md) and [release criteria](../../docs/quality/release-criteria.md). The smoke command covers package replacement and launch only. An ADB upgrade does not test consent or retained user data. Keep manual checks marked unrun until exercised.
+For each candidate, exercise both clean installation and upgrade on API 29 and 35. Separately test the in-app installer, denial and recovery, other retained data, setup, voice permission, local audio, navigation, calls and interrupted journeys using the [journeys](../../docs/product/user-journeys.md) and [release criteria](../../docs/quality/release-criteria.md). An ADB replacement leaves Android’s consent prompts and the in-app installer untested. Keep manual checks marked unrun until exercised.
 
 Repeat on a [parked target panel](../../docs/quality/compatibility.md#panel-report). A guest cannot verify ARM instructions, TS7 firmware, CAN, ignition, audio routing, hands-free calls or reverse camera priority. Never use lab commands to provision a customer's car.

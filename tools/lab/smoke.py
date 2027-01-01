@@ -13,6 +13,7 @@ from zipfile import BadZipFile, ZipFile
 
 import device
 from device import require
+import retention
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "release"))
 import native
@@ -126,6 +127,11 @@ def exercise(args, folder, code):
         tag, previous = installed_version(query)
         require(previous < code, "Upgrade requires a newer signed preview")
         slot = installed_slot(query, folder, tag, previous)
+        if args.check_retention:
+            cockpit = retention.Cockpit(query, PACKAGE, focused)
+            cockpit.prepare()
+            check_guest_health(query)
+            require(installed_version(query) == (tag, previous), "Baseline changed during setup")
     else:
         require(not packages, "Use an empty lab profile or --upgrade for an existing preview")
         slot = "arm64-v8a" if code > 5 else "x86_64"
@@ -139,8 +145,11 @@ def exercise(args, folder, code):
     require("Starting:" in started and "Error:" not in started, "Could not start the preview")
     frames = await_render(query)
     check_guest_health(query)
+    if args.check_retention:
+        cockpit.restore()
+        check_guest_health(query)
     return dict(report, apk=apk.name, apk_sha256=preview.digest(apk), tag=args.tag, version_code=code,
-                previous_code=previous, foreground=COMPONENT, frames=frames, data_retention_checked=False)
+                previous_code=previous, foreground=COMPONENT, frames=frames, data_retention_checked=args.check_retention)
 
 
 def run(argv):
@@ -150,7 +159,10 @@ def run(argv):
     parser.add_argument("--folder", type=Path, required=True, help="both APKs, preview.json and preview.json.sig")
     parser.add_argument("--tag", required=True, help="signed preview tag, v0.1.0-alpha.2 or later")
     parser.add_argument("--upgrade", action="store_true", help="replace an older lab preview in place")
+    parser.add_argument("--check-retention", action="store_true",
+                        help="create a synthetic driver in a fresh lab preview and verify its appearance after upgrade")
     args = parser.parse_args(argv)
+    require(not args.check_retention or args.upgrade, "--check-retention requires --upgrade")
     _, code = preview.preview_version(args.tag)
     require(code > 1, "Legacy alpha.1 has no signed preview notice")
     with TemporaryDirectory() as tmp:

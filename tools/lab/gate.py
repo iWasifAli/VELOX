@@ -26,7 +26,7 @@ def wait_for_exit(serial):
 def check(folder, tag, baseline, previous):
     candidate = ["--folder", folder, "--tag", tag]
     profiles([candidate])
-    profiles([["--folder", baseline, "--tag", previous], candidate + ["--upgrade"]])
+    profiles([["--folder", baseline, "--tag", previous], candidate + ["--upgrade", "--check-retention"]])
 
 
 def profiles(steps):
