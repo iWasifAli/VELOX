@@ -945,6 +945,143 @@ async function openEditor(page: Page, name: string) {
 const openAppearance = (page: Page) => openEditor(page, 'Edit appearance')
 const openControls = (page: Page) => openEditor(page, 'Edit driving controls')
 
+const competingLook = { ...savedLook, alternatives: [{ theme: 'Sport', light: 'System' }, null] }
+
+test('resolve a cloud conflict by explicitly keeping a competing theme after review', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const writes: unknown[] = []
+  const choice = competingLook.alternatives[0]
+  await page.route(settingsUrl, route => route.fulfill({ headers, json: {
+    ...settings, appearance: writes.length
+      ? { ...savedLook, value: choice, revision: nextRevision } : competingLook,
+  } }))
+  await page.route(editUrl, route => {
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({ headers, json: { revision: nextRevision } })
+  })
+  const area = await openSettings(page)
+  await expect(area.getByRole('button', { name: 'Resolve appearance' })).toBeEnabled()
+  await area.getByRole('button', { name: 'Resolve appearance' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('radio')).toHaveCount(3)
+  await expect(dialog.getByRole('radio', { checked: true })).toHaveCount(0)
+  const review = dialog.getByRole('button', { name: 'Review choice' })
+  await expect(review).toBeDisabled()
+  await dialog.getByRole('radio', { name: /Competing version 1.*Sport/ }).click()
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await review.click()
+  await expect(dialog.getByRole('heading')).toBeFocused()
+  await expect(dialog).toContainText('Sport')
+  await expect(dialog).toContainText(/other cloud copies/i)
+  await dialog.getByRole('button', { name: 'Back' }).click()
+  await expect(dialog.getByRole('radio', { name: /Sport/ })).toBeChecked()
+  await review.click()
+  expect(writes).toHaveLength(0)
+  await dialog.getByRole('button', { name: 'Keep this copy' }).click()
+  await expect(area).toContainText('Saved to cloud')
+  await expect(area).not.toContainText('Competing version')
+  await expect(area.getByRole('button', { name: 'Edit appearance' })).toBeEnabled()
+  expect(writes).toEqual([{
+    expectedAccountId: settings.accountId, category: 'appearance', revision: competingLook.revision,
+    resolve: true, value: choice,
+  }])
+})
+
+test('resolve a cloud conflict with spoken labels for copies differing only in dock order', async ({ page }) => {
+  const { controls } = settings
+  const other = { ...controls.value, order: ['Voice', 'Home', ...controls.value.order.slice(2)] }
+  await page.route(settingsUrl, route => route.fulfill({ headers, json: {
+    ...settings, controls: { ...controls, alternatives: [other] },
+  } }))
+  const area = await openSettings(page)
+  await area.getByRole('button', { name: 'Resolve driving controls' }).click()
+  const choices = page.getByRole('dialog').getByRole('radio')
+  await expect(choices.first()).toHaveAccessibleName(/Latest copy.*Home.*Voice.*Maps.*Quieter.*Louder.*Mute.*Play.*Next/)
+  await expect(choices.last()).toHaveAccessibleName(/Competing version 1.*Voice.*Home.*Maps.*Quieter.*Louder.*Mute.*Play.*Next/)
+})
+
+for (const deletion of [true, false]) {
+  test('resolve a cloud conflict for driving controls with ' + (deletion ? 'a deletion' : 'the latest order'), async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 320 })
+    const writes: unknown[] = []
+    const controls = { ...settings.controls, alternatives: [null, { ...settings.controls.value, miles: false }] }
+    const value = deletion ? null : controls.value
+    await page.route(settingsUrl, route => route.fulfill({ headers, json: {
+      ...settings, controls: writes.length ? { ...controls, value, revision: '13', alternatives: [] } : controls,
+    } }))
+    await page.route(editUrl, route => {
+      writes.push(route.request().postDataJSON())
+      return route.fulfill({ headers, json: { revision: '13' } })
+    })
+    const area = await openSettings(page)
+    await expect(area.getByRole('button', { name: 'Resolve appearance' })).toHaveCount(0)
+    const open = area.getByRole('button', { name: 'Resolve driving controls' })
+    await open.press('Enter')
+    const dialog = page.getByRole('dialog')
+    const choice = dialog.getByRole('radio', { name: deletion ? /Deleted/ : /Latest copy.*Miles/ })
+    const review = dialog.getByRole('button', { name: 'Review choice' })
+    const keep = dialog.getByRole('button', { name: deletion ? 'Keep deletion' : 'Keep this copy' })
+    await choice.press('Space')
+    await expect(choice).toBeChecked()
+    await review.press('Enter')
+    if (deletion) await expect(dialog).toContainText('resets this category to its defaults')
+    else await expect(dialog.getByRole('listitem')).toHaveText(dockLabels)
+    await page.keyboard.press('Escape')
+    await expect(open).toBeFocused()
+    await open.press('Enter')
+    await expect(review).toBeDisabled()
+    await choice.press('Space')
+    await review.press('Enter')
+    expect(writes).toHaveLength(0)
+    await keep.press('Enter')
+    await expect(area).toContainText('Saved to cloud')
+    if (deletion) await expect(area).toContainText('Deletion kept')
+    await expect(area.getByRole('group', { name: 'Driving controls' })).not.toContainText('Competing version')
+    expect(writes).toEqual([{
+      expectedAccountId: settings.accountId, category: 'controls', revision: '12', resolve: true, value,
+    }])
+  })
+}
+
+for (const outcome of ['new revision', 'withdrawn', 'lost reply', 'denied'] as const) {
+  test('resolve a cloud conflict safely after ' + outcome, async ({ page }) => {
+    await page.clock.install()
+    let writes = 0
+    let refresh = false
+    await page.route(settingsUrl, route => route.fulfill({ headers, json: {
+      ...settings, appearance: refresh
+        ? { ...competingLook, ...(outcome === 'withdrawn' ? { enabledPanels: 0 } : { revision: nextRevision }) }
+        : competingLook,
+    } }))
+    await page.route(editUrl, route => {
+      writes++
+      return outcome === 'denied' ? route.fulfill({ headers, status: 403 }) : route.abort()
+    })
+    const area = await openSettings(page)
+    await area.getByRole('button', { name: 'Resolve appearance' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('radio', { name: /Sport/ }).click()
+    await dialog.getByRole('button', { name: 'Review choice' }).click()
+    const keep = dialog.getByRole('button', { name: 'Keep this copy' })
+    refresh = true
+    const submitting = outcome === 'lost reply' || outcome === 'denied'
+    if (submitting) await keep.click()
+    else await page.clock.fastForward(15_100)
+    if (outcome === 'denied') {
+      await expect(dialog).toHaveCount(0)
+      await expect(area.getByRole('group')).toHaveCount(0)
+    } else {
+      await expect(dialog.getByRole('alert')).toContainText(submitting ? /confirm/i : /changed/i)
+      await page.clock.fastForward(31_000)
+      await expect(keep).toBeDisabled()
+      await expect(dialog).toContainText('Sport')
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      await expect(area).not.toContainText('Saved to cloud')
+    }
+    expect(writes).toBe(submitting ? 1 : 0)
+  })
+}
+
 test('driving controls editor saves exact units, side and a reordered eight-button dock', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   const writes: unknown[] = []

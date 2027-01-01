@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import {
-  Gauge, Monitor, Moon, Palette, RefreshCw, SlidersHorizontal, Sun,
-} from 'lucide-react'
+import { Gauge, GitMerge, Palette, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { AccountSection } from './AccountSection'
 import { AppearanceEditor } from './AppearanceEditor'
-import { ControlsEditor, ControlsSummary } from './ControlsEditor'
+import { ControlsEditor } from './ControlsEditor'
+import { Category, ConflictDialog } from './SettingCopies'
 import { readBoundedJson } from './boundedJson'
 import { api } from './config'
 import { currentToken } from './session'
@@ -16,18 +15,22 @@ type Props = { session: Session; client: SupabaseClient }
 type CategoryName = 'appearance' | 'controls'
 type Copy = CockpitSettings[CategoryName]
 type Backup = { category: CategoryName; revision: string }
-type Draft = Backup & { value: NonNullable<Copy['value']> }
+type Draft = Backup & (
+  | { resolve: false; value: NonNullable<Copy['value']> }
+  | { resolve: true; choices: Copy['value'][] }
+)
 
 function editable(data: CockpitSettings, category: CategoryName): Draft | null {
   const { revision, value, enabledPanels, alternatives } = data[category]
-  return revision && value && enabledPanels && !alternatives.length ? { category, revision, value } : null
+  if (!revision || !enabledPanels) return null
+  if (alternatives.length) return { category, revision, resolve: true, choices: [value, ...alternatives] }
+  return value && { category, revision, resolve: false, value }
 }
 
 const denied = 'Access changed. Check panel permissions or sign in again.'
 const unavailable = 'Cockpit settings are unavailable. Check your connection and try again.'
 const uncertain = 'Could not confirm the save. Cancel and check the latest backup before trying again.'
 const changed = 'Your cloud backup or panel permission changed. Cancel and review the latest copy.'
-const modes = { System: Monitor, Day: Sun, Night: Moon }
 
 export function AccountSettings({ session, client }: Props) {
   if (!api) return <p>Cockpit settings are unavailable on this site.</p>
@@ -94,12 +97,14 @@ function SettingsDetails({ session, client }: Props) {
   }, [attempt, client, owner, session.access_token, saving, locked])
 
   const data = typeof result === 'string' ? null : result
+  const available = base && data && editable(data, base.category)
   const problem = failure || (!data
     ? 'Could not refresh the backup. Check your connection before saving.'
-    : base && editable(data, base.category)?.revision !== base.revision ? changed : '')
+    : available?.revision !== base?.revision || available?.resolve !== base?.resolve ? changed : '')
 
-  async function save(value: Draft['value']) {
+  async function save(value: Copy['value']) {
     if (!base || !data || problem || write.current) return
+    if (base.resolve ? !base.choices.includes(value) : !value) return
     if (!navigator.onLine) return fail('You’re offline. Cancel, reconnect and check the latest backup.')
     const request = new AbortController()
     write.current = request
@@ -131,7 +136,7 @@ function SettingsDetails({ session, client }: Props) {
         method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error', signal: request.signal,
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          expectedAccountId: owner, category: base.category, revision: base.revision, resolve: false, value,
+          expectedAccountId: owner, category: base.category, revision: base.revision, resolve: base.resolve, value,
         }),
       })
       if (request.signal.aborted) return
@@ -156,7 +161,7 @@ function SettingsDetails({ session, client }: Props) {
     const draft = data && editable(data, category)
     if (!draft) return null
     const look = category === 'appearance'
-    const Icon = look ? Palette : SlidersHorizontal
+    const Icon = draft.resolve ? GitMerge : look ? Palette : SlidersHorizontal
     return (
       <button className="text-link" aria-haspopup="dialog" onClick={event => {
         editButton.current = event.currentTarget
@@ -164,7 +169,7 @@ function SettingsDetails({ session, client }: Props) {
         fail('')
         edit(draft)
       }}>
-        <Icon size={17} aria-hidden="true" />Edit {look ? 'appearance' : 'driving controls'}
+        <Icon size={17} aria-hidden="true" />{draft.resolve ? 'Resolve' : 'Edit'} {look ? 'appearance' : 'driving controls'}
       </button>
     )
   }
@@ -189,7 +194,9 @@ function SettingsDetails({ session, client }: Props) {
       </div>
       <div role="alert">{typeof result === 'string' && result}</div>
       {saved && saved.revision === data?.[saved.category].revision &&
-        <div role="status">Saved to cloud. Restore on your panel to apply.</div>}
+        <div role="status">Saved to cloud. {data[saved.category].value === null
+          ? 'Deletion kept. Restoring it on Android resets this category to its defaults.'
+          : 'Restore on your panel to apply.'}</div>}
       {data && <>
         <Category title="Appearance" copy={data.appearance}>
           {editAction('appearance')}
@@ -204,51 +211,11 @@ function SettingsDetails({ session, client }: Props) {
               Select <b>Review cloud copies</b>, resolve any competing versions, then
               choose <b>Restore on this panel</b>. Restoring a deletion resets that category to its defaults.</p>}
       </>}
-      {base && ('theme' in base.value
-        ? <AppearanceEditor {...editor} original={base.value} />
-        : <ControlsEditor {...editor} original={base.value} />)}
+      {base && (base.resolve
+        ? <ConflictDialog {...editor} choices={base.choices} category={base.category} />
+        : 'theme' in base.value
+          ? <AppearanceEditor {...editor} original={base.value} />
+          : <ControlsEditor {...editor} original={base.value} />)}
     </Dialog.Root>
   )
-}
-
-function Category({ title, copy, children }: { title: string; copy: Copy; children?: ReactNode }) {
-  const { enabledPanels, revision, value, alternatives } = copy
-  return (
-    <div role="group" aria-label={title} className="allowance">
-      <div className="allowance-head">
-        <h3>{title}</h3>
-        {enabledPanels ? <b>{enabledPanels} panel{enabledPanels > 1 && 's'} enabled</b> : <span>No panels enabled</span>}
-      </div>
-      {revision === null ? 'No cloud copy yet.' : <>
-        <div className="settings-version">
-          <small>Latest copy · Revision {revision}</small>
-          <Values value={value} />
-        </div>
-        {alternatives.map((other, index) => (
-          <div className="settings-version" key={index}>
-            <small>Competing version {index + 1}</small>
-            <Values value={other} />
-          </div>
-        ))}
-      </>}
-      {children}
-    </div>
-  )
-}
-
-function Values({ value }: { value: Copy['value'] }) {
-  if (value === null) return <b>Deleted</b>
-  if ('theme' in value) {
-    const Mode = modes[value.light]
-    return (
-      <div className="settings-look">
-        <Mode size={21} aria-hidden="true" />
-        <div>
-          <b>{value.theme}</b> · {value.light} mode
-          <div>{value.brightness ? value.brightness + '% brightness' : 'Panel brightness'}</div>
-        </div>
-      </div>
-    )
-  }
-  return <ControlsSummary value={value} label="Saved dock order" />
 }

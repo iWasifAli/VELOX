@@ -242,6 +242,65 @@ try {
   await controls.getByText('1 panel enabled').waitFor()
   await editControls.waitFor()
 
+  stage = 'keeping the competing theme and pulling only the confirmed choice'
+  const resolveTheme = button(settings, 'Resolve appearance')
+  await resolveTheme.click()
+  await dialog.getByRole('radio', { name: /Sport/ }).click()
+  await button(dialog, 'Review choice').click()
+  const beforeResolution = (await panel('sync', 200)).dailyWrites
+  await button(dialog, 'Keep this copy').click()
+  await settings.getByText(/Saved to cloud/).waitFor()
+  await edit.waitFor()
+  await appearance.getByText('Sport').waitFor()
+  assert.equal(await resolveTheme.count(), 0)
+  checkOneWrite(beforeResolution, (await panel('sync', 200)).dailyWrites)
+  const resolved = await panel('sync/pull', 200, {
+    category: change.category, version: grant.version, cursor: conflict.revision,
+  })
+  assert.deepEqual(resolved.records, [{
+    recordId: change.recordId, revision: conflict.revision + 1,
+    value: { theme: 'Sport', light: 'Day' }, alternatives: [],
+  }])
+
+  stage = 'reviewing a competing controls deletion and a later offline theme'
+  const deletion = await panel('sync', 200, {
+    category: 'controls', recordId: 'default', version: controlsGrant.version,
+    baseRevision: original.revision, mutationId: crypto.randomUUID(), resolve: false, value: null,
+  })
+  assert.equal(deletion.status, 'conflict')
+  const later = await panel('sync', 200, {
+    ...change, baseRevision: revision, mutationId: crypto.randomUUID(), value: updated.records[0].value,
+  })
+  assert.equal(later.status, 'conflict')
+  await button(settings, 'Refresh settings').click()
+  await resolveTheme.waitFor()
+  await button(settings, 'Resolve driving controls').click()
+  await dialog.getByRole('radio', { name: /Deleted/ }).click()
+  await button(dialog, 'Review choice').click()
+  await dialog.getByText(/resets this category/).waitFor()
+  const beforeDeletion = (await panel('sync', 200)).dailyWrites
+  await button(dialog, 'Keep deletion').click()
+  await settings.getByText(/Saved to cloud/).waitFor()
+  await controls.getByText('Deleted').waitFor()
+  assert.equal(await controls.getByRole('button').count(), 0)
+  checkOneWrite(beforeDeletion, (await panel('sync', 200)).dailyWrites)
+  const removed = await panel('sync/pull', 200, {
+    category: 'controls', version: controlsGrant.version, cursor: deletion.revision,
+  })
+  assert.deepEqual(removed.records, [{
+    recordId: 'default', revision: later.revision + 1, value: null, alternatives: [],
+  }])
+  // The panel can make a new backup after the confirmed deletion.
+  const replacement = await panel('sync', 200, {
+    category: 'controls', recordId: 'default', version: controlsGrant.version,
+    baseRevision: removed.records[0].revision, mutationId: crypto.randomUUID(),
+    resolve: false, value: result.records[0].value,
+  })
+  assert.equal(replacement.status, 'complete')
+  await button(settings, 'Refresh settings').click()
+  await editControls.waitFor()
+  await resolveTheme.waitFor()
+
   stage = 'revoking the panel and closing guest access'
   await button(driver, 'Linked panels').click()
   await button(driver, /Revoke Test panel/).click()
@@ -255,6 +314,7 @@ try {
   await appearance.getByText('Clean', { exact: true }).waitFor()
   await appearance.getByText('Sport').waitFor()
   assert.equal(await edit.count(), 0)
+  assert.equal(await resolveTheme.count(), 0)
   await controls.getByText('No panels enabled').waitFor()
   await controls.getByText('Miles', { exact: true }).waitFor()
   assert.equal(await editControls.count(), 0)

@@ -12,7 +12,7 @@ const icons = {
 const dockLabel = (name: keyof typeof icons) => name === 'Softer' ? 'Quieter' : name
 
 // Android stores the nearest button first and mirrors each displayed row for a right-hand driver.
-export function ControlsSummary({ value, label }: { value: Controls; label: string }) {
+export function ControlsSummary({ value, label }: { value: Controls; label?: string }) {
   return <div className="controls-summary">
     <b>{value.miles ? 'Miles' : 'Kilometers'}</b> · {value.rightDriver ? 'Right' : 'Left'}-hand drive
     <ol aria-label={label} className="settings-dock" dir={value.rightDriver ? 'rtl' : 'ltr'}>

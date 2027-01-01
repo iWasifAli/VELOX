@@ -2027,6 +2027,56 @@ select {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+.cloud-choices {
+  display: grid;
+  gap: 8px;
+}
+.cloud-choice {
+  --swatch: var(--accent);
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.cloud-choice input {
+  position: relative;
+  z-index: 1;
+}
+.settings-editor .cloud-choice label, .resolved-version > b:first-child {
+  display: block;
+  min-height: 0;
+  margin-bottom: 6px;
+  color: var(--accent);
+  font-size: 13px;
+  background: none;
+  border: 0;
+}
+.cloud-choice label::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.cloud-choice:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.cloud-choice:has(:checked) {
+  background: #78acff12;
+  border-color: var(--accent);
+}
+.settings-editor .cloud-choice .controls-summary {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.resolution-effect {
+  margin-top: 12px;
+  color: #ffd185;
+}
 .look-actions {
   display: flex;
   align-items: center;
@@ -2059,6 +2109,11 @@ select {
   .settings-editor .look-options {
     grid-column: 2;
     grid-row: 1 / 3;
+  }
+  .settings-editor .look-options:has(.cloud-choices) {
+    max-height: calc(96dvh - 32px);
+    overflow-y: auto;
+    padding: 4px;
   }
   .dock-editor {
     margin-top: 0;
@@ -2118,6 +2173,13 @@ select {
   .settings-editor .controls-summary {
     padding: 8px;
     margin-top: 4px;
+  }
+  .cloud-choice {
+    padding: 7px 10px;
+  }
+  .cloud-choice .settings-dock {
+    margin-top: 8px;
+    row-gap: 4px;
   }
   .settings-editor fieldset .look-levels {
     grid-template-columns: repeat(3, 1fr);

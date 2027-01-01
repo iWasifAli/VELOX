@@ -18,7 +18,7 @@ Reading settings cannot register a panel, grant permission, send commands, resol
 
 ### Edit a saved setting
 
-The API accepts an explicit online `POST /v1/account/settings/edit` from the configured website origin with the driver's verified session. The website supports [appearance](../web/site/README.md#edit-a-saved-appearance) and [driving controls](../web/site/README.md#edit-driving-controls) edits. Conflict resolution is available through the API and the Android backup flow. The stored dock order starts at the driver’s side. Mirror each row for the right-hand display only. Keep the wire value `Softer` for the button shown as Quieter. Use the driver's last reviewed account ID and revision as preconditions. The service chooses the owner from authentication and requires an unexpired panel with permission for the category.
+The API accepts an explicit online `POST /v1/account/settings/edit` from the configured website origin with the driver's verified session. The website supports [appearance](../web/site/README.md#edit-a-saved-appearance) and [driving controls](../web/site/README.md#edit-driving-controls) edits. Use [the account page](../web/site/README.md#choose-between-cloud-copies) or the Android backup flow to choose between competing versions. The stored dock order starts at the driver’s side. Mirror each row for the right-hand display only. Keep the wire value `Softer` for the button shown as Quieter. Use the driver's last reviewed account ID and revision as preconditions. The service chooses the owner from authentication and requires an unexpired panel with permission for the category.
 
 ```json
 {
