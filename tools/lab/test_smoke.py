@@ -1,5 +1,6 @@
 """Run the preview smoke check with fake local assets, validation and ADB."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -34,6 +35,8 @@ class SmokeTests(unittest.TestCase):
         self.commands = []
         self.installed = None
         self.installed_abis = ("x86_64",)
+        self.replaced_bytes = None
+        self.baseline_bytes = None
         self.remote = f"/data/app/{smoke.PACKAGE}-lab==/base.apk"
         self.target = 5
         self.replies = {
@@ -67,9 +70,15 @@ class SmokeTests(unittest.TestCase):
         self.commands.append(command)
         installed = self.root / "base.apk"
         if command == "shell stat -c %s " + self.remote:
-            with ZipFile(installed, "w") as archive:
-                for abi in self.installed_abis:
-                    archive.writestr(f"lib/{abi}/example.so", "fake")
+            if self.installed == self.target:
+                installed.write_bytes(self.replaced_bytes or self.installed_bytes)
+            elif self.baseline_bytes is not None:
+                installed.write_bytes(self.baseline_bytes)
+            else:
+                with ZipFile(installed, "w") as archive:
+                    for abi in self.installed_abis:
+                        archive.writestr(f"lib/{abi}/example.so", "fake")
+                self.baseline_bytes = installed.read_bytes()
             value = str(installed.stat().st_size)
         elif args[3] == "pull":
             self.assertEqual(args[4], self.remote)
@@ -84,6 +93,7 @@ class SmokeTests(unittest.TestCase):
             self.assertEqual(apk.parent, self.notice.call_args.args[1])
             self.assertNotEqual(apk.parent, self.root)
             self.assertEqual(apk.read_text(), apk.name)
+            self.installed_bytes = apk.read_bytes()
             self.installed = self.target
             value = "Performing Streamed Install\nSuccess"
         elif command == "shell dumpsys package " + smoke.PACKAGE and command not in self.replies:
@@ -93,13 +103,17 @@ class SmokeTests(unittest.TestCase):
             value = self.replies[command]
         return subprocess.CompletedProcess(args, 0, value + "\n")
 
-    def check(self, *flags):
+    def check(self, *flags, **kwargs):
+        self.baseline_bytes = None
         return smoke.run(["--tag", f"v0.1.0-alpha.{self.target}", "--folder", str(self.root),
-                          "--port", "5578", *flags])
+                          "--port", "5578", *flags], **kwargs)
 
     def test_clean_install_checks_both_apks_and_notice_then_launches_companion(self):
         result = self.check()
         self.assertEqual(result["apk"], "velox-preview-x86_64.apk")
+        self.assertEqual(result["apk_sha256"], hashlib.sha256(self.installed_bytes).hexdigest())
+        self.assertIsNone(result["previous_apk_sha256"])
+        self.assertEqual(sum(c.startswith("pull ") for c in self.commands), 1)
         self.assertEqual(result["version_code"], 5)
         self.assertEqual(result["foreground"], smoke.COMPONENT)
         self.assertEqual(result["frames"], 12)
@@ -155,7 +169,48 @@ class SmokeTests(unittest.TestCase):
             result = self.check("--upgrade", "--check-retention")
             self.assertEqual(seen, [4, 5])
             self.assertTrue(result["data_retention_checked"])
+            self.assertEqual(result["previous_apk_sha256"], hashlib.sha256(self.baseline_bytes).hexdigest())
             self.assertNotIn("LabPilot", json.dumps(result))
+
+    def test_wrong_baseline_bytes_block_setup_and_replacement_even_with_the_expected_version(self):
+        self.replies["shell pm list packages -3 -u --user 0"] = "package:" + smoke.PACKAGE
+        self.installed = 4
+        with patch("retention.Cockpit") as cockpit:
+            with self.assertRaisesRegex(RuntimeError, "Baseline"):
+                self.check("--upgrade", "--check-retention", baseline_sha256="0" * 64)
+            cockpit.assert_not_called()
+            cockpit.return_value.prepare.side_effect = lambda: setattr(self, "baseline_bytes", b"swapped")
+            with self.assertRaisesRegex(RuntimeError, "Baseline"):
+                self.check("--upgrade", "--check-retention")
+        self.assertEqual(self.installed, 4)
+        self.assertFalse(any(c.startswith("install") for c in self.commands))
+
+    def test_same_version_with_different_installed_bytes_never_launches_or_restores(self):
+        self.replaced_bytes = b"wrong apk"
+        with self.assertRaisesRegex(RuntimeError, "Installed preview APK"):
+            self.check()
+        self.replies["shell pm list packages -3 -u --user 0"] = "package:" + smoke.PACKAGE
+        self.target = 6
+        with patch("retention.Cockpit") as cockpit:
+            with self.assertRaisesRegex(RuntimeError, "Installed preview APK"):
+                self.check("--upgrade", "--check-retention")
+            cockpit.return_value.restore.assert_not_called()
+        self.assertFalse(any(c.startswith("shell am start") for c in self.commands))
+
+    def test_installed_package_path_cannot_escape_or_change_during_post_install_verification(self):
+        key = "shell pm path --user 0 " + smoke.PACKAGE
+        with patch.dict(self.replies, {key: "package:/data/app/other-abc/base.apk"}), self.assertRaises(RuntimeError):
+            self.check()
+        self.assertFalse(any(c.startswith("pull") for c in self.commands))
+        self.installed = None
+        def changed_path(args, **kwargs):
+            result = self.adb(args, **kwargs)
+            if args[3] == "pull":
+                self.replies[key] = self.replies[key].replace("lab==", "different==")
+            return result
+        with patch.object(subprocess, "run", side_effect=changed_path), self.assertRaisesRegex(RuntimeError, "changed"):
+            self.check()
+        self.assertFalse(any(c.startswith("shell am start") for c in self.commands))
 
     def test_failed_setup_prevents_replacement_and_lost_preferences_fail_the_run(self):
         self.replies["shell pm list packages -3 -u --user 0"] = "package:" + smoke.PACKAGE

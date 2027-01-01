@@ -96,6 +96,15 @@ def check_host(sdk, api, check_acceleration):
     require(result.returncode == 0, "Emulator acceleration unavailable. Check emulator -accel-check")
 
 
+def guest_report(name, api, serial, acceleration, memory_kib, gles):
+    # MemTotal excludes kernel reservations from the configured 2048 MiB.
+    require(type(memory_kib) is int and 1792 * 1024 <= memory_kib <= 2048 * 1024, "Unexpected guest memory")
+    require(type(gles) is int and gles >= 0x30000, "Guest needs OpenGL ES 3.0 or later")
+    return dict(evidence="emulator", avd=name, api=api, serial=serial,
+                abi="x86_64", cores=2, memory_kib=memory_kib, size="1024x600",
+                density=160, gps=True, play_store=False, gles=gles, acceleration=acceleration)
+
+
 class Guest:
     def __init__(self, sdk, port, folder, acceleration):
         require(port in range(5554, 5585, 2), "Invalid emulator port")
@@ -139,13 +148,8 @@ class Guest:
         check("true", "pm", "has-feature", "android.hardware.location.gps")
         check("", "pm", "list", "packages", "-u", "com.android.vending")
         gles = int(self.query("shell", "getprop", "ro.opengles.version"))
-        require(gles >= 0x30000, "Guest needs OpenGL ES 3.0 or later")
         memory = re.search(r"^MemTotal:\s+(\d+) kB$", self.query("shell", "cat", "/proc/meminfo"), re.M)
-        # MemTotal excludes kernel reservations from the configured 2048 MiB.
-        require(memory and 1792 * 1024 <= int(memory[1]) <= 2048 * 1024, "Unexpected guest memory")
-        return dict(evidence="emulator", avd=name, api=api, serial=self.serial,
-                    abi="x86_64", cores=2, memory_kib=int(memory[1]), size="1024x600",
-                    density=160, gps=True, play_store=False, gles=gles, acceleration=acceleration)
+        return guest_report(name, api, self.serial, acceleration, int(memory[1]) if memory else None, gles)
 
     def start(self, sdk, args, name, acceleration):
         require(not self.session.exists(), "Lab session already exists. Use info or stop before starting again")

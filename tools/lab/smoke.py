@@ -24,15 +24,19 @@ PACKAGE = preview.preview_apk.PREVIEW_PACKAGE
 COMPONENT = PACKAGE + "/work.velox.launcher.MainActivity"
 
 
+def asset(source, name, limit=256 << 20):
+    path = Path(source) / name
+    require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= limit,
+            f"Missing or invalid preview asset {name}")
+    return path
+
+
 def verified_copy(source, folder, tag):
     # Install the same private copy that passed verification, even if the input changes.
     assets = {**dict.fromkeys(preview.APKS.values(), 256 << 20), "preview.json": 16384,
               "preview.json.sig": 1024}
     for name, limit in assets.items():
-        path = source / name
-        require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= limit,
-                f"Missing or invalid preview asset {name}")
-        shutil.copyfile(path, folder / name)
+        shutil.copyfile(asset(source, name, limit), folder / name)
     for abi, filename in preview.APKS.items():
         preview.verify(folder / filename, tag, abi)
     preview.check_notice(tag, folder)
@@ -50,7 +54,7 @@ def installed_version(query):
     return tag, code
 
 
-def installed_slot(query, folder, tag, code):
+def read_installed(query, folder, inspect):
     # Only the public base APK is needed. Never pull a directory or any app data.
     source = query("shell", "pm", "path", "--user", "0", PACKAGE)
     path = re.fullmatch(r"package:(/data/app/(?:~~[\w=-]+/)?" + re.escape(PACKAGE) + r"-[\w=-]+/base\.apk)",
@@ -59,8 +63,16 @@ def installed_slot(query, folder, tag, code):
     size = int(query("shell", "stat", "-c", "%s", path[1]))
     require(0 < size <= 256 << 20, "Invalid installed APK size")
     installed = folder / "installed.apk"
+    installed.unlink(missing_ok=True)
     query("pull", path[1], str(installed), timeout=900)
-    require(installed.stat().st_size == size, "Incomplete installed APK copy")
+    require(installed.is_file() and not installed.is_symlink() and installed.stat().st_size == size,
+            "Incomplete installed APK copy")
+    result = inspect(installed)
+    require(query("shell", "pm", "path", "--user", "0", PACKAGE) == source, "Installed preview changed")
+    return result
+
+
+def installed_slot(installed, tag, code):
     with ZipFile(installed) as archive:
         abis = {name.split("/")[1] for name in archive.namelist() if name.startswith("lib/")}
     # Match UpdateApk.kt. Both builds run as x86_64 here but use different update files.
@@ -68,8 +80,7 @@ def installed_slot(query, folder, tag, code):
             "Installed preview does not match a supported emulator build")
     slot = "x86_64" if abis == {"x86_64"} else "arm64-v8a"
     preview.verify(installed, tag, slot)
-    require(query("shell", "pm", "path", "--user", "0", PACKAGE) == source, "Installed preview changed")
-    return slot
+    return slot, preview.digest(installed)
 
 
 def focused(windows):
@@ -109,7 +120,7 @@ def check_guest_health(query):
             "Android recorded a crash or unresponsive process. Recheck on a clean guest")
 
 
-def exercise(args, folder, code):
+def exercise(args, folder, code, baseline_sha256):
     guest, name, state = device.attach(args.api, args.port)
     report = guest.info(name, args.api, state["token"], state["acceleration"])
 
@@ -122,25 +133,32 @@ def exercise(args, folder, code):
     check_guest_health(query)
     packages = query("shell", "pm", "list", "packages", "-3", "-u", "--user", "0")
     previous = None
+    previous_hash = None
     if args.upgrade:
         require(packages == "package:" + PACKAGE, "An upgrade needs only the installed lab preview")
         tag, previous = installed_version(query)
         require(previous < code, "Upgrade requires a newer signed preview")
-        slot = installed_slot(query, folder, tag, previous)
+        slot, previous_hash = read_installed(query, folder, lambda apk: installed_slot(apk, tag, previous))
+        require(baseline_sha256 is None or previous_hash == baseline_sha256,
+                "Baseline differs from the verified clean install")
         if args.check_retention:
             cockpit = retention.Cockpit(query, PACKAGE, focused)
             cockpit.prepare()
             check_guest_health(query)
-            require(installed_version(query) == (tag, previous), "Baseline changed during setup")
+            require(installed_version(query) == (tag, previous)
+                    and read_installed(query, folder, preview.digest) == previous_hash, "Baseline changed during setup")
     else:
         require(not packages, "Use an empty lab profile or --upgrade for an existing preview")
         slot = "arm64-v8a" if code > 5 else "x86_64"
 
     apk = folder / preview.APKS[slot]
+    expected_hash = preview.digest(apk)
     result = query("install", "-r" if args.upgrade else "-R", "--user", "0", str(apk),
                    timeout=1800 if state["acceleration"] == "software" else 900)
     require(result.splitlines()[-1:] == ["Success"], "Android did not confirm installation")
     require(installed_version(query) == (args.tag, code), "Installed preview version differs from the verified APK")
+    installed_hash = read_installed(query, folder, preview.digest)
+    require(installed_hash == expected_hash, "Installed preview APK differs from the verified file")
     started = query("shell", "am", "start", "--user", "0", "-n", COMPONENT, timeout=120)
     require("Starting:" in started and "Error:" not in started, "Could not start the preview")
     frames = await_render(query)
@@ -148,11 +166,12 @@ def exercise(args, folder, code):
     if args.check_retention:
         cockpit.restore()
         check_guest_health(query)
-    return dict(report, apk=apk.name, apk_sha256=preview.digest(apk), tag=args.tag, version_code=code,
-                previous_code=previous, foreground=COMPONENT, frames=frames, data_retention_checked=args.check_retention)
+    return dict(report, apk=apk.name, apk_sha256=installed_hash, tag=args.tag, version_code=code,
+                previous_code=previous, previous_apk_sha256=previous_hash, foreground=COMPONENT,
+                frames=frames, data_retention_checked=args.check_retention)
 
 
-def run(argv):
+def run(argv, *, baseline_sha256=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--api", type=int, choices=(29, 35), default=29)
     parser.add_argument("--port", type=int, default=5580)
@@ -163,12 +182,13 @@ def run(argv):
                         help="create a synthetic driver in a fresh lab preview and verify its appearance after upgrade")
     args = parser.parse_args(argv)
     require(not args.check_retention or args.upgrade, "--check-retention requires --upgrade")
+    require(baseline_sha256 is None or args.upgrade, "Expected baseline requires --upgrade")
     _, code = preview.preview_version(args.tag)
     require(code > 1, "Legacy alpha.1 has no signed preview notice")
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         verified_copy(args.folder, folder, args.tag)
-        return exercise(args, folder, code)
+        return exercise(args, folder, code, baseline_sha256)
 
 
 if __name__ == "__main__":

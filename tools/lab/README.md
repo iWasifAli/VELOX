@@ -42,6 +42,10 @@ python3 tools/lab/device.py stop --api 29
 
 The smoke test requires a single-user emulator, refuses unrelated third-party apps and checks the installed version, foreground activity, running process and a positive Android rendered-frame count. The upgrade case requires an older signed preview and uses Android's replacement install. A rendered frame alone cannot establish that all controls are visible. Review the live cockpit separately. Record the JSON result alongside the tested revision and date. Preserve AVD state between checks. After stopping, wait for the emulator to exit before restarting that profile.
 
+After Android reports installation success, the lab reads only the single public `base.apk` for the preview on user 0. It checks the path before and after the copy, checks the file size, then compares SHA-256 with the exact verified package before launch. An upgrade also checks the installed baseline before and after setting up the synthetic driver. No private application data is copied.
+
+The release gate validates each stage against its requested tag, version code, package digest, expected predecessor and retention check. It matches every guest field to the booted hardware-accelerated profile and rejects missing fields, extra fields, mismatched types or zero frames. An upgrade from the x86_64 preview stays on the companion APK even when a clean install uses the four-ABI package. A software-emulated result cannot satisfy this gate.
+
 Previews through code 5 use the x86_64 companion in this lab. Newer clean installs use the universal primary. Upgrades verify the installed base APK from the guest and stay on its original channel. The tool reads the installed package without copying driver data.
 
 ## Check a driver's settings across an upgrade

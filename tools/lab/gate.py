@@ -23,10 +23,34 @@ def wait_for_exit(serial):
     raise RuntimeError(f"Lab emulator {serial} is still attached")
 
 
+def expected(folder, tag, prior=None):
+    code = smoke.preview.preview_version(tag)[1]
+    previous = prior["version_code"] if prior else None
+    device.require(code > (previous or 1), "Expected a newer preview with a signed notice")
+    # A companion installation stays on its own update path even after alpha.5.
+    apk = prior["apk"] if prior else smoke.preview.APKS["arm64-v8a" if code > 5 else "x86_64"]
+    return dict(tag=tag, version_code=code, apk=apk, apk_sha256=smoke.preview.digest(smoke.asset(folder, apk)),
+                previous_code=previous, previous_apk_sha256=prior["apk_sha256"] if prior else None,
+                foreground=smoke.COMPONENT, data_retention_checked=prior is not None)
+
+
 def check(folder, tag, baseline, previous):
-    candidate = ["--folder", folder, "--tag", tag]
-    profiles([candidate])
-    profiles([["--folder", baseline, "--tag", previous], candidate + ["--upgrade", "--check-retention"]])
+    clean = expected(folder, tag)
+    start = expected(baseline, previous)
+    upgrade = expected(folder, tag, start)
+    profiles([(folder, clean)])
+    profiles([(baseline, start), (folder, upgrade)])
+
+
+def matches(result, expected):
+    return (isinstance(result, dict) and result.keys() == expected.keys()
+            and all(type(result[k]) is type(v) and result[k] == v for k, v in expected.items()))
+
+
+def verify_result(result, guest, stage):
+    frames = result.get("frames") if isinstance(result, dict) else None
+    device.require(type(frames) is int and frames > 0 and matches(result, dict(guest, **stage, frames=frames)),
+                   "Missing or mismatched lab evidence")
 
 
 def profiles(steps):
@@ -37,12 +61,20 @@ def profiles(steps):
         device.run(["create", *options])
         guest = device.run(["start", "--timeout", "600", *options])
         try:
-            for step in steps:
-                result = smoke.run([*step, *options])
+            device.require(isinstance(guest, dict), "Missing release guest")
+            profile = device.guest_report(device.locations(int(api))[2], int(api), "emulator-" + port,
+                                          "hardware", guest.get("memory_kib"), guest.get("gles"))
+            device.require(matches(guest, profile), "Unexpected release guest")
+            for folder, stage in steps:
+                args = ["--folder", folder, "--tag", stage["tag"]]
+                if stage["data_retention_checked"]:
+                    args.extend(["--upgrade", "--check-retention"])
+                result = smoke.run([*args, *options], baseline_sha256=stage["previous_apk_sha256"])
+                verify_result(result, profile, stage)
                 print(json.dumps(result, sort_keys=True), flush=True)
         finally:
             device.run(["stop", *options])
-            wait_for_exit(guest["serial"])
+            wait_for_exit("emulator-" + port)
 
 
 if __name__ == "__main__":
