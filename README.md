@@ -1,62 +1,75 @@
 <div align="center">
 
-<img src="web/site/public/mark.svg" width="76" alt="VELOX">
+<img src="web/site/public/mark.svg" width="64" alt="">
 
 # VELOX · Android Car Launcher
 
-**An Android dashboard with eight one-touch controls, six themes and a 3D garage for Pakistan-market cars.**
+**A customizable cockpit for aftermarket Android head units.**
+
+Six dashboard themes · Eight one-touch controls · A 3D garage for cars on Pakistani roads
 
 [![License](https://img.shields.io/badge/license-Apache_2.0-4584ff?style=flat-square)](LICENSE)
-[![Development](https://img.shields.io/badge/status-in_development-8569d6?style=flat-square)](docs/quality/release-criteria.md)
-[![Target](https://img.shields.io/badge/target-Android_9%2B_ARM_and_x86-32987c?style=flat-square)](docs/quality/compatibility.md)
-[![Specification](https://img.shields.io/badge/Spec_Kit-17_features-4584ff?style=flat-square)](docs/product/requirements.md)
+[![Parked preview](https://img.shields.io/badge/preview-parked_evaluation-7953cf?style=flat-square)](docs/quality/parked-evaluation.md)
+[![Android](https://img.shields.io/badge/preview-Android_10%2B-16806b?style=flat-square)](docs/quality/compatibility.md)
+[![Spec Kit](https://img.shields.io/badge/Spec_Kit-17_features-4584ff?style=flat-square)](docs/product/requirements.md)
 
-[Visit VELOX](https://velox-sepia-pi.vercel.app/) · [Watch the demos](#video-demos) · [Run locally](#quick-start) · [Compare themes](#six-dashboard-themes-day-and-night) · [Explore the garage](#pakistan-vehicle-catalog) · [Read the specs](#product-specifications) · [Releases](https://github.com/iWasifAli/VELOX/releases)
+[**Download preview**](https://velox-sepia-pi.vercel.app/download) · [**Watch demos**](#video-demos) · [Themes](#six-dashboard-themes-day-and-night) · [Garage](#pakistan-vehicle-catalog) · [Quick start](#quick-start) · [Spec Kit](#product-specifications) · [Handoff](handoff.md)
 
-[**Resume development from handoff.md**](handoff.md) · Latest changes, requirement status, tests, blockers and next step
+<a href="docs/media/panel-restore.mp4"><img src="docs/media/android-cockpit.png" width="100%" alt="VELOX Modern Night on a simulated Android 10 screen with a Civic X reference image, an unavailable GPS speed and eight dock controls. Open the Android restore video."></a>
 
-<img src="docs/media/overview.jpg" alt="VELOX car dashboard website with a blue sports coupe on a mountain highway, paint choices and feature shortcuts" width="100%">
+[**▶ Watch a theme restore**](docs/media/panel-restore.mp4) · [**Take the full tour**](docs/media/velox-tour.mp4) · [**Visit VELOX**](https://velox-sepia-pi.vercel.app/)
 
 </div>
 
 > [!IMPORTANT]
-> **[Download the signed VELOX preview](https://velox-sepia-pi.vercel.app/download) · Parked evaluation only.** Use Android 10+ and check your panel’s supported ABIs. The panel download through alpha.5 is ARM64-only. The next build adds ARMv7 with NEON, x86 and x86_64. No head unit is qualified for driving. [Install and test on a panel or emulator](docs/quality/parked-evaluation.md). Keep the factory Home screen, camera, warnings and controls accessible.
-
-## What VELOX does
-
-VELOX runs as an app on the panel’s existing Android installation. The parked preview launches from Apps and leaves the factory Home app in place. The regular build supports optional Home selection on compatible panels. Eight controls stay within reach across themes and route guidance. Start Voice, return Home, open maps, turn the volume down or up, mute, play or pause, or skip to the next track.
-
-**Explore in a browser.** The [website](https://velox-sepia-pi.vercel.app/) and [garage](https://velox-sepia-pi.vercel.app/garage) let you compare day and night dashboards, search for your car, change its finish and save a preview locally. The scanner can decode a QR image locally. The [download page](https://velox-sepia-pi.vercel.app/download) offers the signed parked preview. The [API](docs/operations/deploy.md#rust-api) is online. Accounts and connected approvals remain disabled in public clients pending end-to-end testing. A [static preview](https://iwasifali.github.io/VELOX/) is also available.
-
-**Test the Android app.** Start with a local profile. Try [music from a local or USB folder](android/MEDIA.md), [voice controls](android/VOICE.md) and [drive scenes](android/SCENES.md) without a VELOX account. Hardware capabilities vary. Use an external map app while the catalog of approved offline regions is empty.
+> **The [signed preview](https://velox-sepia-pi.vercel.app/download) is for parked evaluation.** Keep the factory Home screen, camera, warnings and controls accessible. No head unit has passed qualification for driving. Check [panel compatibility](docs/quality/compatibility.md) and follow the [installation guide](docs/quality/parked-evaluation.md).
 
 ## Android cockpit
 
-![VELOX Modern Night Android dashboard with a Civic X, speedometer and eight-button dock](docs/media/android-cockpit.png)
+Open VELOX from Apps on the panel’s existing Android system. Start with a local profile, choose your car in **My garage** and tap the current theme to change the instruments. Your eight dock controls stay in place. A dash on the dial means there’s no reliable speed reading.
 
-This 1024 × 600 capture shows the native app on a simulated Android 15 panel. The dial reads a simulated GPS speed. A dash means there is no reliable reading. This capture shows the labeled still-image fallback. On supported panels, a short camera move reveals your primary 3D car and its wheels roll with GPS speed. Tap **Modern** to preview six designs, **My garage** to choose a car, or **Settings** to reach the control grid. All three work without location access.
+| Modern · Night | Elegant · Day |
+|:---|:---|
+| [![Native Android settings with a new appearance available in Cloud backup](docs/media/settings-grid.png)](docs/media/panel-restore.mp4) | [![Android 10 emulator after upgrade with the Elegant dial and Day palette still selected](docs/media/upgrade-day.png)](tools/lab/README.md) |
+| **Settings** · A linked panel can flag a newer cloud copy without changing the dashboard. | **After an upgrade** · A 2 GB Android 10 emulator retained the driver’s theme and lighting from alpha.4 to alpha.5. |
 
-[See how setup, the welcome and daily driving fit together](docs/design/cockpit-flow.md). The flow study separates current behavior from proposed improvements.
+The main image shows the native Android 10 dashboard on a simulated 1280 × 720 panel. The Civic X uses its reference image. Compatible panels can render the selected car in 3D. The [cockpit walkthrough](docs/design/cockpit-flow.md) covers setup and the daily controls.
 
 ## Video demos
 
-[**Watch the 6:56 cockpit tour**](docs/media/velox-tour.mp4) · [Find a chapter](docs/media/cockpit-tour.md) · 31 MB
+The short guides use captured screens, chapter markers and on-screen instructions. Select a preview to open the MP4. [Read all steps and recording details](docs/media/guides.md).
 
-Follow a driver from first launch through the garage, daily controls, voice assistance, sharing and updates. Android 15 captures and browser sessions show the screens. The tour labels simulated driving and voice requests. Three.js sequences show how the wheels turn with speed.
+| [01 · Check an APK](docs/media/check-apk.mp4) | [02 · Edit the cockpit](docs/media/driver-settings.mp4) | [03 · Restore on Android](docs/media/panel-restore.mp4) |
+|:---|:---|:---|
+| [![Download page refusing an ARMv7 mismatch](docs/media/check-apk.webp)](docs/media/check-apk.mp4) | [![Changing the theme and lighting in the browser](docs/media/driver-settings.webp)](docs/media/driver-settings.mp4) | [![Elegant Night on the restored Android dashboard](docs/media/panel-restore.webp)](docs/media/panel-restore.mp4) |
+| **0:32** · Compare two processors and catch a partial download. | **0:33** · Change lighting, units, driver side and the dock order. | **0:33** · See an outdated restore stop, then apply the newer theme. |
 
-These two silent recordings show the development website. Select a preview to open the 1280 × 800 MP4.
+### Where these features run
 
-| [Cockpit themes and day mode](docs/media/cockpit.mp4) | [Vehicle search, orbit and paint](docs/media/garage.mp4) |
+- **Parked preview** · The alpha.5 panel APK is ARM64-only. The separate x86_64 companion is for emulators. The local follow-up build also packages ARMv7 with NEON and both x86 targets. Check the exact [release](https://github.com/iWasifAli/VELOX/releases) before installing.
+- **Connected development builds** · [Cockpit settings](web/site/README.md) and [Cloud backup](android/BACKUP.md) require a linked driver and configured services. Allow each category separately. Opted-in manual changes can queue offline and upload on reconnect. Incoming settings require a fresh review and confirmation on the panel. The parked preview has no account service.
+- **Local driving features** · Try [USB and local music](android/MEDIA.md), [voice commands](android/VOICE.md) and [drive scenes](android/SCENES.md) without an account. Use an external maps app while the approved offline catalog is empty. Check factory functions on your own hardware.
+
+<details>
+<summary><strong>More videos · Full tour, day and night, 3D garage and voice</strong></summary>
+
+[**Full tour · 6:56**](docs/media/velox-tour.mp4) · [Jump to a chapter](docs/media/cockpit-tour.md) · 31 MB
+
+The original tour follows one driver from setup through the garage, daily controls, voice, sharing and updates. It combines earlier Android 15 captures, browser sessions and labeled simulations. The short guides above show newer screens.
+
+| [Themes and lighting](docs/media/cockpit.mp4) | [Garage search, orbit and paint](docs/media/garage.mp4) |
 |---|---|
-| [![Animated VELOX cockpit theme comparison](docs/media/cockpit-preview.webp)](docs/media/cockpit.mp4) | [![Animated vehicle garage showing a white Honda Civic X with interactive paint](docs/media/garage-preview.webp)](docs/media/garage.mp4) |
+| [![Website theme comparison](docs/media/cockpit-preview.webp)](docs/media/cockpit.mp4) | [![Interactive paint preview on a Civic X](docs/media/garage-preview.webp)](docs/media/garage.mp4) |
 
-[**Watch the voice orb**](docs/media/voice.mp4) · 11 seconds · 1280 × 720 · silent
+[**Two-color voice orb · 0:11**](docs/media/voice.mp4) uses simulated speech levels. Cyan follows the driver. Violet marks processing and the response.
 
-This clip uses simulated speech levels. On Android the orb turns cyan during a spoken command and violet while processing or presenting a response. See [Voice controls and privacy](android/VOICE.md) for microphone access, interruptions and reduced motion.
+</details>
+
+**Resuming development?** Start with [handoff.md](handoff.md) for the current checkpoint, test evidence, requirement status, blockers and exact next step.
 
 ### Voice on the panel
 
-- **Push to talk.** Grant microphone access in Settings. Tap the two-color orb in the **Voice** button, even if the wake phrase was missed. An enabled steering-wheel button also works. Install the [English pack](android/VOICE.md#install-optional-offline-english) on Android 10 and 11. Android 12 and newer can also use compatible on-device recognition. Android 9 remains the minimum install target.
+- **Push to talk.** Grant microphone access in Settings. Tap the two-color orb in the **Voice** button, even if the wake phrase was missed. An enabled steering-wheel button also works. Install the [English pack](android/VOICE.md#install-optional-offline-english) on Android 10 and 11. Android 12 and newer can also use compatible on-device recognition. The regular app supports Android 9. The parked preview requires Android 10 or newer.
 - **Local wake phrase.** On Android 10 and newer, park, unlock and [set a phrase](android/VOICE.md#listen-for-a-local-wake-phrase) such as “Hey Cultus”. The English pack, working call detection and a personal profile are required. Start a visible session and wait for **Listening** after the phrase. Sessions last one command or up to five minutes. Named AI requests after wake require a separate opt-in for that session.
 - **[Personal welcome](android/VOICE.md#set-a-personal-greeting).** Preview your spoken name with a time-based greeting, a soft ascending chime and one of eight calm seat belt reminders. Available with a local English voice on Android 10 and newer.
 - **[Music and navigation requests](android/VOICE.md#ask-for-a-track-or-a-destination).** Try “Play music Blue River on Spotify” or “Take me home”. Check the recognized request before sending a title to Spotify, YouTube or YouTube Music, or a destination to Google Maps. App support varies.
@@ -79,9 +92,9 @@ Open [the local website](http://127.0.0.1:5173). Select **Preview themes** to tr
 |---|---|
 | `/` | Change the car color, inspect features and compare dashboard themes |
 | `/garage` | Search by make, year, variant or nickname. Customize and save a local preview |
-| `/download` | Check release status, panel requirements and installation instructions |
+| `/download` | Check Android API and processor compatibility, verify a saved APK and review installation steps |
 | `/signup` and `/login` | Request and verify a one-time email code when Supabase is configured |
-| `/account` | Review service allowances, revoke panels, export or delete account data and sign out |
+| `/account` | Edit cockpit settings, review cloud conflicts and usage, revoke panels, export or delete account data and sign out |
 | `/scan` | Start the camera, upload a QR image or paste a first-party invitation |
 | `/passenger/` | With a valid invitation and driver approval, request songs from a shared collection |
 
@@ -131,14 +144,14 @@ The [artwork register](assets/vehicles/artwork.json) contains three original stu
 ## From a phone to the panel
 
 <table>
-<tr><td><img src="docs/media/mobile.jpg" alt="Mobile overview"></td><td><img src="docs/media/download.jpg" alt="Panel compatibility and download guide"></td><td><img src="docs/media/signup.jpg" alt="Account registration"></td><td><img src="docs/media/scan.jpg" alt="QR scanner with camera, file and link choices"></td></tr>
+<tr><td><img src="docs/media/mobile.jpg" alt="Mobile overview"></td><td><img src="docs/media/download.png" alt="Download requirements for the parked alpha.5 evaluation"></td><td><img src="docs/media/signup.jpg" alt="Account registration"></td><td><img src="docs/media/scan.jpg" alt="QR scanner with camera, file and link choices"></td></tr>
 <tr><td>Explore</td><td>Check availability</td><td>Register</td><td>Scan and review</td></tr>
 </table>
 
 1. Check the Android version, processor, RAM and [panel compatibility](docs/quality/compatibility.md). Install only while parked, from an approved release.
 2. Use a local profile or verify an email address for connected features. [Panel linking](android/PANEL_LINK.md) requires a secure Android screen lock, recent device authentication and a hardware-backed key. Scan the code on your phone, check the panel name and approve it explicitly.
 3. To [share music](android/PASSENGERS.md), start local playback and a trip. Review the tracks and issue a separate invitation for each guest. Approved guests can request tracks without access to the driver’s account or playback controls.
-4. Open [Cloud backup](android/BACKUP.md) on a linked panel to choose what to save. Review sharing, saved sessions and local previews separately. Anyone using the same browser may see a saved garage selection. Use **Clear saved** on shared browsers.
+4. Open [Cloud backup](android/BACKUP.md) on a linked panel to choose what to save. To apply settings from the web, select **Review cloud copies → Restore on this panel → Confirm**. Review sharing, saved sessions and local previews separately. Anyone using the same browser may see a saved garage selection. Use **Clear saved** on shared browsers.
 
 <details>
 <summary><strong>See the 1024 × 600 landscape panel layout</strong></summary>
@@ -165,7 +178,7 @@ The [Spec Kit](docs/product/requirements.md) defines 17 features and [12 user jo
 | [08 · Assistant](specs/008-ai-assistant/spec.md) | [Local voice controls](#voice-on-the-panel), optional English wake sessions and provider suggestions with explicit confirmation. |
 | [09 · Drive scenes](specs/009-drive-scenes/spec.md) | [Preview, apply, undo and pin a scene](android/SCENES.md). Time and regional rain suggestions are opt-in. Rain suggestions require a fresh weather check that you authorize. |
 | [10 · Trip intelligence](specs/010-trip-intelligence/spec.md) | [Local journal](android/TRIPS.md), recovery, parking, favorite routes, saved destinations, optional per-trip GPS tracks and a share card without coordinates. |
-| [11 · Profiles](specs/011-profiles-cloud-sync/spec.md) | [Driver PINs and Guest](android/DRIVERS.md), [account linking](android/PANEL_LINK.md) and [backup by category](android/BACKUP.md) with conflict review. |
+| [11 · Profiles](specs/011-profiles-cloud-sync/spec.md) | [Driver PINs and Guest](android/DRIVERS.md), [account linking](android/PANEL_LINK.md) and [backup by category](android/BACKUP.md) with opt-in offline uploads and conflict review. |
 | [12 · Passengers](specs/012-passenger-experience/spec.md) | [Panel invitations](android/PASSENGERS.md), guest approval and local queue requests through the configured service. |
 | [13 · Administration](specs/013-admin-console/spec.md) | Separate [staff console](web/admin/README.md) with multi-factor authentication, service policies, per-account overrides and audit history. Production access starts disabled. |
 | [14 · Safety and privacy](specs/014-safety-privacy/spec.md) | Optional GPS telemetry, lock and focus checks, account export, panel revocation and account closure. |
