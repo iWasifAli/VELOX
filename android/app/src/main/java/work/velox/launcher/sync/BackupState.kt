@@ -53,6 +53,7 @@ class BackupState(
     val loaded: Category? = null,
     val dailyWrites: DailyWrites? = null
 ) {
+    val localOnly get() = deviceId != null && accountId == null
     val freeBytes get() = (limitBytes - usedBytes).coerceAtLeast(0)
 }
 

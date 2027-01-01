@@ -143,13 +143,7 @@ internal fun BackupPage(cockpit: Cockpit) {
         }
     }
 
-    fun refresh() = transfer {
-        val registration = link.saved()
-        if (registration == null) {
-            client.detach()
-            BackupState(message = "Link this driver account to use cloud backup.")
-        } else client.refresh(registration.deviceId)
-    }
+    fun refresh() = transfer { client.refreshLinked { link.saved()?.deviceId } }
 
     DisposableEffect(activity, client) {
         client.detach()
@@ -197,6 +191,24 @@ internal fun BackupPage(cockpit: Cockpit) {
                         question.action()
                     }
                 }) { Text("Confirm") }
+            }
+            return@LazyColumn
+        }
+        if (status.localOnly) {
+            item {
+                Text("Saved on this panel. You can stop a category now. Reconnect and refresh to finish any permission changes.")
+                OutlinedButton(enabled = !busy, onClick = ::refresh) { Text("Refresh status") }
+            }
+            items(Category.entries) { kind ->
+                val data = status.categories.getValue(kind)
+                if (data.pendingConsent?.enabled == false) {
+                    Text("${kind.label} · Off on this panel · Permission pending")
+                } else if (data.enabled || data.pendingConsent != null) {
+                    Text("${kind.label} · " + if (data.enabled) "${data.pending} pending" else "Permission pending")
+                    OutlinedButton(enabled = !busy, onClick = {
+                        transfer(stop = true) { client.consent(kind, false) }
+                    }) { Text("Turn off ${kind.label.lowercase()} and discard pending changes") }
+                }
             }
             return@LazyColumn
         }

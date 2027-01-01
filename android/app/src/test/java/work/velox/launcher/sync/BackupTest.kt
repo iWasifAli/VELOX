@@ -19,6 +19,8 @@ import work.velox.launcher.Dock
 import work.velox.launcher.Layout
 import work.velox.launcher.LightMode
 import work.velox.launcher.Theme
+import work.velox.launcher.link.LinkFailure
+import work.velox.launcher.link.LinkProblem
 import work.velox.launcher.scenes.DriveScene
 import work.velox.launcher.scenes.SceneBook
 import work.velox.launcher.trip.Summary
@@ -102,6 +104,108 @@ private class Panel(private val target: Category = Category.Appearance) : Backup
 }
 
 class BackupTest {
+    @Test fun offlineRestartShowsOnlyLocalStatusAndAllowsWithdrawalBeforeTheNetworkReturns() = runBlocking {
+        val remote = Panel()
+        remote.pending()
+        remote.offline = true
+        val client = remote.client()
+        val status = client.refresh(remote.device)
+        assertEquals(remote.device, status.deviceId)
+        assertNull(status.accountId)
+        assertTrue(status.category().enabled)
+        assertEquals(1, status.category().pending)
+        assertTrue(status.category().localPending.isEmpty())
+        assertTrue(status.category().records.isEmpty())
+        val visits = remote.visits
+        client.retry(target)
+        client.pull(target)
+        client.consent(Category.Controls, true)
+        client.consent(target, false, erase = true)
+        val off = client.consent(target, false)
+        assertEquals(visits, remote.visits)
+        assertFalse(off.category().enabled)
+        assertEquals(ConsentChange(false, false), off.category().pendingConsent)
+        client.detach()
+        remote.offline = false
+        remote.clock += 5_000
+        val restarted = remote.client()
+        assertNull(restarted.reconnect(remote.device, remote))
+        assertEquals(visits, remote.visits)
+        assertEquals(remote.account, restarted.refresh(remote.device).accountId)
+        assertNull(restarted.retry(target).category().pendingConsent)
+        assertFalse(remote.enabled)
+        assertEquals(1, remote.changes.size)
+    }
+
+    @Test fun offlineStatusDoesNotReviveARevokedOrUnrelatedRegistration() = runBlocking {
+        val remote = Panel()
+        remote.pending()
+        val client = remote.client()
+        remote.offline = true
+        assertNull(client.refresh(UUID.randomUUID()).deviceId)
+        assertEquals(remote.device, client.refresh(remote.device).deviceId)
+        remote.offline = false
+        remote.revoked = true
+        assertNull(client.refresh(remote.device).deviceId)
+        assertNull(client.retry(target).deviceId)
+    }
+
+    @Test fun offlineRefreshHidesAReviewedRecordUntilRegistrationIsCheckedAgain() = runBlocking {
+        val remote = Panel()
+        val client = remote.connected()
+        remote.pull = { page(RemoteRecord("default", 2, appearance().value)) }
+        assertEquals(target, client.pull(target).loaded)
+        remote.offline = true
+        val saved = client.refresh(remote.device)
+        assertTrue(saved.localOnly)
+        assertNull(saved.loaded)
+        assertTrue(saved.category().records.isEmpty())
+        assertEquals(0L, saved.limitBytes)
+        remote.offline = false
+        val online = client.refresh(remote.device)
+        assertFalse(online.localOnly)
+        assertNull(online.loaded)
+        assertEquals(2L, online.category().records.single().revision)
+    }
+
+    @Test fun permissionDenialClosesAnExistingOfflineView() = runBlocking {
+        val remote = Panel()
+        remote.pending()
+        var response = 503
+        val client = BackupClient(remote, SyncTransport { _, _, _ -> SyncReply(response) })
+        assertTrue(client.refresh(remote.device).localOnly)
+        response = 403
+        assertNull(client.refresh(remote.device).deviceId)
+    }
+
+    @Test fun onlyNetworkFailuresCanOpenTheOfflineViewWhenLinkAccessThrows() = runBlocking {
+        val remote = Panel()
+        remote.pending()
+        var reason = LinkProblem.Offline
+        val client = BackupClient(remote, SyncTransport { _, _, _ -> throw LinkFailure(reason) })
+        for (problem in LinkProblem.entries.filterNot { it == LinkProblem.Offline }) {
+            reason = LinkProblem.Offline
+            assertTrue(client.refresh(remote.device).localOnly)
+            reason = problem
+            assertNull(client.refresh(remote.device).deviceId)
+            assertNull(client.retry(target).deviceId)
+        }
+        assertEquals(1, remote.client().refresh(remote.device).category().pending)
+    }
+
+    @Test fun aFailedCredentialReadClosesThePriorPageWithoutLosingTheQueue() = runBlocking {
+        val remote = Panel()
+        remote.pending()
+        val client = remote.client()
+        assertEquals(1, client.refreshLinked { remote.device }.category().pending)
+        val expired = client.refreshLinked { throw LinkFailure(LinkProblem.UnlockRequired) }
+        assertNull(expired.deviceId)
+        assertTrue(expired.category().localPending.isEmpty())
+        assertNull(client.retry(target).deviceId)
+        assertEquals(1, client.refreshLinked { remote.device }.category().pending)
+        assertNull(client.refreshLinked { null }.deviceId)
+    }
+
     @Test fun leavingDuringWithdrawalDiscardsTheQueueButDoesNotSendConsentOffScreen() = runBlocking {
         val remote = Panel()
         remote.pending()
@@ -549,6 +653,29 @@ class BackupTest {
             assertEquals(change.erase, remote.consents.last().getBoolean("erase"))
             assertTrue(remote.changes.isEmpty())
         }
+    }
+
+    @Test fun offlineStopSurvivesALostGrantReceiptWithoutAutomaticPermissionChanges() = runBlocking {
+        val remote = Panel()
+        val binding = Binding(remote.account, remote.device)
+        remote.write(binding, target, Cache(pendingConsent = ConsentChange(true, false)).encode())
+        remote.enabled = true
+        remote.version = 1
+        remote.offline = true
+        val client = remote.client()
+        assertTrue(client.refresh(remote.device).localOnly)
+        val stop = ConsentChange(false, false)
+        assertEquals(stop, client.consent(target, false).category().pendingConsent)
+        client.detach()
+        remote.offline = false
+        val restart = remote.client()
+        assertNull(restart.reconnect(remote.device, remote))
+        assertEquals(stop, restart.refresh(remote.device).category().pendingConsent)
+        assertTrue(remote.consents.isEmpty())
+        assertTrue(remote.enabled)
+        assertNull(restart.retry(target).category().pendingConsent)
+        assertFalse(remote.enabled)
+        assertFalse(remote.consents.single().getBoolean("erase"))
     }
 
     @Test fun stopImmediatelyCancelsInFlightPull() = runBlocking {

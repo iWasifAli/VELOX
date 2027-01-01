@@ -18,6 +18,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import work.velox.launcher.link.LinkFailure
+import work.velox.launcher.link.LinkProblem
 
 // Object key order can differ across Android, PostgreSQL and the JVM test runtime.
 private fun equivalent(left: Any?, right: Any?): Boolean = when {
@@ -37,12 +39,19 @@ private fun Cache.resumable() = enabled && !blocked && pendingConsent == null &&
 
 private class Failure(val code: Int, val note: String, val resetAtMs: Long? = null) : Exception(note)
 private class Session(val binding: Binding, val cache: MutableMap<Category, Cache>) {
+    var localOnly = false
     var used = 0L
     var limit = 0L
     var paused = false
     var dailyWrites: DailyWrites? = null
-    fun view(message: String, loaded: Category?) = BackupState(binding.account, binding.device, used, limit, paused,
-        cache.mapValues { it.value.view() }, message, loaded, dailyWrites)
+    fun view(message: String, loaded: Category?): BackupState {
+        if (localOnly) return BackupState(deviceId = binding.device, message = message,
+            categories = cache.mapValues { (_, c) ->
+                CategoryState(c.enabled, c.mutations.size, c.blocked, pendingConsent = c.pendingConsent)
+            })
+        return BackupState(binding.account, binding.device, used, limit, paused,
+            cache.mapValues { it.value.view() }, message, loaded, dailyWrites)
+    }
 }
 
 // One client per unlocked owner. The caller supplies only an already verified panel registration.
@@ -114,8 +123,13 @@ class BackupClient internal constructor(
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                throw Failure(503, "Cannot reach backup. Retry when connected.")
+            } catch (error: Exception) {
+                if (error is IOException || error is LinkFailure && error.problem == LinkProblem.Offline)
+                    throw Failure(503, "Cannot reach backup. Retry when connected.")
+                // Reading or clearing a credential can fail even after the server
+                // denied access. Close the view without deleting pending records.
+                session = null
+                throw Failure(401, "Check the Android screen lock and this driver's account link.")
             }
             checkActive()
             return when (reply.code) {
@@ -152,6 +166,26 @@ class BackupClient internal constructor(
             s.cache[category] = next
         }
 
+        suspend fun refreshStatus(device: UUID, previous: Session?): String {
+            try {
+                discover(device, previous).localOnly = false
+                return "Backup status refreshed."
+            } catch (failure: Failure) {
+                session = null
+                if (failure.code !in 500..599) throw failure
+                // A stored binding can authorize only local withdrawal. Never turn a
+                // denied registration or an ambiguous filename into an offline session.
+                val binding = store.binding(device) ?: throw failure
+                if (previous != null && binding != previous.binding) throw failure
+                val local = open(binding)
+                if (local.cache.values.none { it.enabled || it.pendingConsent != null }) throw failure
+                checkActive()
+                local.localOnly = true
+                session = local
+                return "Offline · Only saved permissions and pending counts are available."
+            }
+        }
+
         suspend fun discover(device: UUID, expected: Session?): Session {
             require(device != UUID(0, 0))
             val info = request(device, "sync")
@@ -175,7 +209,10 @@ class BackupClient internal constructor(
                 val granted = flag.flag("enabled")
                 // A remote erase or replacement grant cannot authorize replay of this old queue.
                 if (local.version != version || !granted && local.enabled) {
-                    save(s, category, Cache(version = version))
+                    // A grant may have committed just before its reply was lost.
+                    // Keep a later local stop for manual retry against the live grant.
+                    val stop = local.pendingConsent?.takeIf { granted && !it.enabled && !it.erase }
+                    save(s, category, Cache(version = version, pendingConsent = stop))
                 }
             }
             checkActive()
@@ -361,6 +398,8 @@ class BackupClient internal constructor(
                 val work = Work(epoch)
                 try {
                     if (generation.get() != epoch || previous !== session) return@withLock BackupState(message = "Session changed.")
+                    if (category != null && previous?.localOnly == true)
+                        return@withLock previous.view("Offline · Refresh status when connected to continue.", null)
                     val message = try {
                         work.action(previous)
                     } catch (failure: Failure) {
@@ -426,16 +465,25 @@ class BackupClient internal constructor(
         }
     }
 
+    internal suspend fun refreshLinked(registration: suspend () -> UUID?): BackupState {
+        val device = try {
+            registration()
+        } catch (_: LinkFailure) {
+            detach()
+            return BackupState(message = "Check the Android screen lock and this driver's account link.")
+        }
+        if (device != null) return refresh(device)
+        detach()
+        return BackupState(message = "Link this driver account to use cloud backup.")
+    }
+
     suspend fun refresh(deviceId: UUID): BackupState {
         if (session?.binding?.device != deviceId) detach()
-        return run(null) { previous ->
-            discover(deviceId, previous)
-            "Backup status refreshed."
-        }
+        return run(null) { previous -> refreshStatus(deviceId, previous) }
     }
 
     suspend fun consent(category: Category, enabled: Boolean, erase: Boolean = false): BackupState {
-        if (!enabled) {
+        if (!enabled && !(erase && session?.localOnly == true)) {
             val current = session ?: return BackupState(message = "Link this driver first.")
             interrupt()
             val epoch = generation.get()
