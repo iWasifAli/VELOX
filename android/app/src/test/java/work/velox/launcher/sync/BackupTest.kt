@@ -38,6 +38,7 @@ private class Panel(private val target: Category = Category.Appearance) : Backup
     var offline = false
     var revoked = false
     var storageFail = false
+    var dailyWrites: JSONObject? = null
     var visits = 0
     var changes = mutableListOf<JSONObject>()
     val consents = mutableListOf<JSONObject>()
@@ -60,7 +61,8 @@ private class Panel(private val target: Category = Category.Appearance) : Backup
             for (cat in Category.entries) categories.put(cat.key, JSONObject()
                 .put("enabled", enabled && cat == target).put("version", if (cat == target) version else 0L))
             return SyncReply(200, JSONObject().put("accountId", account.toString()).put("categories", categories)
-                .put("paused", false).put("usedBytes", 10L).put("limitBytes", 100L))
+                .put("paused", false).put("usedBytes", 10L).put("limitBytes", 100L)
+                .put("dailyWrites", dailyWrites))
         }
         assertEquals(version, body.getLong("version"))
         assertEquals(target.key, body.getString("category"))
@@ -147,6 +149,86 @@ class BackupTest {
         restart.upload(target, listOf(Portable("default", null)))
         assertEquals(5L, remote.changes.last().getLong("baseRevision"))
         assertTrue(remote.changes.last().isNull("value"))
+    }
+
+    @Test fun aDailyLimitSurvivesRestartAndReplaysTheSameMutationAtMidnightUtc() = runBlocking {
+        val remote = Panel()
+        val reset = 86_400_000L
+        remote.dailyWrites = JSONObject().put("used", 5999).put("limit", 6000).put("resetAtMs", reset)
+        val sync = remote.connected()
+        remote.mutation = { SyncReply(429, retryAfterMs = reset) }
+        val denied = sync.upload(target, listOf(appearance()))
+        assertEquals(reset, denied.category().retryAt)
+        assertTrue(denied.message.contains("1970-01-02 00:00 UTC"))
+        assertEquals(6000L, denied.dailyWrites!!.used)
+        assertEquals(90L, denied.freeBytes)
+        val id = remote.changes.single().getString("mutationId")
+        remote.dailyWrites!!.put("used", 6000)
+        val restarted = remote.client()
+        restarted.refresh(remote.device)
+        remote.clock += 300_000
+        assertEquals(1, restarted.retry(target).category().pending)
+        assertEquals(reset, restarted.upload(target, listOf(appearance())).category().retryAt)
+        assertEquals(1, remote.changes.size)
+        remote.clock = reset
+        remote.dailyWrites!!.put("used", 0).put("resetAtMs", 2 * reset)
+        remote.mutation = { ack(5) }
+        val done = restarted.retry(target)
+        assertEquals(0, done.category().pending)
+        assertEquals(2, remote.changes.size)
+        assertEquals(id, remote.changes.last().getString("mutationId"))
+    }
+
+    @Test fun dailyUsageAllowsLostReceiptsAndNeverBlocksWithdrawal() = runBlocking {
+        val remote = Panel()
+        val reset = 86_400_000L
+        val sync = remote.connected()
+        remote.mutation = { throw IOException() }
+        assertEquals(1, sync.upload(target, listOf(appearance())).category().pending)
+        remote.dailyWrites = JSONObject().put("used", 6000).put("limit", 6000).put("resetAtMs", reset)
+        remote.clock += 5000
+        remote.mutation = { ack(4) }
+        assertEquals(0, sync.retry(target).category().pending)
+        assertEquals(remote.changes.first().toString(), remote.changes.last().toString())
+        remote.mutation = { SyncReply(429, retryAfterMs = reset) }
+        assertEquals(reset, sync.upload(target, listOf(appearance(Theme.Sport))).category().retryAt)
+        assertFalse(sync.consent(target, false).category().enabled)
+        assertFalse(remote.consents.last().getBoolean("enabled"))
+    }
+
+    @Test fun failedCloudReviewCannotShortenTheWriteWindowOrPreventRevocation() = runBlocking {
+        val remote = Panel()
+        val reset = 86_400_000L
+        remote.dailyWrites = JSONObject().put("used", 6000).put("limit", 6000).put("resetAtMs", reset)
+        val sync = remote.connected()
+        remote.mutation = { SyncReply(429, retryAfterMs = reset) }
+        assertEquals(reset, sync.upload(target, listOf(appearance())).category().retryAt)
+        remote.offline = true
+        assertEquals(reset, sync.pull(target).category().retryAt)
+        remote.clock += 5000
+        remote.offline = false
+        remote.pull = { SyncReply(503) }
+        assertEquals(reset, sync.pull(target).category().retryAt)
+        remote.clock += 5000
+        assertEquals(1, sync.retry(target).category().pending)
+        assertEquals(1, remote.changes.size)
+        remote.pull = { SyncReply(403) }
+        val revoked = sync.pull(target).category()
+        assertFalse(revoked.enabled)
+        assertEquals(0, revoked.pending)
+        assertEquals(0L, revoked.retryAt)
+    }
+
+    @Test fun anUnverifiedRetryDateCannotExtendTheNormalBackoff() = runBlocking {
+        val remote = Panel()
+        remote.dailyWrites = JSONObject().put("used", 3).put("limit", 6000).put("resetAtMs", 86_400_000L)
+        val sync = remote.connected()
+        remote.mutation = { SyncReply(429, retryAfterMs = Long.MAX_VALUE) }
+        val denied = sync.upload(target, listOf(appearance()))
+        assertEquals(remote.clock + 1000, denied.category().retryAt)
+        assertEquals(3L, denied.dailyWrites!!.used)
+        remote.dailyWrites = null
+        assertNull(sync.refresh(remote.device).dailyWrites)
     }
 
     @Test fun versionChangeDropsQueueAndRequiresOptIn() = runBlocking {

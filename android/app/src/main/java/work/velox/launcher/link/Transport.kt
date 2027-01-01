@@ -26,7 +26,7 @@ internal fun origin(value: String): Boolean {
         host.matches(Regex("[a-z0-9.-]+"))
 }
 
-internal class Reply(val code: Int, val json: JSONObject = JSONObject()) {
+internal class Reply(val code: Int, val json: JSONObject = JSONObject(), val retryAfterMs: Long? = null) {
     fun requireCode(code: Int): JSONObject {
         if (this.code != code) fail(when (this.code) {
             401 -> LinkProblem.NotLinked
@@ -79,6 +79,10 @@ internal class HttpsTransport(private val endpoint: String, private val authKey:
                 connection.outputStream.use { it.write(bytes) }
             }
             val code = connection.responseCode
+            if (code == 429 && method == "POST" && path == "sync") {
+                val date = connection.getHeaderFieldDate("Retry-After", -1L)
+                return Reply(code, retryAfterMs = date.takeIf { it > 0 })
+            }
             if (code !in 200..203) return Reply(code)
             val maxBytes = if (path == "conditions") 64 * 1024 else 256 * 1024
             val output = ByteArrayOutputStream()

@@ -28,7 +28,9 @@ Local deletion leaves cloud copies and already queued backups in place. Turn the
 
 ## Recovery and storage
 
-The client persists each complete mutation before dispatch. A retry uses the original operation ID and body. A successful page is saved with its cursor. A failed page cannot become a completed restore. After a connectivity failure, retry from the backup page at or after `retryAt` in Unix milliseconds. The delay grows from one second to 128 seconds. Check consent and quotas again before resuming. A remote reset invalidates the old queue. The driver must separately choose any later upload.
+The client persists each complete mutation before dispatch. A retry uses the original operation ID and body. A successful page is saved with its cursor. A failed page cannot become a completed restore. After a connectivity failure, retry from the backup page at or after `retryAt` in Unix milliseconds. Ordinary backoff grows from one second to 128 seconds. Check consent and quotas again before resuming. A remote reset invalidates the old queue. The driver must separately choose any later upload.
+
+The last check shows used and free storage and, on newer servers, the account’s daily write count and midnight UTC reset. The panel extends backoff for a refused write only when the server’s `Retry-After` date matches the discovered reset within the next day. Reopening the panel or repeating the queued upload preserves the retry ID. A full meter by itself cannot block replay of a lost receipt. Withdrawal remains available. A pause or byte limit has no scheduled reset. Review cloud copies before removing unneeded items.
 
 Snapshots use AES-GCM with an Android Keystore key per owner and bind ciphertext to the account, registration and category. The key requires an unlocked secure device and hardware support. Snapshot files are app-private, excluded from Android backup, atomically replaced and capped at 16 MiB per category. Missing secure storage, corruption or a failed durable write stops the operation. Local data remains available through its original feature.
 

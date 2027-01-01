@@ -1,5 +1,9 @@
 package work.velox.launcher.sync
 
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -9,7 +13,18 @@ fun interface SyncTransport {
     suspend fun request(deviceId: UUID, path: String, body: JSONObject?): SyncReply
 }
 
-class SyncReply(val code: Int, val json: JSONObject = JSONObject())
+class SyncReply(val code: Int, val json: JSONObject = JSONObject(), val retryAfterMs: Long? = null)
+
+internal const val DAY_MS = 86_400_000L
+
+data class DailyWrites(val used: Long, val limit: Long, val resetAtMs: Long) {
+    init {
+        require(limit > 0 && used in 0..limit && resetAtMs > 0 && resetAtMs % DAY_MS == 0L)
+    }
+
+    val resetTime: String = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm 'UTC'", Locale.ROOT)
+        .withZone(ZoneOffset.UTC).format(Instant.ofEpochMilli(resetAtMs))
+}
 
 data class ConsentChange(val enabled: Boolean, val erase: Boolean) {
     init { require(!enabled || !erase) }
@@ -35,8 +50,11 @@ class BackupState(
     val paused: Boolean = false,
     val categories: Map<Category, CategoryState> = Category.entries.associateWith { CategoryState() },
     val message: String = "",
-    val loaded: Category? = null
-)
+    val loaded: Category? = null,
+    val dailyWrites: DailyWrites? = null
+) {
+    val freeBytes get() = (limitBytes - usedBytes).coerceAtLeast(0)
+}
 
 internal fun JSONObject.snapshot() = JSONObject(toString())
 internal fun JSONObject.valueOrNull(): JSONObject? {

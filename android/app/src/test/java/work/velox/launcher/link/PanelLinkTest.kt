@@ -69,6 +69,20 @@ class PanelLinkTest {
         responses.add(Reply(status, JSONObject(data.toMap())))
     }
 
+    @Test fun onlyTheActivePanelReceivesTheBackupRetryDate() = runBlocking {
+        saved = Credential(panel, bearer)
+        val reset = Instant.parse("2026-12-16T00:00:00Z").toEpochMilli()
+        responses.add(Reply(429, retryAfterMs = reset))
+        val other = client.sync(UUID.randomUUID(), "sync", JSONObject()) { true }
+        assertEquals(401, other.code)
+        assertNull(other.retryAfterMs)
+        assertTrue(calls.isEmpty())
+        val reply = client.sync(device, "sync", JSONObject()) { true }
+        assertEquals(429, reply.code)
+        assertEquals(reset, reply.retryAfterMs)
+        assertEquals("POST sync", calls.single().path)
+    }
+
     private fun quotaSample(): JSONObject {
         val services = JSONObject()
         for (key in listOf("traffic", "weather", "passenger", "storage")) {

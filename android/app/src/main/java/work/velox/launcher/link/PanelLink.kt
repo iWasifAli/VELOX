@@ -203,7 +203,7 @@ class PanelLink internal constructor(
         }
         currentCoroutineContext().ensureActive()
         if (!allowed()) fail(LinkProblem.Denied)
-        work.velox.launcher.sync.SyncReply(reply.code, reply.json)
+        work.velox.launcher.sync.SyncReply(reply.code, reply.json, reply.retryAfterMs)
     }
 
     suspend fun begin(panelName: String): Pairing = operation {

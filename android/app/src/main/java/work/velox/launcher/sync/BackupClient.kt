@@ -31,13 +31,14 @@ private fun equivalent(left: Any?, right: Any?): Boolean = when {
 internal fun RemoteRecord.includes(value: JSONObject?) =
     equivalent(this.value, value) || alternatives.any { equivalent(it, value) }
 
-private class Failure(val code: Int, val note: String) : Exception(note)
+private class Failure(val code: Int, val note: String, val resetAtMs: Long? = null) : Exception(note)
 private class Session(val binding: Binding, val cache: MutableMap<Category, Cache>) {
     var used = 0L
     var limit = 0L
     var paused = false
+    var dailyWrites: DailyWrites? = null
     fun view(message: String, loaded: Category?) = BackupState(binding.account, binding.device, used, limit, paused,
-        cache.mapValues { it.value.view() }, message, loaded)
+        cache.mapValues { it.value.view() }, message, loaded, dailyWrites)
 }
 
 // One client per unlocked owner. The caller supplies only an already verified panel registration.
@@ -100,7 +101,16 @@ class BackupClient internal constructor(
                 401 -> { session = null; throw Failure(401, "Panel access expired. Link the panel again.") }
                 403 -> throw Failure(403, "Backup consent changed. Review permissions.")
                 409 -> throw Failure(409, "Backup changed elsewhere. Review the latest choices.")
-                429 -> throw Failure(429, "Backup is paused or a usage limit was reached.")
+                429 -> {
+                    val daily = session?.dailyWrites
+                    // Only a refused write with the same UTC reset as discovery can extend backoff.
+                    if (path == "sync" && body != null && daily != null && reply.retryAfterMs == daily.resetAtMs &&
+                        daily.resetAtMs - clock() in 1L..DAY_MS) {
+                        session?.dailyWrites = daily.copy(used = daily.limit)
+                        throw Failure(429, "Daily backup limit reached. Retry at ${daily.resetTime}.", daily.resetAtMs)
+                    }
+                    throw Failure(429, "Backup is paused or a usage limit was reached.")
+                }
                 in 500..599 -> throw Failure(reply.code, "Backup unavailable. Retry when connected.")
                 else -> throw Failure(reply.code, "Backup rejected this request. Review your selection.")
             }
@@ -134,6 +144,9 @@ class BackupClient internal constructor(
             s.used = info.count("usedBytes")
             s.limit = info.count("limitBytes")
             s.paused = info.flag("paused")
+            s.dailyWrites = info.optJSONObject("dailyWrites")?.let {
+                DailyWrites(it.count("used"), it.count("limit"), it.count("resetAtMs"))
+            }
             for (category in Category.entries) {
                 val flag = flags.getJSONObject(category.key)
                 val version = flag.count("version")
@@ -227,13 +240,26 @@ class BackupClient internal constructor(
                 val winner = pending.remove(changes.single().id)
                 listOf(requireNotNull(winner)) + pending.values
             } else pending.values.toList()
-            save(s, category, cache.copy(mutations = queue, blocked = false))
+            // Re-queuing a value or choosing a conflict winner cannot reset the account's write window.
+            save(s, category, cache.copy(mutations = queue, blocked = dailyBlock(s, cache) != null))
+        }
+
+        private fun dailyBlock(s: Session, cache: Cache) = s.dailyWrites?.takeIf {
+            cache.blocked && it.used == it.limit && cache.retryAt == it.resetAtMs &&
+                cache.retryAt - clock() in 1L..DAY_MS
+        }
+
+        fun deferRetry(s: Session, cache: Cache): String? {
+            dailyBlock(s, cache)?.let {
+                return "Daily backup limit reached. Retry at ${it.resetTime}."
+            }
+            return if (cache.retryAt - clock() in 1L..128_000L) "Retry later. Changes remain pending." else null
         }
 
         suspend fun flush(s: Session, category: Category): String {
             val cache = selected(s, category)
             if (cache.mutations.isEmpty()) return "No pending changes."
-            if (cache.retryAt - clock() in 1L..128_000L) return "Retry later. Changes remain pending."
+            deferRetry(s, cache)?.let { return it }
             discover(s.binding.device, s)
             while (true) {
                 val current = selected(s, category)
@@ -286,10 +312,12 @@ class BackupClient internal constructor(
             if (error.code == 403) {
                 save(s, category, Cache(version = cache.version, blocked = true))
             } else if (cache.enabled || cache.pendingConsent != null) {
+                // A failed review must not replace the write deadline with a short network retry.
+                if (dailyBlock(s, cache) != null) return
                 val transient = error.code == 429 || error.code >= 500
                 val attempts = if (transient) (cache.failures + 1).coerceAtMost(8) else 0
                 save(s, category, cache.copy(blocked = !transient || error.code == 429, failures = attempts,
-                    retryAt = if (transient) clock() + (1000L shl (attempts - 1)) else 0))
+                    retryAt = error.resetAtMs ?: if (transient) clock() + (1000L shl (attempts - 1)) else 0))
             }
         }
     }
@@ -351,9 +379,9 @@ class BackupClient internal constructor(
     suspend fun retry(category: Category) = run(category) { s ->
         if (s == null) return@run "Link this driver first."
         val cache = s.cache.getValue(category)
-        if (cache.retryAt - clock() in 1L..128_000L) return@run "Retry later. Changes remain pending."
         val change = cache.pendingConsent
-        if (change != null) choose(s, category, change.enabled, change.erase) else flush(s, category)
+        if (change == null) flush(s, category)
+        else deferRetry(s, cache) ?: choose(s, category, change.enabled, change.erase)
     }
 
     suspend fun pull(category: Category) = run(category) { s ->

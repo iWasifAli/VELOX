@@ -180,8 +180,14 @@ internal fun BackupPage(cockpit: Cockpit) {
             Text(selected?.label ?: "Cloud backup", style = MaterialTheme.typography.headlineSmall)
             Text("Only share what you choose. A backup cannot start a trip or change permissions.")
             if (status.accountId != null) {
-                Text("Last storage check · ${status.usedBytes} of ${status.limitBytes} bytes used" +
+                Text("Last storage check · ${status.usedBytes} of ${status.limitBytes} bytes used · ${status.freeBytes} free" +
                     if (status.paused) " · Uploads paused" else "")
+                status.dailyWrites?.let {
+                    Text("Daily changes at last check · ${it.used} of ${it.limit} used · Resets ${it.resetTime}")
+                }
+                if (status.freeBytes == 0L && status.usedBytes > 0L) {
+                    Text("Review cloud copies and delete unneeded items to free space. Local originals stay on this panel.")
+                }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             else (note.ifBlank { status.message }).takeIf { it.isNotBlank() }?.let {
@@ -276,7 +282,9 @@ internal fun BackupPage(cockpit: Cockpit) {
                 Text("${data.pending} changes waiting. Retry sends the saved changes shown below.")
                 Button(onClick = { transfer { client.retry(selected) } }) { Text("Retry pending changes") }
             }
-            if (data.blocked) Text("Blocked · check space and review cloud copies before retrying.")
+            if (data.blocked && data.retryAt != status.dailyWrites?.resetAtMs) {
+                Text("Blocked · check space and review cloud copies before retrying.")
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = localReady && !status.paused && data.pending == 0 && !data.conflicting, onClick = {
                     runTask {
