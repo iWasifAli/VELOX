@@ -45,6 +45,7 @@ enum Failure {
     Gone,
     Conflict,
     Limited,
+    DailyWriteLimit(DateTime<Utc>),
     Unavailable,
 }
 type Result<T> = std::result::Result<T, Failure>;
@@ -70,6 +71,11 @@ impl IntoResponse for Failure {
             Gone => StatusCode::GONE,
             Conflict => StatusCode::CONFLICT,
             Limited => StatusCode::TOO_MANY_REQUESTS,
+            DailyWriteLimit(reset) => {
+                let date = reset.format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+                return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, date)])
+                    .into_response();
+            }
             Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }
         .into_response()
@@ -213,7 +219,13 @@ async fn respond(req: Request, next: Next) -> Response {
             500..=599 => "service_unavailable",
             _ => "invalid_request",
         };
+        let retry = res.headers_mut().remove(header::RETRY_AFTER);
         res = (status, Json(json!({"code":code,"correlationId":id}))).into_response();
+        if status == StatusCode::TOO_MANY_REQUESTS
+            && let Some(retry) = retry
+        {
+            res.headers_mut().insert(header::RETRY_AFTER, retry);
+        }
     }
     res.headers_mut().insert(
         header::CACHE_CONTROL,

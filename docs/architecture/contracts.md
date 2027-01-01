@@ -37,7 +37,7 @@ The signed schema uses `schemaVersion` 1, `channel` stable and `rolloutPercent` 
 | `/v1/users` | Review personal account, request export or delete after reauthentication | Own state or operation receipt and deletion status |
 | `/v1/devices` | Register, list and revoke linked panels | Own authorized devices and access status |
 | `/v1/profiles` | Create or update profile, set categories and request restoration | Authorized categories and revisions |
-| `/v1/sync` | Send unique mutation ID, record, expected revision and category. Pull from a cursor. | Committed revision, a conflict or an authorized page and next cursor |
+| `/v1/sync` | Send unique mutation ID, record, expected revision and category. Pull from a cursor. | Account storage and daily write window, committed revision, a conflict or an authorized page and next cursor |
 | `/v1/trips` | Manage opted-in summaries, places, tracks and deletions | Authorized records and restricted transfer references |
 | `/v1/passenger` | Manage sessions, approvals, invitations, approved catalog, queue submissions and host receipts | Only the caller's allowed session view and request status |
 | `/v1/usage` | Query active allowances | Per-service unit, amount used, availability, expiry and reset |

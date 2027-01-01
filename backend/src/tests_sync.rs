@@ -99,6 +99,8 @@ async fn explicit_per_panel_consent_blocks_stale_transfers_and_cross_account_rea
         .await
         .unwrap();
     let outsider = panel(&db, other).await.1;
+    assert_eq!(info(&api, &outsider).await["dailyWrites"]["used"], 0);
+    assert_eq!(info(&api, &b).await["dailyWrites"]["used"], 1);
     let permission = allow(&api, &outsider, "appearance").await;
     assert_eq!(
         pull(&api, &outsider, "appearance", permission, 0)
@@ -202,12 +204,66 @@ async fn concurrent_edits_preserve_choices_and_deduplicate_retries(db: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn daily_write_budget_is_shared_and_replays_still_work_at_the_limit(db: PgPool) {
+    let (api, owner, a, b) = setup(&db).await;
+    budget(&db).await;
+    let first = allow(&api, &a, "appearance").await;
+    let second = allow(&api, &b, "appearance").await;
+    let subject = hash(&format!("sync:{owner}"));
+    let reset: DateTime<Utc> = sqlx::query_scalar(
+        "INSERT INTO velox.counters(subject,resets_at,used)
+        VALUES ($1,date_trunc('day',now(),'UTC') + interval '24 hours',5999)
+        RETURNING resets_at",
+    )
+    .bind(&subject)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        info(&api, &a).await["dailyWrites"],
+        json!({"used":5999,"limit":6000,"resetAtMs":reset.timestamp_millis()})
+    );
+
+    let edit = appearance(first, 0, "Modern");
+    let accepted = write(&api, &a, edit.clone()).await;
+    assert_eq!(accepted.status, 200);
+    assert_eq!(write(&api, &a, edit.clone()).await.body, accepted.body);
+    let pending = appearance(second, accepted.body["revision"].as_i64().unwrap(), "Clean");
+    let denied = write(&api, &b, pending.clone()).await;
+    assert_eq!(denied.status, 429);
+    assert_eq!(
+        denied.headers[header::RETRY_AFTER],
+        reset.format("%a, %d %b %Y %H:%M:%S GMT").to_string()
+    );
+    assert_eq!(info(&api, &b).await["dailyWrites"]["used"], 6000);
+    assert_eq!(
+        pull(&api, &b, "appearance", second, 0).await.body["records"][0]["value"],
+        edit["value"]
+    );
+
+    // Advance the counter fixture to an expired window without changing the database clock.
+    sqlx::query(
+        "UPDATE velox.counters SET resets_at=resets_at-interval '24 hours' WHERE subject=$1",
+    )
+    .bind(&subject)
+    .execute(&db)
+    .await
+    .unwrap();
+    assert_eq!(info(&api, &b).await["dailyWrites"]["used"], 0);
+    assert_eq!(write(&api, &b, pending).await.status, 200);
+    assert_eq!(info(&api, &a).await["dailyWrites"]["used"], 1);
+}
+
+#[sqlx::test(migrations = false)]
 async fn quotas_denials_pauses_and_revocations_leave_existing_copies_intact(db: PgPool) {
     let (api, owner, a, b) = setup(&db).await;
     let grant = allow(&api, &a, "appearance").await;
     let change = appearance(grant, 0, "Clean");
-    assert_eq!(write(&api, &a, change.clone()).await.status, 429);
+    let paused = write(&api, &a, change.clone()).await;
+    assert_eq!(paused.status, 429);
+    assert!(!paused.headers.contains_key(header::RETRY_AFTER));
     assert_eq!(info(&api, &a).await["paused"], true);
+    assert_eq!(info(&api, &a).await["dailyWrites"]["used"], 0);
     budget(&db).await;
     let ok = write(&api, &a, change.clone()).await;
     assert_eq!(ok.status, 200);
@@ -223,8 +279,11 @@ async fn quotas_denials_pauses_and_revocations_leave_existing_copies_intact(db: 
     .unwrap();
     let base = ok.body["revision"].as_i64().unwrap();
     let pending = appearance(grant, base, "Futuristic");
-    assert_eq!(write(&api, &a, pending.clone()).await.status, 429);
+    let full = write(&api, &a, pending.clone()).await;
+    assert_eq!(full.status, 429);
+    assert!(!full.headers.contains_key(header::RETRY_AFTER));
     let state = info(&api, &a).await;
+    assert_eq!(state["dailyWrites"]["used"], 1);
     assert_eq!(state["limitBytes"], 0);
     assert_eq!(state["usedBytes"], bytes);
     assert_eq!(

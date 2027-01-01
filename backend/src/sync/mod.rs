@@ -12,6 +12,7 @@ const CATEGORIES: [&str; 6] = [
     "tracks",
 ];
 const MIB: i64 = 1_048_576;
+const DAILY_WRITES: i32 = 6000;
 
 pub fn routes() -> Router<App> {
     Router::new()
@@ -38,6 +39,22 @@ struct Account {
     paused: bool,
 }
 impl Account {
+    fn write_subject(&self) -> String {
+        format!("sync:{}", self.owner)
+    }
+
+    async fn write_window(&mut self) -> Result<(i32, DateTime<Utc>)> {
+        // Use the same transaction timestamp and UTC boundary as reserve().
+        Ok(sqlx::query_as(
+            "SELECT coalesce(c.used,0), w.resets_at
+             FROM (SELECT date_trunc('day',now(),'UTC') + interval '24 hours' AS resets_at) w
+             LEFT JOIN velox.counters c ON c.subject=$1 AND c.resets_at=w.resets_at",
+        )
+        .bind(hash(&self.write_subject()))
+        .fetch_one(&mut *self.tx)
+        .await?)
+    }
+
     async fn open(app: &App, headers: &HeaderMap) -> Result<Self> {
         let (mut tx, device, owner) = auth::device(app, headers).await?;
         sqlx::query("SELECT set_config('velox.sync_owner',$1,true)")
@@ -135,9 +152,11 @@ async fn info(State(app): State<App>, headers: HeaderMap) -> Result<Json<Value>>
     for category in CATEGORIES {
         categories[category] = json!(session.permission(category).await?);
     }
+    let (writes, reset) = session.write_window().await?;
     session.tx.commit().await?;
     Ok(Json(
         json!({"accountId":session.owner,"categories":categories,
+      "dailyWrites":{"used":writes,"limit":DAILY_WRITES,"resetAtMs":reset.timestamp_millis()},
       "usedBytes":session.used,"limitBytes":session.limit,"paused":session.paused}),
     ))
 }
@@ -362,13 +381,14 @@ async fn change(
         session.tx.commit().await?;
         return Ok(result(rev, conflict));
     }
-    reserve(
-        &mut session.tx,
-        &format!("sync:{}", session.owner),
-        6000,
-        true,
-    )
-    .await?;
+    let subject = session.write_subject();
+    match reserve(&mut session.tx, &subject, DAILY_WRITES, true).await {
+        Err(Failure::Limited) => {
+            let (_, reset) = session.write_window().await?;
+            return Err(Failure::DailyWriteLimit(reset));
+        }
+        other => other?,
+    }
     let mut record = sqlx::query_as::<_, Record>(
         "SELECT * FROM velox.sync_records
             WHERE driver=$1 AND category=$2 AND record_id=$3",

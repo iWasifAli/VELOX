@@ -14,7 +14,9 @@ All success responses are HTTP 200 JSON with caching disabled. Send JSON POST bo
 
 ### Discover and consent
 
-`GET /v1/sync` returns `accountId` (opaque UUID), `categories`, `usedBytes`, `limitBytes` and `paused`. Every category maps to `{"enabled":false,"version":0}` on a fresh account. A new panel must request its own consent even if another panel has already shared a record.
+`GET /v1/sync` returns `accountId` (opaque UUID), `categories`, `usedBytes`, `limitBytes`, `paused` and `dailyWrites`. Every category maps to `{"enabled":false,"version":0}` on a fresh account. A new panel must request its own consent even if another panel has already shared a record.
+
+`dailyWrites` reports `used`, `limit` and `resetAtMs` for the linked account across all its panels. The 6,000 daily write limit resets at midnight UTC. The reset is a Unix timestamp in milliseconds. Clients can omit the meter for older servers that lack this field. Only new committed mutation IDs consume this allowance. A retry of a recorded mutation returns its receipt even when the allowance is exhausted. Consent changes and reads remain available.
 
 `POST /v1/sync/consent` takes the category's latest version.
 
@@ -76,6 +78,6 @@ Timestamps are Unix milliseconds. Latitude ranges from −90 to 90 and longitude
 ## Recovery and verification
 
 - A 401 means the panel is invalid, expired or revoked. Stop before any further transfer. A 403 includes disabled or replaced consent. Drop authorization and check the current account state. Do not automatically opt in again.
-- A 400 or 422 indicates invalid data. A 409 requires reconciliation. A 413 exceeds the transport limit. A 429 indicates a pause, quota or the 6,000 daily new-mutation safety bound. Consult sync state and `GET /v1/usage` for allowance and override details. Preserve unsent edits. Retry transient 5xx and connectivity failures with backoff.
+- A 400 or 422 indicates invalid data. A 409 requires reconciliation. A 413 exceeds the transport limit. A 429 from a new write at the daily limit includes the reset as an HTTP date in `Retry-After`. A storage pause or byte limit has no scheduled reset and carries no such header. Consult sync state and `GET /v1/usage` for allowance and override details. Preserve unsent edits. Retry transient 5xx and connectivity failures with backoff.
 - Remote sign-out removes that registration. It does not erase local files or the owner's backups. Deleting the Supabase Auth identity cascades through active device credentials, category grants, cloud copies, receipts and usage. No service-role Auth deletion route is exposed by this store. The [account removal workflow](ACCOUNT.md) and disaster recovery process must enforce the [deletion schedule](../docs/security/privacy-and-security.md), including replaying removals before opening a restored database.
 - Run `cargo test --locked --features postgres-tests` against an isolated disposable PostgreSQL instance as described in the API guide. The fixtures use synthetic records and identity responses. Verify runtime grants, locked and revoked panels, offline consent changes and backup restoration on a test deployment before allowing production data.
