@@ -19,6 +19,8 @@ For integration tests, point `DATABASE_URL` at an isolated local PostgreSQL data
 
 ### Check the connected phone and passenger journey
 
+The [API workflow](../.github/workflows/backend.yml) runs this journey on pull requests and before production promotion. It uses a disposable password and a PostgreSQL listener bound to IPv4 loopback. The browser test uses the same synthetic publishable key format as the [website tests](../web/site/tests/environment.ts).
+
 From the repository root, install locked dependencies in `web/site` and `web/passenger` with `npm ci` in each. Install Playwright Chromium or set `CHROMIUM_PATH` to a compatible browser. Set `DATABASE_URL` to an isolated PostgreSQL test role at `127.0.0.1` without query parameters, then run [`tools/test-connected`](../tools/test-connected). The script builds both clients into a temporary directory and runs the explicitly selected SQLx browser test. Ordinary Cargo test runs skip this test.
 
 Two Chromium contexts navigate reserved HTTPS test hosts. The harness sends their API requests to an ephemeral loopback Axum server with a fresh PostgreSQL database. It checks approval before redemption, a pending passenger’s restricted view, a song request and queue receipt, and loss of both panel and guest access after revocation. The test substitutes an identity fixture for email delivery and an HTTP client for the Android panel. Verify actual TLS, CORS preflight, email, Keystore, camera use and playback on a separate integration system.
