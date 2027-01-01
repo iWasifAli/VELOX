@@ -2,8 +2,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-if [[ $# -gt 1 || ( $# -eq 1 && ${1-} != --backup ) ]]; then
-  echo "Usage: tools/test-connected [--backup]" >&2
+if [[ $# -gt 1 || ( $# -eq 1 && ${1-} != --backup && ${1-} != --cockpit ) ]]; then
+  echo "Usage: tools/test-connected [--backup | --cockpit]" >&2
   exit 2
 fi
 : "${DATABASE_URL:?Set DATABASE_URL to an isolated local PostgreSQL test cluster}"
@@ -29,10 +29,14 @@ run_connected_case() {
       END { if (passed != 1) { print "Expected exactly one pass for " expected > "/dev/stderr"; exit 1 } }'
 }
 
-if [[ ${1-} == --backup ]]; then
+if [[ $# -eq 1 ]]; then
   : "${JAVA_HOME:?Set JAVA_HOME to JDK 17}"
   (cd android && env -u DATABASE_URL -u PGPASSWORD ./gradlew --dependency-verification strict :app:backupTestClasspath)
   VELOX_BACKUP_TEST_CP=$(<android/app/build/backup-test.classpath)
+  : "${VELOX_BACKUP_TEST_CP:?Missing Android test classpath}"
+fi
+
+if [[ ${1-} == --backup ]]; then
   export VELOX_BACKUP_TEST_CP
   run_connected_case tests::sync_cases::android_queue_recovery
   exit
@@ -48,4 +52,9 @@ export VITE_BADGE_MAKES=''
 (cd web/site && ./node_modules/.bin/vite build --outDir "$preview" --logLevel error)
 (cd web/passenger && ./node_modules/.bin/vite build --outDir "$preview/passenger" --logLevel error)
 export VELOX_TEST_SITE="$preview"
-run_connected_case tests::postgres::browser_pairing_and_guest_revocation
+if [[ ${1-} == --cockpit ]]; then
+  export VELOX_BACKUP_TEST_CP
+  run_connected_case tests::postgres::browser_to_android_restore
+else
+  run_connected_case tests::postgres::browser_pairing_and_guest_revocation
+fi

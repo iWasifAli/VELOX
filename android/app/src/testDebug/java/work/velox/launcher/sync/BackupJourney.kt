@@ -108,6 +108,28 @@ private class TestPanel(private val api: TestApi) : BackupStore, SyncTransport {
     }
 }
 
+// The browser harness passes only a disposable panel registration on stdin.
+// Exercise the Android client's consent and decoding before the simulated restore.
+object BrowserRestore {
+    @JvmStatic
+    fun main(args: Array<String>) = runBlocking {
+        val panel = TestPanel(TestApi(readln().toInt()))
+        val revision = readln().toLong()
+        panel.enable()
+        val copy = panel.review()
+        check(copy.id == "default" && copy.revision == revision && copy.alternatives.isEmpty())
+        val local = Layout(
+            theme = Theme.Sport, light = LightMode.Day, brightness = 50,
+            rightDriver = true, miles = true, reducedMotion = true,
+            pins = listOf("local.music"), navigator = "local.maps"
+        )
+        val applied = PortableSettings.restoreLayout(category, local, checkNotNull(copy.value))
+        check(applied == local.copy(theme = Theme.Clean, light = LightMode.Night, brightness = 85))
+        check(panel.uploads == 0 && panel.pulls == 1)
+        println("restored")
+    }
+}
+
 fun main() = runBlocking {
     val api = TestApi(readln().toInt())
     val owner = readln()

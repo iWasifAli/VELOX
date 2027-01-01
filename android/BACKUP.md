@@ -63,6 +63,8 @@ The test runs two Kotlin backup clients against the Rust API. The first client l
 
 The JVM clients use in-memory storage and a loopback HTTP adapter. Android Keystore, production HTTPS, network callbacks, touchscreen operation and physical panels need separate checks. The helper and its credentials stay outside the app.
 
+For a browser-to-panel check, also prepare the [browser clients and Chromium](../backend/README.md#check-the-connected-phone-and-passenger-journey) and run `tools/test-connected --cockpit` from the repository root. After a driver confirms a change in the browser, the harness pipes the disposable panel registration, loopback port and exact revision to [BrowserRestore](app/src/testDebug/java/work/velox/launcher/sync/BackupJourney.kt) on the host JVM. The Kotlin client enables the category and pulls one copy before applying the restore to an in-memory layout. It checks Clean, Night and 85% brightness, preserves the driver side, units, motion preference, pins and navigator, and uploads no records. This checks the client and restore logic without installing an APK or operating an Android screen.
+
 ## Access controls and transport
 
 - Construct one `BackupClient` per unlocked owner. Keep guests out of this flow. The transport supplies the current panel credential over HTTPS, checks the expected registration and unlocked owner before each call, and cancels requests on loss of permission. Never log headers, request bodies, replies, file contents or identifiers.

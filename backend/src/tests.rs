@@ -260,6 +260,16 @@ mod postgres {
     #[sqlx::test(migrations = false)]
     #[ignore = "requires tools/test-connected with compiled browser clients"]
     async fn browser_pairing_and_guest_revocation(db: PgPool) {
+        browser_flow(db, false).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "requires tools/test-connected --cockpit with browser and Kotlin clients"]
+    async fn browser_to_android_restore(db: PgPool) {
+        browser_flow(db, true).await;
+    }
+
+    async fn browser_flow(db: PgPool, android: bool) {
         let root = std::env::var("VELOX_TEST_SITE").unwrap();
         let (api, jwt) = setup(&db).await;
         sqlx::query("UPDATE velox.policies SET paused=false,allowance=1 WHERE service='storage'")
@@ -279,11 +289,20 @@ mod postgres {
                     command.env(key, value);
                 }
             }
-            let mut child = command
+            command
                 .arg("../web/site/tests/connected.mjs")
                 .arg(root)
-                .arg(port.to_string())
+                .arg(port.to_string());
+            if android {
+                let java = std::path::PathBuf::from(std::env::var_os("JAVA_HOME").unwrap())
+                    .join("bin/java");
+                command
+                    .arg(java)
+                    .arg(std::env::var_os("VELOX_BACKUP_TEST_CP").unwrap());
+            }
+            let mut child = command
                 .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
                 .spawn()
                 .unwrap();
             child
@@ -292,12 +311,18 @@ mod postgres {
                 .unwrap()
                 .write_all(jwt.as_bytes())
                 .unwrap();
-            child.wait().unwrap()
+            child.wait_with_output().unwrap()
         })
         .await
         .unwrap();
         server.abort();
-        assert!(result.success(), "connected journey failed");
+        assert!(result.status.success(), "connected journey failed");
+        if android {
+            assert!(
+                result.stdout == b"restored\n",
+                "Kotlin restore was not verified"
+            );
+        }
         let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM velox.devices")
             .fetch_one(&db)
             .await

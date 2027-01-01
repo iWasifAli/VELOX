@@ -1,11 +1,13 @@
 // Launched by the isolated SQLx test. Keep the reserved HTTPS origins in Chromium so it
 // enforces cookie scope. Only the identity service and head-unit controls are simulated.
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { chromium } from '@playwright/test'
 
-const [root, port] = process.argv.slice(2)
+const [root, port, java, classpath] = process.argv.slice(2)
 assert.match(port, /^\d+$/)
 const jwt = readFileSync(0, 'utf8')
 const user = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString())
@@ -91,7 +93,8 @@ try {
   await panel(exchange, 202, { proof: pairing.proof })
   await button(driver, 'Approve sign-in').click()
   await driver.getByText(/Panel sign-in approved/).waitFor()
-  device = (await panel(exchange, 200, { proof: pairing.proof })).accessToken
+  const registered = await panel(exchange, 200, { proof: pairing.proof })
+  device = registered.accessToken
 
   stage = 'requesting passenger access'
   const session = await panel('passenger/sessions', 201, { panelName,
@@ -163,6 +166,19 @@ try {
   assert.deepEqual(updated.records, [{
     recordId: change.recordId, revision, value: { ...change.value, theme: 'Clean' }, alternatives: [],
   }])
+  if (java) {
+    stage = 'checking the saved appearance using the Kotlin backup client'
+    // Keep the panel token out of command lines, browser storage and test logs.
+    const restore = promisify(execFile)(java, ['-Xmx384m', '-cp', classpath, 'work.velox.launcher.sync.BrowserRestore'], {
+      encoding: 'utf8', timeout: 30_000, env: {},
+    })
+    const child = restore.child
+    child.stdin.on('error', () => child.kill())
+    child.stdin.end([port, registered.deviceId, device, revision, ''].join('\n'))
+    const { stdout } = await restore
+    assert.ok(stdout === 'restored\n')
+    process.stdout.write('restored\n')
+  }
   const after = (await panel('sync', 200)).dailyWrites
   // Midnight UTC can fall on either side of the browser write.
   if (after.resetAtMs === before.resetAtMs) assert.equal(after.used, before.used + 1)
