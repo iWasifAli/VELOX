@@ -100,3 +100,23 @@ it('keeps old saves and ignores untrusted appearances without losing a valid sel
   const look = { finish: 'Satin', wheels: 'Graphite', badge: 'Model' }
   expect(restore(JSON.stringify({ ...car, ...look, src: 'other' }))).toEqual({ ...cultus, ...look })
 })
+
+it('rejects two distinct typed years while preserving repeated years and numeric model names', () => {
+  expect(search('Civic 2016 2017')).toEqual([])
+  expect(search('Civic 2017 2016')).toEqual([])
+  const repeated = search('Civic 2016 2016')
+  expect(repeated.length).toBeGreaterThan(0)
+  expect(repeated.every(({ year }) => year === 2016)).toBe(true)
+  expect(repeated.some(({ car }) => car === civic.car)).toBe(true)
+
+  const peugeot = search('Peugeot 2008')
+  expect(peugeot.length).toBeGreaterThan(0)
+  expect(peugeot.every(({ car }) => car.make === 'Peugeot' && car.model === '2008')).toBe(true)
+
+  for (const query of ['Peugeot 2008 2023', 'Peugeot 2023 2008']) {
+    const matches = search(query)
+    expect(matches.length).toBeGreaterThan(0)
+    expect(matches.every(({ car, year }) => car.make === 'Peugeot' && car.model === '2008' && year === 2023)).toBe(true)
+  }
+  expect(search('Peugeot 2008 2023 2024')).toEqual([])
+})

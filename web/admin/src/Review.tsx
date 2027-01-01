@@ -14,6 +14,7 @@ import {
   snapshotSchema,
   unit,
   type Account,
+  type Action,
   type Preview,
   type Release,
   type Service,
@@ -23,6 +24,124 @@ import {
 export type Target =
   | { kind: 'limit' | 'override' | 'revoke' | 'pause'; key: Service; account?: Account }
   | { kind: 'release'; release: Release }
+
+export interface ProposalForm {
+  reason: string
+  period?: 'daily' | 'monthly' | 'storage'
+  value?: string | number
+  expires?: string
+  percent?: string | number
+  android?: string | number
+  paused?: boolean
+}
+
+export type BuildProposalResult =
+  | { ok: true; reason: string; action: Action }
+  | { ok: false; error: string }
+
+export function buildProposal(
+  session: Snapshot,
+  target: Target,
+  form: ProposalForm,
+  now = Date.now(),
+): BuildProposalResult {
+  const key = target.kind === 'release' ? null : target.key
+  const account = target.kind === 'release' ? undefined : target.account
+  const state = key ? effective(session.services!, key, account, now) : null
+  const cut = target.kind === 'release' ? target.release : null
+  const reason = form.reason
+  const period = form.period ?? state?.current.period ?? 'daily'
+  const paused = form.paused ?? cut?.paused ?? false
+  const expires = Date.parse((form.expires ?? '') + 'Z')
+  const input = { period, value: Number(form.value ?? '') }
+
+  if (target.kind === 'override' && (!Number.isFinite(expires) || expires <= now)) {
+    return { ok: false, error: 'Choose a future date and time in UTC.' }
+  }
+  const action = actionSchema.safeParse(
+    cut
+      ? {
+          kind: 'release',
+          next: {
+            ...cut,
+            percent: Number(form.percent),
+            minAndroid: Number(form.android),
+            paused,
+          },
+        }
+      : target.kind === 'pause'
+        ? { kind: 'pause', service: key, next: { paused: !state!.base.paused } }
+        : account
+          ? {
+              kind: 'override',
+              service: key,
+              account: account.id,
+              next:
+                target.kind === 'revoke' ? null : { ...input, expiresAt: new Date(expires).toISOString() },
+            }
+          : { kind: 'limit', service: key, next: input },
+  )
+  if (!action.success || !reason) {
+    return { ok: false, error: 'Check the values and select a reason.' }
+  }
+  if (target.kind === 'limit' && input.value === state?.base.value && period === state.base.period) {
+    return { ok: false, error: 'Change the allowance or reset window first.' }
+  }
+  if (
+    cut &&
+    action.data.kind === 'release' &&
+    cut.percent === action.data.next.percent &&
+    cut.paused === paused &&
+    cut.minAndroid === action.data.next.minAndroid
+  ) {
+    return { ok: false, error: 'Change the rollout, Android requirement or availability first.' }
+  }
+  return { ok: true, reason, action: action.data }
+}
+
+export function verifyPreview(
+  result: Preview,
+  expected: {
+    operationId: string
+    actor: string
+    account: string | null
+    service: Service | 'release'
+    reason: string
+    after: Action['next']
+  },
+  now = Date.now(),
+): boolean {
+  return !(
+    result.operationId !== expected.operationId ||
+    result.actor !== expected.actor ||
+    result.account !== expected.account ||
+    result.service !== expected.service ||
+    result.reason !== expected.reason ||
+    Date.parse(result.expiresAt) <= now ||
+    JSON.stringify(result.after) !== JSON.stringify(expected.after)
+  )
+}
+
+export function verifyCommit(
+  next: Snapshot,
+  session: Pick<Snapshot, 'actor' | 'revision'>,
+  preview: Preview,
+  now = Date.now(),
+): boolean {
+  const record = next.audit.find((r) => r.operationId === preview.operationId)
+  return !(
+    next.actor !== session.actor ||
+    next.revision <= session.revision ||
+    Date.parse(next.expiresAt) <= now ||
+    !record ||
+    record.actor !== preview.actor ||
+    record.reason !== preview.reason ||
+    record.service !== preview.service ||
+    record.account !== preview.account ||
+    JSON.stringify(record.before) !== JSON.stringify(preview.before) ||
+    JSON.stringify(record.after) !== JSON.stringify(preview.after)
+  )
+}
 
 interface Props {
   session: Snapshot
@@ -60,52 +179,17 @@ export function Review({ session, target, close, committed, lock }: Props) {
     event.preventDefault()
     if (busy) return
     const form = new FormData(event.currentTarget)
-    const reason = String(form.get('reason'))
-    const expires = Date.parse(String(form.get('expires')) + 'Z')
-    const input = { period, value: Number(value) }
-    if (target.kind === 'override' && (!Number.isFinite(expires) || expires <= Date.now())) {
-      setError('Choose a future date and time in UTC.')
-      return
-    }
-    const action = actionSchema.safeParse(
-      cut
-        ? {
-            kind: 'release',
-            next: {
-              ...cut,
-              percent: Number(form.get('percent')),
-              minAndroid: Number(form.get('android')),
-              paused,
-            },
-          }
-        : target.kind === 'pause'
-          ? { kind: 'pause', service: key, next: { paused: !state!.base.paused } }
-          : account
-            ? {
-                kind: 'override',
-                service: key,
-                account: account.id,
-                next:
-                  target.kind === 'revoke' ? null : { ...input, expiresAt: new Date(expires).toISOString() },
-              }
-            : { kind: 'limit', service: key, next: input },
-    )
-    if (!action.success || !reason) {
-      setError('Check the values and select a reason.')
-      return
-    }
-    if (target.kind === 'limit' && input.value === state?.base.value && period === state.base.period) {
-      setError('Change the allowance or reset window first.')
-      return
-    }
-    if (
-      cut &&
-      action.data.kind === 'release' &&
-      cut.percent === action.data.next.percent &&
-      cut.paused === paused &&
-      cut.minAndroid === action.data.next.minAndroid
-    ) {
-      setError('Change the rollout, Android requirement or availability first.')
+    const built = buildProposal(session, target, {
+      reason: String(form.get('reason') ?? ''),
+      period,
+      value,
+      expires: String(form.get('expires') ?? ''),
+      percent: String(form.get('percent') ?? ''),
+      android: String(form.get('android') ?? ''),
+      paused,
+    })
+    if (!built.ok) {
+      setError(built.error)
       return
     }
     setBusy(true)
@@ -115,17 +199,18 @@ export function Review({ session, target, close, committed, lock }: Props) {
       const result = await read('preview', previewSchema, abort.current.signal, session, {
         revision: session.revision,
         operationId,
-        reason,
-        action: action.data,
+        reason: built.reason,
+        action: built.action,
       })
       if (
-        result.operationId !== operationId ||
-        result.actor !== session.actor ||
-        result.account !== (account?.id ?? null) ||
-        result.service !== (key ?? 'release') ||
-        result.reason !== reason ||
-        Date.parse(result.expiresAt) <= Date.now() ||
-        JSON.stringify(result.after) !== JSON.stringify(action.data.next)
+        !verifyPreview(result, {
+          operationId,
+          actor: session.actor,
+          account: account?.id ?? null,
+          service: key ?? 'release',
+          reason: built.reason,
+          after: built.action.next,
+        })
       )
         throw new Error()
       setPreview(result)
@@ -151,20 +236,7 @@ export function Review({ session, target, close, committed, lock }: Props) {
         operationId: preview.operationId,
         reviewId: preview.reviewId,
       })
-      const record = next.audit.find((r) => r.operationId === preview.operationId)
-      if (
-        next.actor !== session.actor ||
-        next.revision <= session.revision ||
-        Date.parse(next.expiresAt) <= Date.now() ||
-        !record ||
-        record.actor !== preview.actor ||
-        record.reason !== preview.reason ||
-        record.service !== preview.service ||
-        record.account !== preview.account ||
-        JSON.stringify(record.before) !== JSON.stringify(preview.before) ||
-        JSON.stringify(record.after) !== JSON.stringify(preview.after)
-      )
-        throw new Error()
+      if (!verifyCommit(next, session, preview)) throw new Error()
       committed(next)
     } catch (e) {
       if (e instanceof Denied) lock(e)

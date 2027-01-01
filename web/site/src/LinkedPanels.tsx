@@ -3,18 +3,23 @@ import * as Dialog from '@radix-ui/react-dialog'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { Monitor, RefreshCw } from 'lucide-react'
 import { z } from 'zod'
+import { readBoundedJson } from './boundedJson'
 import { api } from './config'
 import { AccountSection } from './AccountSection'
 import { currentToken } from './session'
+
+const DEVICES_MAX_BYTES = 64 * 1024
+export const MAX_LINKED_DEVICES = 100
 
 const panel = z.object({
   deviceId: z.uuid().toLowerCase(),
   panelName: z.string().trim().min(1).max(128),
   expiresAt: z.iso.datetime({ offset: true }),
 })
-const inventory = z.object({
+export const inventory = z.object({
   devices: z
     .array(panel)
+    .max(MAX_LINKED_DEVICES)
     .refine((rows) => new Set(rows.map((row) => row.deviceId)).size === rows.length),
 })
 type Device = z.infer<typeof panel>
@@ -91,7 +96,7 @@ function PanelList({ session, client }: Props) {
           setDevices((rows) => rows.filter((row) => row.deviceId !== device.deviceId))
           setStatus('Access revoked for ' + label(device) + '.')
         } else if (!device && response.status === 200) {
-          const { devices } = inventory.parse(await response.json())
+          const { devices } = inventory.parse(await readBoundedJson(response, DEVICES_MAX_BYTES))
           await verifySession()
           setDevices(devices)
           setStatus('')

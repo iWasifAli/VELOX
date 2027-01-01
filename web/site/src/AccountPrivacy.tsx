@@ -3,9 +3,23 @@ import * as Dialog from '@radix-ui/react-dialog'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { Download, ShieldCheck, Trash2 } from 'lucide-react'
 import { z } from 'zod'
+import { readBoundedJson, ResponseTooLargeError } from './boundedJson'
 import { api } from './config'
 import { AccountSection } from './AccountSection'
 import { currentToken, endSession } from './session'
+
+export const EXPORT_PAGE_MAX_BYTES = 2 * 1024 * 1024
+export const MAX_EXPORT_PAGES = 500
+export const MAX_EXPORT_BYTES = 32 * 1024 * 1024
+export const exportTooLargeMessage =
+  'Your account export exceeds the browser download limit. Remove old cloud backups or contact support.'
+
+export class ExportLimitError extends Error {
+  constructor(message = exportTooLargeMessage) {
+    super(message)
+    this.name = 'ExportLimitError'
+  }
+}
 
 const sections = ['panels', 'passengerSessions', 'usage', 'overrides', 'permissions', 'backups'] as const
 const cursor = z.object({
@@ -20,6 +34,49 @@ const exportPage = z.object({
   entries: z.array(z.record(z.string(), z.unknown())).max(100),
   next: cursor.nullable(),
 })
+export type ExportCursor = z.infer<typeof cursor>
+export type ExportPage = z.infer<typeof exportPage>
+
+const encoder = new TextEncoder()
+
+export async function collectExportParts(
+  fetchPage: (next: ExportCursor | null) => Promise<ExportPage | null>,
+  account: { id: string; email?: string | null },
+  limits = { maxPages: MAX_EXPORT_PAGES, maxBytes: MAX_EXPORT_BYTES },
+): Promise<BlobPart[]> {
+  const header = '{"format":"velox-1","pages":['
+  const footer = ']}'
+  const parts: BlobPart[] = [header]
+  let totalBytes = encoder.encode(header + footer).byteLength
+  if (totalBytes > limits.maxBytes) throw new ExportLimitError()
+  let pages = 0
+  let next: ExportCursor | null = null
+  do {
+    pages += 1
+    if (pages > limits.maxPages) throw new ExportLimitError()
+    const page = await fetchPage(next)
+    if (!page || page.accountId !== account.id || page.email !== account.email ||
+      page.section !== (next?.section ?? 'panels')) throw new Error()
+    const serialized = JSON.stringify({
+      accountId: page.accountId, email: page.email, section: page.section, entries: page.entries,
+    })
+    totalBytes += (next ? 1 : 0) + encoder.encode(serialized).byteLength
+    if (totalBytes > limits.maxBytes) throw new ExportLimitError()
+    if (next) parts.push(',')
+    parts.push(new Blob([serialized]))
+    const following = sections[sections.indexOf(page.section) + 1]
+    if (page.next) {
+      if (next && next.revision !== page.next.revision) throw new Error()
+      if (page.next.section === page.section) {
+        if (!page.entries.length || page.next.offset !== (next?.offset ?? 0) + page.entries.length)
+          throw new Error()
+      } else if (page.next.section !== following || page.next.offset !== 0) throw new Error()
+    } else if (following) throw new Error()
+    next = page.next
+  } while (next)
+  parts.push(footer)
+  return parts
+}
 type Props = { session: Session; client: SupabaseClient }
 
 export function AccountPrivacy({ session, client }: Props) {
@@ -78,7 +135,7 @@ function Actions({ session, client }: Props) {
         if (response.status === 409) message = 'Your backups changed. Start a new download.'
         if (response.status === 429) message = 'Too many requests. Wait a minute and try again.'
         if (response.status !== (remove ? 202 : 200)) throw new Error()
-        return remove ? null : exportPage.parse(await response.json())
+        return remove ? null : exportPage.parse(await readBoundedJson(response, EXPORT_PAGE_MAX_BYTES))
       } finally {
         window.clearTimeout(timer)
       }
@@ -90,35 +147,20 @@ function Actions({ session, client }: Props) {
         await endSession(client, token)
         return
       }
-      const parts: BlobPart[] = ['{"format":"velox-1","pages":[']
-      let next: z.infer<typeof cursor> | null = null
-      do {
-        const page = await send(next ?? {}, await verify())
-        if (!page || page.accountId !== session.user.id || page.email !== session.user.email ||
-          page.section !== (next?.section ?? 'panels')) throw new Error()
-        if (next) parts.push(',')
-        parts.push(new Blob([JSON.stringify({
-          accountId: page.accountId, email: page.email, section: page.section, entries: page.entries,
-        })]))
-        const following = sections[sections.indexOf(page.section) + 1]
-        if (page.next) {
-          if (next && next.revision !== page.next.revision) throw new Error()
-          if (page.next.section === page.section) {
-            if (!page.entries.length || page.next.offset !== (next?.offset ?? 0) + page.entries.length)
-              throw new Error()
-          } else if (page.next.section !== following || page.next.offset !== 0) throw new Error()
-        } else if (following) throw new Error()
-        next = page.next
-      } while (next)
+      const parts = await collectExportParts(
+        async (next) => send(next ?? {}, await verify()),
+        { id: session.user.id, email: session.user.email },
+      )
       await verify()
-      parts.push(']}')
       const url = URL.createObjectURL(new Blob(parts, { type: 'application/json' }))
       const link = document.createElement('a')
       link.href = url
       link.download = 'velox-account.json'
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
-    } catch {
+    } catch (e) {
+      if (e instanceof ExportLimitError || e instanceof ResponseTooLargeError)
+        message = exportTooLargeMessage
       if (active.current === request) setError(message)
     } finally {
       if (active.current === request) {

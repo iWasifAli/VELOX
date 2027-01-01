@@ -160,106 +160,109 @@ function Policies({
 }) {
   const scope = session.services!
   const data = useMemo(() => services.map((key) => effective(scope, key, account)), [scope, account])
-  const columns: ColumnDef<Row>[] = [
-    {
-      header: 'Service',
-      cell: ({ row: { original: r } }) => {
-        const Icon = icons[r.key]
-        return (
-          <div className="service">
-            <span className={'glyph ' + r.key}>
-              <Icon />
-            </span>
-            <div>
-              <strong>{names[r.key]}</strong>
-              <small>{r.override ? 'Temporary override' : 'Default allowance'}</small>
-            </div>
-          </div>
-        )
-      },
-    },
-    {
-      header: account ? 'Effective allowance' : 'Default per account',
-      cell: ({ row: { original: r } }) => (
-        <div className="allowance">
-          <b>{amount(r.current.value)}</b> {unit(r.key)}
-          <small>
-            {r.current.period === 'storage'
-              ? 'Storage cap'
-              : r.current.period === 'monthly'
-                ? 'Monthly'
-                : 'Daily'}
-          </small>
-          {r.override && <small>Until {dateTime(r.override.expiresAt)}</small>}
-        </div>
-      ),
-    },
-    {
-      header: account ? 'Usage and reset' : 'Next reset',
-      cell: ({ row: { original: r } }) => (
-        <div className="usage">
-          {account && (
-            <>
-              <span>
-                {amount(r.used)} used · {amount(r.left)} left
+  const columns = useMemo<ColumnDef<Row>[]>(
+    () => [
+      {
+        header: 'Service',
+        cell: ({ row: { original: r } }) => {
+          const Icon = icons[r.key]
+          return (
+            <div className="service">
+              <span className={'glyph ' + r.key}>
+                <Icon />
               </span>
-              <progress
-                aria-label={names[r.key] + ' usage'}
-                max={r.current.value || 1}
-                value={Math.min(r.used, r.current.value)}
-              />
-            </>
-          )}
-          <small>
-            {r.reset
-              ? dateTime(r.reset)
-              : account
-                ? 'Remove unneeded backups to free space.'
-                : 'No automatic reset'}
-          </small>
-        </div>
-      ),
-    },
-    {
-      header: 'Status',
-      cell: ({ row: { original: r } }) => (
-        <span className={'state ' + (r.status === 'Active' ? 'active' : 'warn')}>{r.status}</span>
-      ),
-    },
-    {
-      header: 'Actions',
-      cell: ({ row: { original: r } }) => (
-        <div className="tools">
-          <button
-            aria-label={(account ? 'Override ' : 'Edit ') + names[r.key]}
-            onClick={() => edit({ kind: account ? 'override' : 'limit', key: r.key, account })}
-          >
-            <Pencil />
-            {account ? 'Override' : 'Edit'}
-          </button>
-          {account ? (
-            r.override && (
-              <button
-                aria-label={'Revoke ' + names[r.key] + ' override'}
-                onClick={() => edit({ kind: 'revoke', key: r.key, account })}
-              >
-                Revoke
-              </button>
-            )
-          ) : (
+              <div>
+                <strong>{names[r.key]}</strong>
+                <small>{r.override ? 'Temporary override' : 'Default allowance'}</small>
+              </div>
+            </div>
+          )
+        },
+      },
+      {
+        header: account ? 'Effective allowance' : 'Default per account',
+        cell: ({ row: { original: r } }) => (
+          <div className="allowance">
+            <b>{amount(r.current.value)}</b> {unit(r.key)}
+            <small>
+              {r.current.period === 'storage'
+                ? 'Storage cap'
+                : r.current.period === 'monthly'
+                  ? 'Monthly'
+                  : 'Daily'}
+            </small>
+            {r.override && <small>Until {dateTime(r.override.expiresAt)}</small>}
+          </div>
+        ),
+      },
+      {
+        header: account ? 'Usage and reset' : 'Next reset',
+        cell: ({ row: { original: r } }) => (
+          <div className="usage">
+            {account && (
+              <>
+                <span>
+                  {amount(r.used)} used · {amount(r.left)} left
+                </span>
+                <progress
+                  aria-label={names[r.key] + ' usage'}
+                  max={r.current.value || 1}
+                  value={Math.min(r.used, r.current.value)}
+                />
+              </>
+            )}
+            <small>
+              {r.reset
+                ? dateTime(r.reset)
+                : account
+                  ? 'Remove unneeded backups to free space.'
+                  : 'No automatic reset'}
+            </small>
+          </div>
+        ),
+      },
+      {
+        header: 'Status',
+        cell: ({ row: { original: r } }) => (
+          <span className={'state ' + (r.status === 'Active' ? 'active' : 'warn')}>{r.status}</span>
+        ),
+      },
+      {
+        header: 'Actions',
+        cell: ({ row: { original: r } }) => (
+          <div className="tools">
             <button
-              className="icon"
-              aria-label={(r.base.paused ? 'Resume ' : 'Pause ') + names[r.key]}
-              title={r.base.paused ? 'Resume' : 'Pause'}
-              onClick={() => edit({ kind: 'pause', key: r.key })}
+              aria-label={(account ? 'Override ' : 'Edit ') + names[r.key]}
+              onClick={() => edit({ kind: account ? 'override' : 'limit', key: r.key, account })}
             >
-              {r.base.paused ? <Play /> : <Pause />}
+              <Pencil />
+              {account ? 'Override' : 'Edit'}
             </button>
-          )}
-        </div>
-      ),
-    },
-  ]
+            {account ? (
+              r.override && (
+                <button
+                  aria-label={'Revoke ' + names[r.key] + ' override'}
+                  onClick={() => edit({ kind: 'revoke', key: r.key, account })}
+                >
+                  Revoke
+                </button>
+              )
+            ) : (
+              <button
+                className="icon"
+                aria-label={(r.base.paused ? 'Resume ' : 'Pause ') + names[r.key]}
+                title={r.base.paused ? 'Resume' : 'Pause'}
+                onClick={() => edit({ kind: 'pause', key: r.key })}
+              >
+                {r.base.paused ? <Play /> : <Pause />}
+              </button>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [account, edit],
+  )
   const table = useReactTable({
     columns,
     data,

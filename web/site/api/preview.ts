@@ -8,6 +8,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   res.setHeader('Content-Type', 'text/plain; charset=utf-8')
   if (req.method !== 'GET' || req.url?.includes('?')) {
     res.statusCode = 405
+    res.setHeader('Allow', 'GET')
     return res.end()
   }
   try {

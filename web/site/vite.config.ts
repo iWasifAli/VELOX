@@ -1,6 +1,6 @@
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { connections } from '../connect-policy'
+import { connections, publishableKey } from '../connect-policy'
 import { emblemAssets } from './emblem-assets'
 import { pages } from './src/routes'
 import { defineConfig, loadEnv } from 'vite'
@@ -10,6 +10,7 @@ import tailwind from '@tailwindcss/vite'
 export default defineConfig(({ mode }) => {
   const preview = mode === 'pages'
   const env: Record<string, string> = preview ? {} : loadEnv(mode, '.')
+  publishableKey(env.VITE_SUPABASE_PUBLISHABLE_KEY)
   return {
     ...(preview && { base: '/VELOX/', envDir: false, envPrefix: [] }),
     plugins: [

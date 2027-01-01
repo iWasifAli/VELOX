@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { ChartNoAxesColumn, RefreshCw } from 'lucide-react'
 import { AccountSection } from './AccountSection'
+import { readBoundedJson } from './boundedJson'
 import { api } from './config'
 import { usage, validFor, type Usage } from './usage'
+
+const USAGE_MAX_BYTES = 32 * 1024
 
 type Props = { session: Session; client: SupabaseClient }
 const names = {
@@ -53,7 +56,7 @@ function UsageDetails({ session, client }: Props) {
         })
         if (response.status === 401 || response.status === 403) errorMessage = denied
         if (response.status !== 200) throw new Error()
-        const snapshot = usage.parse(await response.json())
+        const snapshot = usage.parse(await readBoundedJson(response, USAGE_MAX_BYTES))
         await verify()
         clearTimeout(timeout)
         const remaining = validFor(snapshot) - (performance.now() - started)

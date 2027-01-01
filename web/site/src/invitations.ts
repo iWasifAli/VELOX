@@ -1,5 +1,8 @@
 import { z } from 'zod'
+import { readBoundedJson } from './boundedJson'
 import { api } from './config'
+
+const INVITATION_MAX_BYTES = 16 * 1024
 
 export type Invitation = { purpose: 'join' | 'pair'; token: string }
 export function parseInvite(value: string, origin: string): Invitation | null {
@@ -40,7 +43,7 @@ export async function connect(
   if (request.status === 401 || request.status === 403)
     throw new Error('Request declined. Check your sign-in and get a fresh code.')
   if (!approve && request.status === 200) {
-    const data = details.safeParse(await request.json())
+    const data = details.safeParse(await readBoundedJson(request, INVITATION_MAX_BYTES))
     if (data.success) {
       if (Date.parse(data.data.expiresAt) <= Date.now()) throw new Error(expired)
       return data.data
@@ -48,7 +51,7 @@ export async function connect(
   }
   if (approve && driver && request.status === 204) return null
   if (approve && !driver && request.status === 202) {
-    const receipt = z.object({ requestId: z.uuid() }).safeParse(await request.json())
+    const receipt = z.object({ requestId: z.uuid() }).safeParse(await readBoundedJson(request, INVITATION_MAX_BYTES))
     if (receipt.success) return receipt.data
   }
   throw new Error('The service could not confirm this request. Check the panel before trying again.')

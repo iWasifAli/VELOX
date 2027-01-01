@@ -129,7 +129,7 @@ export function search(query: string, make = '', year = 0) {
         /^(19|20)\d{2}$/.test(part) &&
         +part >= car.from &&
         +part <= car.to &&
-        (!year || +part === year)
+        (!matchedYear || +part === matchedYear)
       ) {
         matchedYear = +part
       } else if (words.includes(part)) score += 2

@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
+import { readBoundedJson } from './boundedJson'
 import metadata from './parked-preview.json'
 import { parkedPreview } from './parkedPreview'
 import { stableRelease } from './stable'
+
+const RELEASE_MAX_BYTES = 32 * 1024
 
 export type Offer = NonNullable<ReturnType<typeof stableRelease>>
 type State = Offer | 'pending' | 'offline' | 'checking' | 'unavailable'
@@ -48,7 +51,7 @@ export function useRelease() {
         })
         if (response.status !== 200 || !response.headers.get('content-type')?.startsWith('application/json'))
           throw new Error()
-        const value = await response.json()
+        const value = await readBoundedJson(response, RELEASE_MAX_BYTES)
         if (current === request && !current.signal.aborted)
           setState(releaseState(value))
       } catch {
