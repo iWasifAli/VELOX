@@ -121,6 +121,36 @@ class RetentionTests(unittest.TestCase):
             self.ui.restore()
         self.assertFalse(self.actions)
 
+    def test_a_later_neutral_cockpit_cannot_hide_an_early_driver_screen(self):
+        neutral = screen("Modern", "My garage", "Settings", right=False)
+        for leak in [screen("Elegant", "My garage", "Settings", right=True), screen("Active · LabPilot"),
+                     neutral.replace('text="Modern"', 'text="Modern" content-desc="LabPilot"')]:
+            self.pages = [leak, neutral]
+            with self.subTest(leak=leak[:60]), self.assertRaisesRegex(RuntimeError, "Guest"):
+                self.ui.restore()
+            self.assertEqual(self.pages, [neutral])
+            self.assertFalse(self.actions)
+
+    def test_guest_checks_allow_incomplete_frames_but_no_personal_settings(self):
+        self.pages = [screen("Loading"), screen("Modern", "My garage", "Settings", right=False),
+                      screen("Drivers", "LabPilot", "Elegant · Day"), screen("Drivers", "Guest", "Modern · Night")]
+        with self.assertRaisesRegex(RuntimeError, "Guest"):
+            self.ui.restore()
+        self.assertEqual(self.actions, [("tap", "40", "60")])
+        self.assertEqual(len(self.pages), 1)
+
+    def test_driver_must_be_available_and_guest_still_active_before_selection(self):
+        for roster in [screen("Active · Guest", "Switch to Driver"),
+                       screen("Active · LabPilot", "Switch to Driver", "Switch to LabPilot"),
+                       screen("Active · Guest", "Active · Driver", "Switch to Driver", "Switch to LabPilot"),
+                       screen("Active · Guest", "Active · LabPilot", "Switch to Driver", "Switch to LabPilot")]:
+            self.actions.clear()
+            self.pages = [screen("Modern", "My garage", "Settings", right=False),
+                          screen("Drivers", "Guest", "Modern · Night")] + [roster] * 3
+            with self.subTest(roster=roster[:66]), self.assertRaises(RuntimeError):
+                self.ui.restore()
+            self.assertEqual(self.actions, [("tap", "40", "60")] * 2)
+
     def test_correct_appearance_with_default_controls_cannot_pass_restore(self):
         self.pages = [screen("Settings", "Elegant", "My garage", right=False)]
         with self.assertRaisesRegex(RuntimeError, "dock"):

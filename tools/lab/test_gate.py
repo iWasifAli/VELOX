@@ -51,6 +51,7 @@ class PreviewGateTests(unittest.TestCase):
         return dict(self.guest, foreground=gate.smoke.COMPONENT, frames=4, tag=tag, version_code=code,
                     apk=apk, apk_sha256=digest, previous_code=previous, previous_apk_sha256=prior,
                     driver_side_checked="--check-retention" in args,
+                    profile_restart_checked="--check-retention" in args,
                     data_retention_checked="--check-retention" in args)
 
     def check(self, previous=5):
@@ -109,6 +110,7 @@ class PreviewGateTests(unittest.TestCase):
                    {"apk_sha256": "0" * 64}, {"previous_code": None}, {"previous_apk_sha256": None},
                    {"data_retention_checked": False}, {"data_retention_checked": 1},
                    {"driver_side_checked": False}, {"driver_side_checked": 1},
+                   {"profile_restart_checked": False}, {"profile_restart_checked": 1},
                    {"foreground": "other"}, {"frames": 0}, {"frames": True}, {"private": "unexpected"}]
         for stage, changes in [(1, None), (3, {})] + [(4, bad) for bad in corrupt]:
             def result(*args, **kwargs):

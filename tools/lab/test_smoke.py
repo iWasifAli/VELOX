@@ -148,6 +148,7 @@ class SmokeTests(unittest.TestCase):
             self.assertEqual(result["previous_code"], self.target - 1)
             self.assertFalse(result["data_retention_checked"])
             self.assertFalse(result["driver_side_checked"])
+            self.assertFalse(result["profile_restart_checked"])
             self.assertEqual(self.verify.call_args.args[1:], (f"v0.1.0-alpha.{self.target - 1}", "x86_64"))
 
     def test_universal_install_and_upgrade_on_an_x86_64_guest_use_the_primary_apk(self):
@@ -161,22 +162,100 @@ class SmokeTests(unittest.TestCase):
         self.assertEqual(self.check("--upgrade")["apk"], "velox-preview.apk")
         self.assertEqual(self.verify.call_args.args[1:], ("v0.1.0-alpha.6", "arm64-v8a"))
 
+    stop_profile = "shell am force-stop --user 0 " + smoke.PACKAGE
+
+    def restarting_upgrade(self, new_pid="4567"):
+        self.replies["shell pm list packages -3 -u --user 0"] = "package:" + smoke.PACKAGE
+        self.installed = 4
+        self.replies[self.stop_profile] = ""
+        original = self.adb
+
+        def restart(args, **kwargs):
+            result = original(args, **kwargs)
+            if self.commands[-1] == self.stop_profile:
+                self.replies["shell pidof " + smoke.PACKAGE] = new_pid
+            return result
+
+        self.enterContext(patch.object(subprocess, "run", side_effect=restart))
+
     def test_retention_must_be_requested_for_a_verified_upgrade(self):
         with self.assertRaisesRegex(RuntimeError, "requires --upgrade"):
             self.check("--check-retention")
         self.assertFalse(self.commands)
-        self.replies["shell pm list packages -3 -u --user 0"] = "package:" + smoke.PACKAGE
-        self.installed = 4
+        self.restarting_upgrade()
         with patch("retention.Cockpit") as cockpit:
             seen = []
             cockpit.return_value.prepare.side_effect = lambda: seen.append(self.installed)
             cockpit.return_value.restore.side_effect = lambda: seen.append(self.installed)
             result = self.check("--upgrade", "--check-retention")
-            self.assertEqual(seen, [4, 5])
+            self.assertEqual(seen, [4, 5, 5])
             self.assertTrue(result["data_retention_checked"])
             self.assertTrue(result["driver_side_checked"])
+            self.assertTrue(result["profile_restart_checked"])
+            commands = [c for c in self.commands if c.startswith("shell am ")]
+            launch = "shell am start --user 0 -n " + smoke.COMPONENT
+            self.assertEqual(commands, [launch, self.stop_profile, launch])
+            self.assertEqual(sum(c.startswith("install ") for c in self.commands), 1)
+            self.assertNotIn("4567", json.dumps(result))
             self.assertEqual(result["previous_apk_sha256"], hashlib.sha256(self.baseline_bytes).hexdigest())
             self.assertNotIn("LabPilot", json.dumps(result))
+
+    def test_profile_restart_requires_a_new_process_before_second_selection(self):
+        self.restarting_upgrade(new_pid="2345")
+        with patch("retention.Cockpit") as ui, self.assertRaisesRegex(RuntimeError, "new preview process"):
+            self.check("--upgrade", "--check-retention")
+        self.assertEqual(ui.return_value.restore.call_count, 1)
+
+    def test_first_selection_requires_the_original_rendering_process(self):
+        self.restarting_upgrade()
+        self.replies["shell pidof " + smoke.PACKAGE] = ["2345", "2346", "2346"]
+        with patch("retention.Cockpit") as ui, self.assertRaisesRegex(RuntimeError, "changed"):
+            self.check("--upgrade", "--check-retention")
+        ui.return_value.restore.assert_not_called()
+        self.assertNotIn(self.stop_profile, self.commands)
+
+    def test_process_or_window_replaced_during_selection_cannot_pass(self):
+        self.restarting_upgrade()
+        pid = "shell pidof " + smoke.PACKAGE
+        for attempt in [1, 2]:
+            for key, bad in [(pid, "9999"), ("shell dumpsys window", "mCurrentFocus=Window{ccc u0 " + smoke.COMPONENT + "}")]:
+                self.installed = 4
+                self.commands.clear()
+                with self.subTest(attempt=attempt, key=key), patch.dict(self.replies), patch("retention.Cockpit") as ui:
+                    def replace():
+                        if ui.return_value.restore.call_count == attempt:
+                            self.replies[key] = bad
+                    ui.return_value.restore.side_effect = replace
+                    with self.assertRaisesRegex(RuntimeError, "changed"):
+                        self.check("--upgrade", "--check-retention")
+                    self.assertEqual(self.commands.count(self.stop_profile), attempt - 1)
+
+    def test_missing_profile_after_restart_rejects_the_upgrade(self):
+        self.restarting_upgrade()
+        with patch("retention.Cockpit") as ui:
+            ui.return_value.restore.side_effect = [None, RuntimeError("Driver missing")]
+            with self.assertRaisesRegex(RuntimeError, "Driver missing"):
+                self.check("--upgrade", "--check-retention")
+
+    def test_android_crash_after_reselection_rejects_the_upgrade(self):
+        self.restarting_upgrade()
+        with patch("retention.Cockpit") as ui:
+            def crash():
+                if ui.return_value.restore.call_count == 2:
+                    self.replies["shell logcat -d -b events -s am_anr am_crash"] = "am_crash"
+            ui.return_value.restore.side_effect = crash
+            with self.assertRaisesRegex(RuntimeError, "crash"):
+                self.check("--upgrade", "--check-retention")
+
+    def test_final_installed_bytes_are_checked_again_after_reselection(self):
+        self.restarting_upgrade()
+        with patch("retention.Cockpit") as ui:
+            def change():
+                if ui.return_value.restore.call_count == 2:
+                    self.replaced_bytes = b"different package"
+            ui.return_value.restore.side_effect = change
+            with self.assertRaisesRegex(RuntimeError, "changed"):
+                self.check("--upgrade", "--check-retention")
 
     def test_wrong_baseline_bytes_block_setup_and_replacement_even_with_the_expected_version(self):
         self.replies["shell pm list packages -3 -u --user 0"] = "package:" + smoke.PACKAGE

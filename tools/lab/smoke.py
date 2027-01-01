@@ -108,9 +108,9 @@ def await_render(query):
             stats = query("shell", "dumpsys", "gfxinfo", PACKAGE, timeout=90)
             frames = re.search(r"^\s*Total frames rendered:\s*([1-9]\d*)\s*$", stats, re.M)
             if frames and focused(query("shell", "dumpsys", "window", timeout=90)):
-                require(re.fullmatch("[1-9][0-9]*", query("shell", "pidof", PACKAGE)),
-                        "Preview process not running")
-                return int(frames[1])
+                pid = query("shell", "pidof", PACKAGE)
+                require(re.fullmatch("[1-9][0-9]*", pid), "Preview process not running")
+                return int(frames[1]), pid
         time.sleep(2)
     raise RuntimeError("Preview did not render in the foreground")
 
@@ -291,8 +291,8 @@ def warm_return(query, opening_touch_ms):
         raise RuntimeError("Android Settings did not take focus")
     require(query("shell", "pidof", PACKAGE) == pid, "Preview process changed in the background")
     start_preview(query)
-    frames = await_render(query)
-    require(query("shell", "pidof", PACKAGE) == pid, "Preview process changed on return")
+    frames, resumed = await_render(query)
+    require(resumed == pid, "Preview process changed on return")
     require(original(query("shell", "dumpsys", "window", timeout=90)), "Preview window changed on return")
     cockpit.tap("Settings", "Apps")
     cockpit.tap("Done", "Drivers")
@@ -303,6 +303,30 @@ def warm_return(query, opening_touch_ms):
     if prior:
         require(opening_state(query, pid) == prior, "Opening replayed or activity changed on return")
     return frames
+
+
+def check_profile_restart(query, original):
+    # Only the disposable two-driver fixture can reach this check. Bind each
+    # explicit selection to one preview window and one process, even during taps.
+    def select(pid):
+        require(query("shell", "pidof", PACKAGE) == pid, "Preview changed before driver selection")
+        window = preview_window(query("shell", "dumpsys", "window", timeout=90))
+
+        def same_session(windows):
+            return preview_window(windows) == window and query("shell", "pidof", PACKAGE) == pid
+
+        retention.Cockpit(query, PACKAGE, same_session).restore()
+        check_guest_health(query)
+        require(same_session(query("shell", "dumpsys", "window", timeout=90)),
+                "Preview changed during driver selection")
+
+    select(original)
+    query("shell", "am", "force-stop", "--user", "0", PACKAGE)
+    start_preview(query)
+    _, restarted = await_render(query)
+    require(restarted != original, "Expected a new preview process")
+    check_guest_health(query)
+    select(restarted)
 
 
 def exercise(args, folder, code, baseline_sha256):
@@ -350,7 +374,7 @@ def exercise(args, folder, code, baseline_sha256):
         initial = cold_launch(query)
     else:
         start_preview(query)
-    frames = await_render(query)
+    frames, pid = await_render(query)
     check_guest_health(query)
     if args.measure_cold_home:
         report.update(confirm_home(query, initial))
@@ -360,19 +384,21 @@ def exercise(args, folder, code, baseline_sha256):
         check_guest_health(query)
     if args.check_opening_touch:
         report.update(check_opening_touch(query))
-        frames = await_render(query)
+        frames, _ = await_render(query)
         check_guest_health(query)
     if args.check_warm_return:
         frames = warm_return(query, report.get("opening_touch_ms"))
         check_guest_health(query)
         report.update(warm_return_checked=True, warm_opening_replay_checked=args.check_opening_touch)
     if args.check_retention:
-        cockpit.restore()
-        check_guest_health(query)
+        check_profile_restart(query, pid)
+        require(installed_version(query) == (args.tag, code)
+                and read_installed(query, folder, preview.digest) == installed_hash,
+                "Preview changed during profile checks")
     return dict(report, apk=apk.name, apk_sha256=installed_hash, tag=args.tag, version_code=code,
                 previous_code=previous, previous_apk_sha256=previous_hash, foreground=COMPONENT,
                 frames=frames, data_retention_checked=args.check_retention,
-                driver_side_checked=args.check_retention)
+                driver_side_checked=args.check_retention, profile_restart_checked=args.check_retention)
 
 
 def run(argv, *, baseline_sha256=None):
@@ -390,7 +416,7 @@ def trial(argv, *, baseline_sha256=None):
     parser.add_argument("--tag", required=True, help="signed preview tag, v0.1.0-alpha.2 or later")
     parser.add_argument("--upgrade", action="store_true", help="replace an older lab preview in place")
     parser.add_argument("--check-retention", action="store_true",
-                        help="verify a synthetic driver's appearance and dock layout across an upgrade")
+                        help="verify Guest and a synthetic driver's layout across an upgrade and process restart")
     parser.add_argument("--check-warm-return", action="store_true",
                         help="open Android Settings and verify the original cockpit resumes and accepts input")
     cold = parser.add_mutually_exclusive_group()

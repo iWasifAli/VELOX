@@ -67,12 +67,22 @@ class Cockpit:
         self.focused = focused
         self.typing_focus = typing_focus or focused
 
-    def read(self, *labels):
+    def read(self, *labels, guest=False):
         for attempt in range(3):
             if attempt:
                 time.sleep(2)
             dump = self.query("shell", "-tt", "uiautomator", "dump", "/dev/tty", timeout=210)
             nodes = controls(dump, self.package)
+            if guest:
+                # Check every sample, even an incomplete frame before a retry.
+                # The explicit driver picker may offer, but never select, LabPilot.
+                for node in nodes:
+                    for value in (node.get("text", ""), node.get("content-desc", "")):
+                        if "Switch to LabPilot" in labels and value == "Switch to LabPilot":
+                            continue
+                        require("LabPilot" not in value and "Elegant" not in value and
+                                (not value.startswith("Active · ") or value == "Active · Guest"),
+                                "Unexpected personal controls in Guest")
             if all(any(n.get("text") == label for n in nodes) for label in labels):
                 return nodes
         raise RuntimeError("Expected preview controls missing: " + ", ".join(labels))
@@ -82,12 +92,12 @@ class Cockpit:
         require(check(self.query("shell", "dumpsys", "window", timeout=90)), "Preview lost focus")
         self.query("shell", "input", *args, timeout=120)
 
-    def tap(self, label, *markers):
-        nodes = self.read(label, *markers)
+    def tap(self, label, *markers, guest=False):
+        nodes = self.read(label, *markers, guest=guest)
         self.send("tap", *center(target(nodes, label)))
 
-    def home(self, theme, right):
-        nodes = self.read("Settings", theme, "My garage")
+    def home(self, theme, right, *, guest=False):
+        nodes = self.read("Settings", theme, "My garage", guest=guest)
         dock = dock_centers(nodes).values()
         xs = [int(x) for x, _ in dock]
         require(len({y for _, y in dock}) == 1 and xs == sorted(xs, reverse=right),
@@ -168,8 +178,8 @@ class Cockpit:
         self.home("Elegant", right=True)
 
     def restore(self):
-        guest = self.home("Modern", right=False)
+        guest = self.home("Modern", right=False, guest=True)
         self.send("tap", *center(target(guest, "Settings")))
-        self.tap("Drivers", "Guest", "Modern · Night")
-        self.tap("Switch to LabPilot", "Active · Guest", "Switch to Driver")
+        self.tap("Drivers", "Guest", "Modern · Night", guest=True)
+        self.tap("Switch to LabPilot", "Active · Guest", "Switch to Driver", guest=True)
         self.verify()
