@@ -39,6 +39,22 @@ An automatic attempt can send only a reviewed upload or a queued settings change
 
 Turning off a category queues the local withdrawal before waiting for network access. Leaving the screen cannot cancel this local discard. If private storage cannot save it, VELOX tries to remove the discarded category’s local transfer cache. If even deletion fails, all clients in the running app must finish that local discard before reopening the queue. A full process restart loses this in-memory safeguard. If you cannot confirm the stop, keep the panel offline and revoke its registration from another online device before reconnecting. Restore writable storage before linking again. Cloud erasure always needs its own confirmation.
 
+## Check backup through the Android screens
+
+From `android/`, run the [Compose journey](app/src/testDebug/java/work/velox/launcher/sync/ConnectedSettingsTest.kt) with a local test profile.
+
+```sh
+./gradlew --dependency-verification strict --max-workers=2 :app:testDebugUnitTest \
+  --tests '*ConnectedSettingsTest'
+```
+
+The two scenarios run on simulated Android 10 and 15 at 1024 × 600. Each uses the activity, driver switcher, local preferences, backup screen and Android network callback. The test supplies a temporary registration, an in-memory backup store and a simulated server. No real account or API origin is needed.
+
+- Allow appearance only, cancel automatic backup once, then confirm. Save distance units and a theme offline. Switch to Guest, choose another theme and reopen the original driver. A validated connection should upload the driver's appearance exactly once. The units and guest theme stay local.
+- Allow controls only. Interrupt access to the registration after saving the units, then return to the app. The local change survives. Saving a shortcut alone cannot trigger backup. A later driver-side change uploads the current controls without shortcuts. Reviewing and restoring another cloud copy leaves the shortcut intact and sends no new edit.
+
+Reopening a driver creates a new cockpit and backup client in the same test process. Repeat process termination, power interruption, Android Keystore and real connectivity checks on hardware.
+
 ## Run the two-panel backup test
 
 From the repository root, run `tools/test-connected --backup`. Prepare the [Android build tools](README.md) with `JAVA_HOME` pointing to JDK 17, install Node and use the [isolated PostgreSQL test setup](../backend/README.md#check-the-connected-phone-and-passenger-journey). The database must be disposable and listen on 127.0.0.1. The test creates its own registrations and needs no real account.

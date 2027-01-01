@@ -37,6 +37,10 @@ class DashboardJourneyTest {
         panel.onNodeWithText("Done").performClick()
         panel.onNodeWithText("Settings").assertIsDisplayed()
         panel.onNodeWithText("Apps").performClick()
+        // The drive shortcut and the app grid heading have the same text.
+        // Wait for the destination frame before checking its close control.
+        val heading = panel.onNode(hasText("Apps") and !hasClickAction())
+        panel.waitUntil(2_000) { heading.isDisplayed() }
         panel.onNodeWithText("Done").assertIsDisplayed()
         panel.onNodeWithText("Allow GPS").assertDoesNotExist()
         panel.onNodeWithText("Done").performClick()

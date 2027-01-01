@@ -42,7 +42,7 @@ private fun page(record: RemoteRecord, more: Boolean = false) = SyncReply(200, J
 private fun ack(revision: Long, status: String = "complete") =
     SyncReply(200, JSONObject().put("revision", revision).put("status", status))
 
-private class Panel(private val target: Category = Category.Appearance) : BackupStore, SyncTransport {
+internal class Panel(private val target: Category = Category.Appearance) : BackupStore, SyncTransport {
     private val disk = mutableMapOf<Pair<Binding, Category>, String>()
     var clock = 1_000L
     val device = UUID.randomUUID()
