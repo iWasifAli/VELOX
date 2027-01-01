@@ -61,7 +61,8 @@ class CockpitDesignTest {
 
     @Test fun everyMeterSweepsWithoutInventingSpeedOrLeavingAGhost() {
         val fraction = mutableFloatStateOf(0f)
-        val opening = mutableStateOf<OpeningLight?>(OpeningLight(fraction))
+        var starts = 0
+        val opening = mutableStateOf<OpeningLight?>(OpeningLight(fraction) { starts++ })
         val activity = panel.activity
         panel.runOnIdle {
             activity.setContent {
@@ -83,7 +84,9 @@ class CockpitDesignTest {
             }
         }
         val idle = frame(0)
+        assertEquals(0, starts)
         val peak = frame(840)
+        assertEquals(1, starts)
         // The mdpi fixture places the last tick at (178, 178) and the bar end at (190, 195).
         for (theme in Theme.entries) {
             val linear = theme == Theme.Clean || theme == Theme.Simple
@@ -97,6 +100,7 @@ class CockpitDesignTest {
         assertTrue(idle.sameAs(frame(1_680)))
         panel.runOnIdle { opening.value = null }
         assertTrue(idle.sameAs(frame(840)))
+        assertEquals(1, starts)
     }
 
     @Test fun openingLightKeepsTheDialAndDockLive() {

@@ -43,6 +43,8 @@ Start the clock at Android handoff. Separate the system's first displayed frame 
 
 Keep all ten samples. Record the worst dock latency, each miss of the 2-second target and each launch beyond the 4-second ceiling. Do not discard timeouts. Run both with Android Home selected and, separately, from Apps on builds that support both. Compare warm wake separately. Use a disposable emulator for repeatability and a physical panel for sign-off.
 
+Run the [first-tap check](../../tools/lab/README.md#interrupt-the-opening-with-the-first-tap) separately on a fresh accelerated guest. It checks that the touch reaches Settings during the sweep and the opening stays dismissed on return. Exclude the calibration launch and animation-relative event time from cold Home samples. Measure touch-to-feedback latency independently on the panel.
+
 ## Proposed reproducible test method
 
 1. Use an optimized release build with baseline profiles. Record hardware, firmware, available memory, storage, power, temperature, light mode, driver side, theme, graphics tier, permissions and dataset editions. Include a 2 GB physical panel and a higher-capability comparison.

@@ -331,9 +331,10 @@ class SmokeTests(unittest.TestCase):
 
     def test_cold_home_requires_a_new_profile_and_refuses_upgrades(self):
         with patch.object(device, "run") as run:
-            for flags in [(), ("--api", "35"), ("--api", "35", "--upgrade")]:
-                with self.subTest(flags=flags), self.assertRaises(RuntimeError):
-                    self.check("--measure-cold-home", *flags)
+            for mode in ["--measure-cold-home", "--check-opening-touch"]:
+                for flags in [(), ("--api", "35"), ("--api", "35", "--upgrade")]:
+                    with self.subTest(mode=mode, flags=flags), self.assertRaises(RuntimeError):
+                        self.check(mode, *flags)
             run.assert_not_called()
         self.assertFalse(self.commands)
 
@@ -350,7 +351,7 @@ class SmokeTests(unittest.TestCase):
     dock = ["Voice command", "Home", "Maps", "Raise media volume", "Lower media volume",
             "Mute media", "Play media", "Next track"]
 
-    def test_cold_home_measures_verified_install_and_checks_controls_on_owned_api35(self):
+    def owned_35(self):
         home = self.root / "new"
         home.mkdir()
         os.environ["VELOX_AVD_HOME"] = str(home)
@@ -362,6 +363,15 @@ class SmokeTests(unittest.TestCase):
                 session = dict(self.state, acceleration="hardware")
                 (folder / "velox-session.json").write_text(json.dumps(session))
 
+        self.replies.update({
+            "emu avd name": avd + "\nOK",
+            "shell getprop ro.build.version.sdk": "35",
+            "shell am start -W --user 0 -n " + smoke.COMPONENT: self.cold_start,
+        })
+        return self.enterContext(patch.object(device, "run", side_effect=boot))
+
+    def test_cold_home_measures_verified_install_and_checks_controls_on_owned_api35(self):
+        run = self.owned_35()
         buttons = "".join(f'<node package="{smoke.PACKAGE}" content-desc="{name}" clickable="true" '
                           f'enabled="true" bounds="[{i*100},500][{i*100+80},580]"/>' for i, name in enumerate(self.dock))
         def screen(*labels):
@@ -371,15 +381,11 @@ class SmokeTests(unittest.TestCase):
         drive = screen("Apps", "Settings")
         event = self.drawn + "2s18ms"
         self.replies.update({
-            "emu avd name": avd + "\nOK",
-            "shell getprop ro.build.version.sdk": "35",
-            "shell am start -W --user 0 -n " + smoke.COMPONENT: self.cold_start,
             "shell logcat -d -b main -b system -v raw -s ActivityTaskManager:I": ["", event, event],
             "shell -tt uiautomator dump /dev/tty": [drive, drive, screen("Done", "Drivers"), drive],
             "shell input tap 80 40": "",
         })
-        with patch.object(device, "run", side_effect=boot) as run:
-            report = self.check("--api", "35", "--measure-cold-home")
+        report = self.check("--api", "35", "--measure-cold-home")
         self.assertEqual([c.args[0][0] for c in run.call_args_list], ["create", "start", "stop"])
         self.assertEqual(report["first_frame_ms"], 801)
         self.assertEqual(report["home_ms"], 2018)
@@ -387,6 +393,149 @@ class SmokeTests(unittest.TestCase):
         self.assertTrue(report["within_4s_limit"])
         self.assertEqual(self.commands.count("shell input tap 80 40"), 2)
         self.assertNotIn("Fully drawn", json.dumps(report))
+
+    opening_dump = "shell dumpsys activity " + smoke.COMPONENT + " velox-opening"
+    stop_preview = "shell am force-stop --user 0 " + smoke.PACKAGE
+    drive_tap = "shell input tap 940 40"
+    done_tap = "shell input tap 740 45"
+    windows = (f"mCurrentFocus=Window{{123a u0 {smoke.COMPONENT}}}\n"
+               f"mFocusedApp=ActivityRecord{{42ab u0 {smoke.COMPONENT} t91}}")
+
+    def marker(self, state):
+        return (f"TASK 10113:{smoke.PACKAGE} id=91\n  ACTIVITY {smoke.COMPONENT} 42ab pid=4567 "
+                f"userId=0 uid=10113 displayId=0(type=INTERNAL)\n    VELOX_OPENING_V1 {state}")
+
+    def opening_trial(self):
+        def screen(bounds, *labels):
+            return "<hierarchy>" + "".join(
+                f'<node package="{smoke.PACKAGE}" text="{text}" clickable="true" enabled="true" '
+                f'bounds="{bounds}"/>' for text in labels) + "</hierarchy>"
+        drive = screen("[900,10][980,70]", "Settings", "Apps")
+        after = self.marker("interrupted 437")
+        self.replies.update({
+            "shell dumpsys window": self.windows,
+            "shell pidof " + smoke.PACKAGE: ["2345", "2345", "4567", "4567"],
+            "shell -tt uiautomator dump /dev/tty": [drive, screen("[700,15][780,75]", "Done", "Drivers"), drive],
+            self.stop_preview: "",
+            self.opening_dump: [self.marker("waiting"), self.marker("active"), after, after],
+            self.drive_tap: "",
+            self.done_tap: "",
+        })
+        return self.owned_35()
+
+    def test_opening_taps_during_first_sweep_and_verifies_the_same_activity_after_return(self):
+        run = self.opening_trial()
+        report = self.check("--api", "35", "--check-opening-touch")
+        self.assertEqual([c.args[0][0] for c in run.call_args_list], ["create", "start", "stop"])
+        self.assertEqual([c for c in self.commands if c.startswith("shell input")],
+                         [self.drive_tap, self.done_tap])
+        self.assertLess(self.commands.index(self.stop_preview), self.commands.index(self.drive_tap))
+        self.assertEqual(report["opening_touch_ms"], 437)
+        self.assertIs(report["opening_interruption_checked"], True)
+        self.assertNotIn("home_ms", report)
+        self.assertNotIn("42ab", json.dumps(report))
+
+    def test_touch_check_does_not_tap_on_an_unverified_window(self):
+        run = self.opening_trial()
+        self.replies["shell dumpsys window"] = [self.windows] * 3 + [self.windows.replace("42ab", "eeee")]
+        with self.assertRaisesRegex(RuntimeError, "window"):
+            self.check("--api", "35", "--check-opening-touch")
+        self.assertFalse(any(c.startswith("shell input") for c in self.commands))
+        self.assertEqual(run.call_args.args[0][0], "stop")
+
+    def test_touch_check_revalidates_the_guest_between_window_check_and_input(self):
+        run = self.opening_trial()
+
+        def swap(args, **kwargs):
+            result = self.adb(args, **kwargs)
+            if self.commands[-1] == "shell dumpsys window" and self.opening_dump in self.commands:
+                self.replies["emu avd id"] = "changed\nOK"
+            return result
+
+        with patch.object(subprocess, "run", side_effect=swap), self.assertRaisesRegex(RuntimeError, "unowned"):
+            self.check("--api", "35", "--check-opening-touch")
+        self.assertNotIn(self.drive_tap, self.commands)
+        self.assertEqual(run.call_args.args[0][0], "stop")
+
+    def test_compose_labels_can_live_inside_the_clickable_node(self):
+        parent = (f'<node package="{smoke.PACKAGE}" enabled="true" clickable="true" bounds="[870,0][999,80]">'
+                  f'<node package="{smoke.PACKAGE}" enabled="true" clickable="false" text="Settings" '
+                  'bounds="[900,10][980,70]"/></node>')
+
+        def target(xml):
+            query = Mock(return_value=f'<hierarchy>{xml}<node package="{smoke.PACKAGE}" text="Apps"/></hierarchy>')
+            return smoke.opening_control(smoke.retention.Cockpit(query, smoke.PACKAGE, smoke.focused), "Settings", "Apps")
+
+        self.assertEqual(target(parent), ("940", "40"))
+        for invalid in [parent.replace("870,0", "950,0"), parent.replace(smoke.PACKAGE, "another.app", 1),
+                        parent.replace('enabled="true"', 'enabled="false"', 1), parent + parent,
+                        parent.replace('clickable="true"', 'clickable="false"')]:
+            with self.subTest(xml=invalid), self.assertRaises(RuntimeError):
+                target(invalid)
+
+    def test_touch_check_rejects_a_late_input_and_stops_its_guest(self):
+        run = self.opening_trial()
+        self.replies[self.opening_dump][2] = self.marker("missed")
+        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+            self.check("--api", "35", "--check-opening-touch")
+        self.assertNotIn(self.done_tap, self.commands)
+        self.assertEqual(run.call_args.args[0][0], "stop")
+
+    def test_touch_check_rejects_even_a_brief_replay(self):
+        self.opening_trial()
+        self.replies[self.opening_dump][-1] = self.marker("replay")
+        with self.assertRaisesRegex(RuntimeError, "return"):
+            self.check("--api", "35", "--check-opening-touch")
+        self.assertIn(self.done_tap, self.commands)
+
+    def test_opening_evidence_rejects_missing_duplicate_and_unrelated_activities(self):
+        active = self.marker("active")
+        for dump in ["", active + "\n" + active, active + "\n    VELOX_OPENING_V1 active",
+                     active.replace("userId=0", "userId=1"), active.replace("displayId=0", "displayId=2"),
+                     active.replace("4567", "4568"), active.replace("MainActivity", "MainActivityOther"),
+                     active.replace("VELOX_OPENING_V1", "VELOX_OPENING_V2"), active + "\nError"]:
+            with self.subTest(dump=dump), self.assertRaises(RuntimeError):
+                smoke.opening_state(Mock(return_value=dump), "4567")
+
+    def test_opening_tap_has_no_keyboard_or_ambiguous_focus_exception(self):
+        keyboard = ("mCurrentFocus=Window{ee u0 InputMethod}\nmInputMethodWindow=Window{ee u0 InputMethod}\n"
+                    + self.windows.splitlines()[1])
+        self.assertTrue(smoke.focused(keyboard))
+        for windows in [keyboard, self.windows + "\n" + self.windows, self.windows.replace(" u0 ", " u10 "),
+                        self.windows.replace(" t91}", " t91 f}"), self.windows.splitlines()[0]]:
+            with self.subTest(windows=windows), self.assertRaises(RuntimeError):
+                smoke.opening_window(Mock(return_value=windows), "42ab")
+
+    def test_calibration_cannot_count_as_a_cold_relaunch(self):
+        self.opening_trial()
+        self.replies["shell pidof " + smoke.PACKAGE] = "2345"
+        with self.assertRaisesRegex(RuntimeError, "new preview process"):
+            self.check("--api", "35", "--check-opening-touch")
+        self.assertNotIn(self.drive_tap, self.commands)
+
+    def test_broken_calibration_aborts_before_stopping_the_preview(self):
+        run = self.opening_trial()
+        frames = self.replies["shell -tt uiautomator dump /dev/tty"]
+        frames[0] = frames[0].replace("980,70", "1980,70")
+        with self.assertRaisesRegex(RuntimeError, "outside"):
+            self.check("--api", "35", "--check-opening-touch")
+        self.assertNotIn(self.stop_preview, self.commands)
+        self.assertEqual(run.call_args.args[0][0], "stop")
+
+    def test_touch_check_refuses_a_stale_marker_before_input(self):
+        self.opening_trial()
+        self.replies[self.opening_dump][1] = self.marker("active").replace("42ab", "42ac")
+        with self.assertRaisesRegex(RuntimeError, "activity changed"):
+            self.check("--api", "35", "--check-opening-touch")
+        self.assertNotIn(self.drive_tap, self.commands)
+
+    def test_touch_check_requires_a_bounded_age_and_observed_cancellation(self):
+        for response in ["active", "interrupted 0", "interrupted -45", "interrupted 1680", "interrupted 032"]:
+            with self.subTest(response=response), self.assertRaisesRegex(RuntimeError, "interrupted"):
+                query = Mock(side_effect=["123", self.windows, "", self.cold_start, "4567",
+                                          self.marker("active"), self.windows, "", self.marker(response)])
+                with patch.object(smoke, "opening_control", return_value=("900", "32")):
+                    smoke.check_opening_touch(query)
 
     def test_cold_launch_rejects_old_or_ambiguous_evidence(self):
         old = Mock(return_value=self.drawn + "980ms")

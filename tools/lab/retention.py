@@ -20,11 +20,16 @@ def controls(dump, package):
     return [n for n in root.iter("node") if n.get("package") == package]
 
 
-def center(node):
+def bounds(node):
     match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
     require(match, "Invalid control bounds")
     left, top, right, bottom = map(int, match.groups())
     require(0 <= left < right <= 1024 and 0 <= top < bottom <= 600, "Control outside the lab display")
+    return left, top, right, bottom
+
+
+def center(node):
+    left, top, right, bottom = bounds(node)
     return str((left + right) // 2), str((top + bottom) // 2)
 
 

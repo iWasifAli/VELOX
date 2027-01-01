@@ -21,6 +21,7 @@ A driver can reach the cockpit before the phone connects, even when the car star
 2. **Given** a recognized phone on wake, **When** the matching profile is protected, **Then** the panel offers that profile while hiding personal content until unlock.
 3. **Given** Home is loading, **When** the factory camera takes over, **Then** no welcome scene, permission request or VELOX control covers it.
 4. **Given** an eligible release downloading on a hotspot, **When** a route starts while the panel wakes, **Then** the dock and guidance remain usable and no installer dialog appears.
+5. **Given** the startup meter is sweeping, **When** the driver taps Settings once, **Then** the opening ends, Settings opens on that tap and returning Home does not replay the opening. Use the [first-tap lab check](../../tools/lab/README.md#interrupt-the-opening-with-the-first-tap) alongside physical timing and takeover checks.
 
 ### User Story 2 - Reach controls without hunting (Priority: P1)
 

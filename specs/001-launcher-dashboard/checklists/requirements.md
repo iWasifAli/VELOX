@@ -1,7 +1,7 @@
 # Specification quality checklist — Launcher and dashboard
 
 **Reviewed** 2026-12-29\
-**Scope** [Feature 001](../spec.md) · 3 stories · 9 acceptance scenarios · 9 requirements · 3 measurable outcomes
+**Scope** [Feature 001](../spec.md) · 3 stories · 10 acceptance scenarios · 9 requirements · 3 measurable outcomes
 
 ## Content quality
 

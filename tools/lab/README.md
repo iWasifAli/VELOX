@@ -63,6 +63,19 @@ This optional run creates a hardware-accelerated Android 15 lab guest, verifies 
 
 Keep all ten samples, including slow runs. The result flags `meets_2s_target` and `within_4s_limit` apply to Home at 2,000 and 4,000 ms inclusive. An overrun still returns timing data. Compare builds under fixed conditions and follow the [physical panel procedure](../../docs/quality/performance.md) before making performance claims.
 
+## Interrupt the opening with the first tap
+
+Use a verified signed parked preview containing the `velox-opening` activity diagnostic. The published alpha.5 predates it. Set `PREVIEW` to the directory with both APKs and the signed notice, and `TAG` to their version tag. Use a new directory and hardware acceleration as above. Leave animations on and the layout in English.
+
+```sh
+VELOX_AVD_HOME="$(mktemp -d)" python3 -B tools/lab/smoke.py --api 35 --check-opening-touch \
+  --folder "$PREVIEW" --tag "$TAG"
+```
+
+The first launch locates the enabled Settings control while UI Automator waits for idle. The lab force-stops only the freshly installed preview on its disposable guest, starts it cold in a new process and waits for a drawn meter sweep. It checks the focused window before tapping Settings once. The preview must handle that first touch during the sweep, cancel the opening, show Settings and return via Done without replaying the opening. A missed animation, changed activity, ambiguous control or late touch fails the check. Shutdown is requested even on failure.
+
+On success `opening_interruption_checked` is true. `opening_touch_ms` is the touch event's age relative to the start of the animation. It excludes earlier startup work and cannot measure input latency. The lab omits coordinates, raw dumps and process identifiers from the report. Run this separately from upgrades and `--measure-cold-home`. It leaves the release gate unchanged. Check physical response times and factory camera priority on the panel.
+
 ## Check a driver's settings across an upgrade
 
 Use a clean disposable guest with the default English language, display size and keyboard. Install the earlier signed baseline with the first command above. Leave the cockpit open and run the following **in place of the plain upgrade command**.

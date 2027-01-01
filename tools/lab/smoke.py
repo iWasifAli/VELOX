@@ -128,6 +128,10 @@ def drawn_events(query):
 
 def cold_launch(query):
     require(not drawn_events(query), "Unexpected old fully drawn evidence")
+    return start_cold(query)
+
+
+def start_cold(query):
     launch = query("shell", "am", "start", "-W", "--user", "0", "-n", COMPONENT, timeout=120)
     component = re.escape(COMPONENT)
     result = re.fullmatch(r"Starting: Intent \{ cmp=" + component + r" \}\nStatus: ok\nLaunchState: COLD\nActivity: "
@@ -163,9 +167,89 @@ def confirm_home(query, first_frame):
                 within_4s_limit=home <= 4000, home_interaction_checked=True)
 
 
+def opening_window(query, activity=None):
+    # No keyboard exception here. A coordinate tap requires the actual preview window.
+    windows = query("shell", "dumpsys", "window", timeout=10)
+    current = re.findall(r"^\s*mCurrentFocus=(.*)$", windows, re.M)
+    apps = re.findall(r"^\s*mFocusedApp=(.*)$", windows, re.M)
+    component = re.escape(COMPONENT)
+    require(len(current) == len(apps) == 1 and
+            re.fullmatch(r"Window\{[0-9a-f]+ u0 " + component + r"\}", current[0]),
+            "Expected a unique foreground preview window")
+    app = re.fullmatch(r"ActivityRecord\{([0-9a-f]+) u0 " + component + r" t[0-9]+\}", apps[0])
+    require(app and (activity is None or app[1] == activity), "Unexpected focused preview window")
+    return current[0]
+
+
+def opening_state(query, pid):
+    # Android 15 appends the requested dump to the activity record. Never emit raw dumps.
+    lines = query("shell", "dumpsys", "activity", COMPONENT, "velox-opening", timeout=10).splitlines()
+    require(len(lines) >= 2 and sum(line.lstrip().startswith("ACTIVITY ") for line in lines) == 1
+            and sum("VELOX_OPENING_V1" in line for line in lines) == 1, "Missing or ambiguous opening evidence")
+    header = re.fullmatch(r"\s*ACTIVITY " + re.escape(COMPONENT) + r" ([0-9a-f]+) pid=([1-9][0-9]*) "
+                          r"userId=0 uid=[0-9]+ displayId=0\(type=INTERNAL\)", lines[-2])
+    require(header and header[2] == pid, "Opening belongs to a different activity or process")
+    marker = re.fullmatch(r"\s*VELOX_OPENING_V1 (.+)", lines[-1])
+    require(marker, "Invalid opening evidence")
+    return header[1], marker[1]
+
+
+def opening_control(cockpit, label, companion):
+    nodes = cockpit.read(label, companion)
+    labels = [node for node in nodes if node.get("text") == label]
+    require(len(labels) == 1, "Missing or ambiguous opening control: " + label)
+    # Compose can expose the text on a child of the actionable row.
+    parents = {child: node for node in nodes for child in node}
+    node = labels[0]
+    x, y = retention.center(node)
+    while node is not None and node.get("enabled") == "true":
+        if node.get("clickable") == "true":
+            left, top, right, bottom = retention.bounds(node)
+            require(left <= int(x) < right and top <= int(y) < bottom, "Label outside the opening control")
+            return x, y
+        node = parents.get(node)
+    raise RuntimeError("Unavailable opening control: " + label)
+
+
+def check_opening_touch(query):
+    # UI Automator waits for idle. Calibrate using the fresh install, then launch
+    # the same preview in a new process without clearing any app or system data.
+    cockpit = retention.Cockpit(query, PACKAGE, focused)
+    target = opening_control(cockpit, "Settings", "Apps")
+    previous = query("shell", "pidof", PACKAGE)
+    require(re.fullmatch("[1-9][0-9]*", previous), "Expected a single preview process")
+    opening_window(query)
+    query("shell", "am", "force-stop", "--user", "0", PACKAGE)
+    start_cold(query)
+    pid = query("shell", "pidof", PACKAGE)
+    require(re.fullmatch("[1-9][0-9]*", pid) and pid != previous, "Expected a new preview process")
+    deadline = time.monotonic() + 5
+    activity, state = opening_state(query, pid)
+    while state == "waiting" and time.monotonic() < deadline:
+        time.sleep(.05)
+        record, state = opening_state(query, pid)
+        require(record == activity, "Opening activity changed before input")
+    require(state == "active", "No active opening sweep")
+    window = opening_window(query, activity)
+    query("shell", "input", "tap", *target)
+    done = opening_control(cockpit, "Done", "Drivers")
+    record, state = opening_state(query, pid)
+    # The activity checks both the event timestamp and dispatch time, before
+    # accepting the cancellation. A pre-tap snapshot alone cannot prove this.
+    touch = re.fullmatch(r"interrupted ([1-9][0-9]{0,3})", state)
+    require(record == activity and touch and int(touch[1]) < 1680, "Opening was not interrupted by the first touch")
+    require(opening_window(query, activity) == window, "Settings window changed")
+    query("shell", "input", "tap", *done)
+    require(opening_control(cockpit, "Settings", "Apps") == target, "Home controls changed on return")
+    require(opening_window(query, activity) == window and opening_state(query, pid) == (activity, state),
+            "Opening replayed or the preview changed on return")
+    return dict(opening_touch_ms=int(touch[1]), opening_interruption_checked=True)
+
+
 def exercise(args, folder, code, baseline_sha256):
     guest, name, state = device.attach(args.api, args.port)
-    require(not args.measure_cold_home or state["acceleration"] == "hardware", "Timing requires acceleration")
+    require(not (args.measure_cold_home or args.check_opening_touch) or state["acceleration"] == "hardware",
+            "Cold Home checks require acceleration")
     report = guest.info(name, args.api, state["token"], state["acceleration"])
 
     def query(*command, timeout=None):
@@ -213,6 +297,10 @@ def exercise(args, folder, code, baseline_sha256):
     if args.measure_cold_home:
         report.update(confirm_home(query, initial))
         check_guest_health(query)
+    if args.check_opening_touch:
+        report.update(check_opening_touch(query))
+        frames = await_render(query)
+        check_guest_health(query)
     if args.check_retention:
         cockpit.restore()
         check_guest_health(query)
@@ -230,10 +318,14 @@ def run(argv, *, baseline_sha256=None):
     parser.add_argument("--upgrade", action="store_true", help="replace an older lab preview in place")
     parser.add_argument("--check-retention", action="store_true",
                         help="create a synthetic driver in a fresh lab preview and verify its appearance after upgrade")
-    parser.add_argument("--measure-cold-home", action="store_true",
-                        help="start a fresh accelerated API 35 profile and time a clean Home launch")
+    cold = parser.add_mutually_exclusive_group()
+    cold.add_argument("--measure-cold-home", action="store_true",
+                      help="start a fresh accelerated API 35 profile and time a clean Home launch")
+    cold.add_argument("--check-opening-touch", action="store_true",
+                      help="verify a Settings tap during the first sweep on a fresh accelerated API 35 guest")
     args = parser.parse_args(argv)
-    if args.measure_cold_home:
+    fresh = args.measure_cold_home or args.check_opening_touch
+    if fresh:
         require(args.api == 35 and not args.upgrade, "Cold Home requires --api 35 and a clean install")
         home = Path(os.environ.get("VELOX_AVD_HOME", "")).expanduser()
         require(os.environ.get("VELOX_AVD_HOME") and home.is_dir() and not home.is_symlink()
@@ -245,7 +337,7 @@ def run(argv, *, baseline_sha256=None):
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         verified_copy(args.folder, folder, args.tag)
-        if not args.measure_cold_home:
+        if not fresh:
             return exercise(args, folder, code, baseline_sha256)
         options = ["--api", "35", "--port", str(args.port)]
         device.run(["create", *options])

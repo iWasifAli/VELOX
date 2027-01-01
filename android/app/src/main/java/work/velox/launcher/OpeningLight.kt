@@ -26,7 +26,14 @@ internal const val OPENING_MS = 1_680L
 
 // Only draw and layer callbacks and the render worker sample the fraction. The dashboard,
 // controls and AndroidView keep their normal update cadence.
-internal class OpeningLight(val fraction: State<Float>, val emblem: ImageBitmap? = null)
+internal class OpeningLight(
+    val fraction: State<Float>, val emblem: ImageBitmap? = null, private var firstSweep: (() -> Unit)? = null
+) {
+    fun sweepDrawn() {
+        firstSweep?.invoke()
+        firstSweep = null
+    }
+}
 
 internal fun openingFraction(elapsedMs: Long) = (elapsedMs.toFloat() / OPENING_MS).coerceIn(0f, 1f)
 
@@ -48,7 +55,7 @@ internal fun Screen.interruptsOpening(guidance: Boolean, assistant: Boolean) =
 
 @Composable
 internal fun openingLight(
-    openedAt: Long, screen: Screen, cockpit: Cockpit, assistant: Boolean, finish: () -> Unit
+    openedAt: Long, screen: Screen, cockpit: Cockpit, assistant: Boolean, probe: OpeningTouch?, finish: () -> Unit
 ): OpeningLight? {
     if (screen.interruptsOpening(cockpit.navigation.active != null, assistant) ||
         cockpit.appReview != null || !cockpit.unlocked()) {
@@ -75,7 +82,9 @@ internal fun openingLight(
             val start = withFrameMillis { it }
             if (SystemClock.elapsedRealtime() - openedAt !in 0L..1_500L) return@LaunchedEffect
             val progress = mutableFloatStateOf(0f)
-            light = OpeningLight(progress, emblem)
+            light = OpeningLight(progress, emblem, probe?.let {
+                { it.drawn(start, SystemClock.uptimeMillis()) }
+            })
             // A busy system service must never stall the clock or leave the vehicle dim.
             val monitor = launch {
                 while (progress.floatValue < 1f) {

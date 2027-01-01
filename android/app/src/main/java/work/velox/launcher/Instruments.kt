@@ -212,6 +212,7 @@ internal fun Speedometer(
         onDrawBehind {
             val t = opening?.fraction?.value ?: 0f
             val sweep = if (opening == null) 0f else t.meterSweep
+            if (sweep > 0f) opening?.sweepDrawn()
             val live = animated?.value ?: position
             val fraction = if (sweep > 0f) sweep + (live ?: 0f) * (1f - sweep) else live
             val shine = if (sweep > 0f) t.phase(0f, .1f) * (1f - t.phase(.88f, .98f)) else 0f

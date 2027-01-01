@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.compose.runtime.getValue
@@ -26,6 +27,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.lifecycleScope
+import java.io.FileDescriptor
+import java.io.PrintWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -36,6 +39,7 @@ class MainActivity : ComponentActivity() {
     // One opportunity per process. Rotation, unlocking and returning from another app never replay it.
     private companion object { var cold = true }
     private var openingAt by mutableLongStateOf(-1L)
+    private val openingTouch = if (BuildConfig.PARKED_PREVIEW || BuildConfig.DEBUG) OpeningTouch() else null
     internal var focusEpoch = 0L
         private set
     private val drivers by viewModels<work.velox.launcher.profile.DriverHost>()
@@ -99,7 +103,7 @@ class MainActivity : ComponentActivity() {
                 Dashboard(
                     screen, selected,
                     opening = if (openingAt < 0L) null else
-                        openingLight(openingAt, screen, selected, online) { openingAt = -1L },
+                        openingLight(openingAt, screen, selected, online, openingTouch) { openingAt = -1L },
                     requestLocation = {
                         selected.requestLocation {
                             location.launch(arrayOf(
@@ -157,6 +161,28 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
         handleVoiceKey(event) || super.onKeyUp(keyCode, event)
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val probe = openingTouch
+        if (probe == null || event.actionMasked != MotionEvent.ACTION_DOWN || openingAt < 0L) {
+            return super.dispatchTouchEvent(event)
+        }
+        val stamp = event.eventTime
+        val now = SystemClock.uptimeMillis()
+        val focused = hasWindowFocus()
+        val handled = super.dispatchTouchEvent(event)
+        probe.down(stamp, now, focused && handled && openingAt < 0L)
+        return handled
+    }
+
+    override fun dump(prefix: String, fd: FileDescriptor?, writer: PrintWriter, args: Array<out String>?) {
+        if (openingTouch != null && args?.singleOrNull() == "velox-opening") {
+            val active = openingAt >= 0L && hasWindowFocus()
+            writer.println(prefix + "VELOX_OPENING_V1 " + openingTouch.status(active, SystemClock.uptimeMillis()))
+            return
+        }
+        super.dump(prefix, fd, writer, args)
+    }
 
     override fun onUserInteraction() {
         openingAt = -1L
