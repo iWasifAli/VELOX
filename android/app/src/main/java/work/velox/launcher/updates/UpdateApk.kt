@@ -17,7 +17,10 @@ private enum class Cpu(val abi: String, val directory: String, val wide: Boolean
         header[1] == 'E'.code.toByte() && header[2] == 'L'.code.toByte() && header[3] == 'F'.code.toByte() &&
         header[4].toInt() == (if (wide) 2 else 1) && header[5].toInt() == 1 && header[6].toInt() == 1 &&
         header[16].toInt() == 3 && header[17].toInt() == 0 && // ET_DYN, little-endian
-        header[18] == machine.toByte() && header[19].toInt() == 0
+        header[18] == machine.toByte() && header[19].toInt() == 0 &&
+        // Android's armeabi-v7a uses softfp. EF_ARM_ABI_FLOAT_HARD (0x400)
+        // is bit 2 of the second byte of the little-endian ELF32 e_flags at 36.
+        (this != Arm || header[37].toInt() and 0x04 == 0)
 }
 
 private val libraries = setOf(
@@ -29,7 +32,7 @@ private val libraries = setOf(
 private fun File.nativeCpus(compressed: Boolean = false, extract: Boolean = true): Set<Cpu>? = try {
     ZipFile(this).use { archive ->
         val found = mutableMapOf<Cpu, MutableSet<String>>()
-        val header = ByteArray(20)
+        val header = ByteArray(40)
         var remaining = 512L * 1024 * 1024
         for (entry in archive.entries()) {
             if (!entry.name.startsWith("lib/")) continue

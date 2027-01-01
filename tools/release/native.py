@@ -42,6 +42,11 @@ def check_report(report, abi="arm64-v8a"):
             and re.search(r"^\s*Data:\s+2's complement, little endian\s*$", report, re.M)
             and re.search(r"^\s*Type:\s+DYN\b", report, re.M)):
         raise ValueError(f"Expected a {abi} shared library")
+    if abi == "armeabi-v7a":
+        # Android uses the base AAPCS calling convention, including on CPUs with VFP.
+        flags = re.findall(r"^\s*Flags:\s*(0x[0-9a-fA-F]{1,8})(?:,.*)?$", report, re.M)
+        if len(flags) != 1 or int(flags[0], 16) & 0x400:  # EF_ARM_ABI_FLOAT_HARD
+            raise ValueError("Missing or incompatible ARM floating-point ABI flags")
     if ".debug_info" in report or ".zdebug_info" in report:
         raise ValueError("Debug information remains in the APK. Check the Android NDK installation.")
     loads = [line.split() for line in report.splitlines() if line.strip().startswith("LOAD ")]

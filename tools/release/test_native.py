@@ -19,10 +19,21 @@ LIBRARIES = ("libandroidx.graphics.path.so", "libdatastore_shared_counter.so", "
 
 def report_for(abi):
     elf = "ELF32" if abi in ("armeabi-v7a", "x86") else "ELF64"
-    return REPORT.replace("AArch64", MACHINES[abi]).replace("ELF64", elf)
+    flags = "  Flags: 0x5000200, Version5 EABI, soft-float ABI\n" if abi == "armeabi-v7a" else ""
+    return REPORT.replace("AArch64", MACHINES[abi]).replace("ELF64", elf).replace(LOAD, flags + LOAD)
 
 
 class NativeTests(unittest.TestCase):
+    def test_armv7_rejects_hard_float_even_when_the_directory_and_machine_match(self):
+        abi = "armeabi-v7a"
+        arm = report_for(abi)
+        for flags in ["0x5000400", "0x5000600", "missing"]:
+            with self.subTest(flags=flags), self.assertRaisesRegex(ValueError, "ARM"):
+                native.check_report(arm.replace("0x5000200", flags), abi)
+        with self.assertRaisesRegex(ValueError, "ARM"):
+            native.check_report(arm + "\n  Flags: 0x5000200", abi)
+        native.check_report(arm.replace("0x5000200", "0x5000000"), abi)
+
     def test_all_segments_must_support_large_pages(self):
         native.check_report(REPORT.replace("AArch64", "Advanced Micro Devices X86-64"), "x86_64")
         with self.assertRaises(ValueError):

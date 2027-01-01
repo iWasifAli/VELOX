@@ -76,6 +76,21 @@ class UpdateApkTest {
         assertFalse(UpdateApk.Primary.accepts(apk(setOf("arm64-v8a")), extract = true))
     }
 
+    @Test fun armv7HardFloatIsIncompatibleEvenInsideAnOtherwiseCompleteUniversalApk() {
+        fun withFlags(flags: Int) = apk { abi, name ->
+            header(abi).also {
+                if (abi == "armeabi-v7a" && name == "vosk")
+                    ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putInt(36, flags)
+            }
+        }
+        for (flags in listOf(0x05000400, 0x05000600)) {
+            val bad = withFlags(flags)
+            assertFalse(UpdateApk.Primary.accepts(bad, extract = true))
+            assertNull(installedUpdateApk(bad, "/lib/arm", arrayOf("armeabi-v7a"), false, true))
+        }
+        assertTrue(UpdateApk.Primary.accepts(withFlags(0x05000200), extract = true))
+    }
+
     @Test fun damagedMissingAndMislabeledLibrariesNeverQualify() {
         assertFalse(UpdateApk.Primary.accepts(temp.newFile(), extract = true))
         assertFalse(UpdateApk.Primary.accepts(apk(emptySet()), extract = true))
