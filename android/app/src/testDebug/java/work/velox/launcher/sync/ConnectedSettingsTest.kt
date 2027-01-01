@@ -2,9 +2,11 @@ package work.velox.launcher.sync
 
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Looper
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
@@ -122,10 +124,27 @@ class ConnectedSettingsTest {
         node.assertIsDisplayed().assertIsEnabled().performClick()
     }
 
-    private fun settings(tool: String) {
+    private fun openSettings() {
         tap("Settings")
-        awaitPanel { panel.onNodeWithText("Done").isDisplayed() }
+        // Advance Android's paused main looper as well as Compose while the
+        // dashboard collects the new page. Never send a second tap.
+        awaitPanel {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+            panel.onNodeWithText("Done").isDisplayed()
+        }
+    }
+
+    private fun settings(tool: String) {
+        openSettings()
         tap(tool)
+    }
+
+    private fun reconnectInSettings() {
+        // The approved upload already satisfies reconnect's queue condition.
+        // Validate only after this visit can receive settings, before the first poll.
+        openSettings()
+        awaitPanel { panel.runOnUiThread { cockpit.receiveAllowed() } }
+        validateNetwork()
     }
 
     private fun allow(kind: Category) {
@@ -249,8 +268,7 @@ class ConnectedSettingsTest {
             fullSetting(request, 4L, value)
         }
         try {
-            reconnect()
-            tap("Settings")
+            reconnectInSettings()
             awaitPanel { started.count == 0L }
             tap("Speed in km/h")
             awaitPanel { layout.miles && cockpit.pendingLayoutSaves == 0 }
@@ -338,8 +356,7 @@ class ConnectedSettingsTest {
         }
         remote.revisions = { SyncReply(200, JSONObject().put("appearance", "4")) }
         try {
-            reconnect()
-            tap("Settings")
+            reconnectInSettings()
             awaitPanel { started.count == 0L }
             interrupt()
         } finally {
@@ -402,8 +419,7 @@ class ConnectedSettingsTest {
         remote.pull = { fullSetting(it, 5L, null) }
         remote.revisions = { SyncReply(200, JSONObject().put("appearance", "5")) }
         panel.runOnUiThread { panel.activity.onWindowFocusChanged(true) }
-        reconnect()
-        tap("Settings")
+        reconnectInSettings()
         awaitPanel { visible("New appearance") && requests.count { it == "POST sync/pull" } == 2 }
         val checks = requests.count { it == "GET sync/revisions" }
         awaitPanel {

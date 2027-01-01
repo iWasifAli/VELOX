@@ -71,6 +71,8 @@ From `android/`, run the [Compose journey](app/src/testDebug/java/work/velox/lau
 
 The eleven scenarios run on simulated Android 10 and 15 at 1024 × 600. They exercise the activity, driver switcher, local preferences, backup screen and Android network callback. The test supplies a temporary registration, an in-memory backup store and a simulated server. No real account or API origin is needed.
 
+For cases that interrupt a download, open Settings once and wait until Done is visible and the panel can receive settings before simulating a validated network. Wait for the server to receive the pull before interrupting it. A previously approved upload can already leave the queue empty, so an empty queue alone cannot establish that this download started.
+
 - Cancel incoming appearance once and then approve it. Apply a newer copy in Settings without echoing an upload.
 - Interrupt the receipt for a new theme after Android saves it. Switch to Guest and back, then select the original theme offline. Verify that reconnecting keeps both versions for review and that choosing a cloud version does not change the cockpit until restore.
 - Approve only incoming driving controls. Check speed units, driver side, all eight mirrored dock buttons and a pinned app. Confirm that sending stays off.
