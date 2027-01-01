@@ -6,6 +6,7 @@ import { previewFor, previewNotice } from './previewFixture'
 import { parkedSteps, publishedPreview } from './parkedSteps'
 import { parkedPreview } from '../src/parkedPreview'
 import { limits } from './usageFixture'
+import { settings } from './settingsFixture'
 import QRCode from 'qrcode'
 import { baseURL, fixture } from './environment'
 
@@ -53,7 +54,7 @@ async function mock(route: Route, server: MockServer, unexpected: string[]) {
         refresh_token: 'fixture-refresh',
         expires_in: 3600,
         token_type: 'bearer',
-        user: other ? { id: 'other', email: secondEmail } : { id: 'driver-id', email },
+        user: other ? { id: 'other', email: secondEmail } : { id: settings.accountId, email },
       })
     }
     if (path === '/auth/v1/logout') return reply(204)
@@ -700,7 +701,7 @@ test('privacy download includes every section and never saves bearer credentials
     const section = sections[count++]
     const next = count === sections.length ? null : { section: sections[count], offset: 0, revision: 9 }
     await route.fulfill({ headers, json: {
-      accountId: 'driver-id', email, section, entries: [{ record: count }], next,
+      accountId: settings.accountId, email, section, entries: [{ record: count }], next,
     } })
   })
   await privacy(page)
@@ -802,6 +803,124 @@ test('account deletion needs exact confirmation and clears the tab only after ac
   expect(logouts).toEqual([{
     scope: 'global', bearer: 'Bearer ' + accessToken, key: fixture.VITE_SUPABASE_PUBLISHABLE_KEY,
   }])
+})
+
+const settingsUrl = account + '/settings'
+async function openSettings(page: Page) {
+  await page.goto('/account')
+  const toggle = page.getByRole('button', { name: 'Cockpit settings' })
+  await expect(page.getByLabel('Email address')).toBeVisible()
+  await expect(toggle).toHaveCount(0)
+  await requestCode(page)
+  await verifyCode(page)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await toggle.press('Enter')
+  return page.getByRole('region', { name: 'Cockpit settings' })
+}
+
+test('cockpit settings show retained copies, permissions, conflicts and dock order on small screens', async ({ page }) => {
+  await page.route(settingsUrl, route => {
+    expect(route.request().method()).toBe('GET')
+    expect(route.request().headers().authorization).toBe('Bearer ' + accessToken)
+    expect(route.request().headers().cookie).toBeUndefined()
+    return route.fulfill({ headers, json: settings })
+  })
+  await page.setViewportSize({ width: 320, height: 568 })
+  const area = await openSettings(page)
+  const appearance = area.getByRole('group', { name: 'Appearance' })
+  const controls = area.getByRole('group', { name: 'Driving controls' })
+  for (const text of ['No panels enabled', 'Revision ' + settings.appearance.revision, 'Elegant',
+    'Night mode', '85% brightness', 'Competing version 1', 'Sport', 'Competing version 2', 'Deleted'])
+    await expect(appearance).toContainText(text)
+  for (const text of ['2 panels enabled', 'Miles', 'Right-hand drive'])
+    await expect(controls).toContainText(text)
+  await expect(controls.getByRole('listitem')).toHaveText(settings.controls.value.order)
+  await expect(area).toContainText('Restore on this panel')
+  await expect(area.getByRole('button')).toHaveCount(2)
+  for (const size of [{ width: 320, height: 568 }, { width: 640, height: 320 }]) {
+    await page.setViewportSize(size)
+    await expect(area.getByRole('button', { name: 'Refresh settings' })).toBeEnabled()
+    expect(await area.evaluate(el => el.scrollWidth <= el.clientWidth &&
+      document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+})
+
+test('cockpit settings refresh while open, distinguish deleted and missing copies, and close when hidden', async ({ page }) => {
+  await page.clock.install()
+  let calls = 0
+  const empty = { enabledPanels: 1, revision: null, value: null, alternatives: [] }
+  await page.route(settingsUrl, route => route.fulfill({ headers, json: ++calls === 1 ? settings :
+    { ...settings, appearance: empty, controls: { ...empty, revision: '15' } } }))
+  const area = await openSettings(page)
+  await expect(area).toContainText('Elegant')
+  await page.clock.fastForward(15_100)
+  const appearance = area.getByRole('group', { name: 'Appearance' })
+  await expect(appearance).toContainText('No cloud copy yet')
+  await expect(appearance).toContainText('1 panel enabled')
+  await expect(area.getByRole('group', { name: 'Driving controls' })).toContainText('Deleted')
+  await expect(area).not.toContainText('Elegant')
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(area.getByRole('group')).toHaveCount(0)
+  await page.clock.fastForward(31_000)
+  expect(calls).toBe(2)
+})
+
+test('cockpit settings clear failed, malformed and wrong-owner responses and allow manual recovery', async ({ page }) => {
+  let calls = 0
+  await page.route(settingsUrl, route => {
+    switch (++calls) {
+      case 2: return route.abort()
+      case 3: return route.fulfill({ headers, json: { ...settings, scenes: [] } })
+      case 4: return route.fulfill({ headers, json: { ...settings, accountId: '85ef567f-9357-4536-8b6c-7bf771a7e244' } })
+      case 5: return route.fulfill({ headers, status: 401 })
+      default: return route.fulfill({ headers, json: settings })
+    }
+  })
+  const area = await openSettings(page)
+  await expect(area).toContainText('Elegant')
+  const refresh = area.getByRole('button', { name: 'Refresh settings' })
+  for (const text of ['unavailable', 'unavailable', 'sign in again', 'sign in again']) {
+    await refresh.click()
+    await expect(area.getByRole('alert')).toContainText(text)
+    await expect(area.getByRole('group')).toHaveCount(0)
+  }
+  await refresh.click()
+  await expect(area).toContainText('Elegant')
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page).toHaveURL(baseURL + '/login')
+  await expect(area).toHaveCount(0)
+})
+
+test('cockpit settings discard a pending response if the active driver changes', async ({ page }) => {
+  await page.route(settingsUrl, async route => {
+    await page.evaluate(() => {
+      const session = JSON.parse(sessionStorage.getItem('velox.session')!)
+      session.user.id = 'other'
+      sessionStorage.setItem('velox.session', JSON.stringify(session))
+    })
+    await route.fulfill({ headers, json: settings })
+  })
+  const area = await openSettings(page)
+  await expect(area.getByRole('alert')).toContainText('sign in again')
+  await expect(area.getByRole('group')).toHaveCount(0)
+})
+
+test('cockpit settings use the renewed session without reopening or losing focus', async ({ page }) => {
+  await observeAuth(page)
+  await page.route(settingsUrl, route => {
+    const renewed = route.request().headers().authorization === 'Bearer ' + accessToken + '-rotated'
+    return route.fulfill({ headers, json: renewed
+      ? { ...settings, controls: { ...settings.controls, enabledPanels: 1 } }
+      : settings })
+  })
+  const area = await openSettings(page)
+  await expect(area).toContainText('2 panels enabled')
+  await page.keyboard.press('Tab')
+  const refresh = area.getByRole('button', { name: 'Refresh settings' })
+  await expect(refresh).toBeFocused()
+  await rotate(page)
+  await expect(area).toContainText('1 panel enabled')
+  await expect(refresh).toBeFocused()
 })
 
 const usage = fixture.VITE_API_ORIGIN + '/v1/usage'

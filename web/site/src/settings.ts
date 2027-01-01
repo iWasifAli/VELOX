@@ -1,0 +1,35 @@
+import { z } from 'zod'
+
+const appearance = z.strictObject({
+  theme: z.enum(['Modern', 'Clean', 'Futuristic', 'Elegant', 'Simple', 'Sport']),
+  light: z.enum(['System', 'Day', 'Night']),
+  brightness: z.literal([50, 70, 85, 100]).optional(),
+})
+
+const dock = z.enum(['Voice', 'Home', 'Maps', 'Softer', 'Louder', 'Mute', 'Play', 'Next'])
+const controls = z.strictObject({
+  miles: z.boolean(),
+  rightDriver: z.boolean(),
+  order: z.array(dock).length(dock.options.length).refine(items => new Set(items).size === items.length),
+})
+
+// Revisions can exceed JavaScript's safe integer range. Keep the exact decimal string.
+const revision = z.string().regex(/^[1-9]\d{0,18}$/)
+  .refine(n => n.length < 19 || n <= '9223372036854775807')
+
+function copy<T extends typeof appearance | typeof controls>(value: T) {
+  return z.strictObject({
+    enabledPanels: z.int().nonnegative(),
+    revision: revision.nullable(),
+    value: value.nullable(),
+    alternatives: z.array(value.nullable()).max(4),
+  }).refine(row => row.revision !== null || (row.value === null && row.alternatives.length === 0))
+}
+
+export const cockpitSettings = z.strictObject({
+  accountId: z.uuid(),
+  appearance: copy(appearance),
+  controls: copy(controls),
+})
+
+export type CockpitSettings = z.infer<typeof cockpitSettings>

@@ -117,14 +117,52 @@ try {
   await panel(host + '/songs/' + queued[0].id, 204, { status: 'queued' })
   await button(passenger, 'Queued First title').waitFor()
 
-  stage = 'revoking the panel and closing guest access'
+  stage = 'reviewing a panel backup in the signed-in browser'
   await driver.goto(site + '/account')
+  await button(driver, 'Cockpit settings').click()
+  const settings = driver.getByRole('region', { name: 'Cockpit settings' })
+  const appearance = settings.getByRole('group', { name: 'Appearance' })
+  const controls = settings.getByRole('group', { name: 'Driving controls' })
+  await appearance.getByText('No panels enabled').waitFor()
+  assert.ok((await settings.innerText()).includes('Preview local backup'))
+  assert.equal(await settings.getByText('Restore on this panel').count(), 0)
+  const grant = await panel('sync/consent', 200, {
+    category: 'appearance', version: 0, enabled: true, erase: false,
+  })
+  const change = {
+    category: 'appearance', recordId: 'default', version: grant.version,
+    baseRevision: 0, mutationId: crypto.randomUUID(), resolve: false,
+    value: { theme: 'Elegant', light: 'Night', brightness: 85 },
+  }
+  const saved = await panel('sync', 200, change)
+  assert.equal(saved.status, 'complete')
+  await button(settings, 'Refresh settings').click()
+  await appearance.getByText('1 panel enabled').waitFor()
+  await appearance.getByText('Elegant').waitFor()
+  await settings.getByText('Restore on this panel').waitFor()
+  assert.ok((await appearance.innerText()).includes('Revision ' + saved.revision))
+  await controls.getByText('No panels enabled').waitFor()
+
+  stage = 'receiving a competing offline version without a browser write'
+  const conflict = await panel('sync', 200, {
+    ...change, mutationId: crypto.randomUUID(), value: { theme: 'Sport', light: 'Day' },
+  })
+  assert.equal(conflict.status, 'conflict')
+  await appearance.getByText('Sport').waitFor()
+  await appearance.getByText('Elegant').waitFor()
+
+  stage = 'revoking the panel and closing guest access'
   await button(driver, 'Linked panels').click()
   await button(driver, /Revoke Test panel/).click()
   await button(driver, 'Revoke access').click()
   await driver.getByText(/Access revoked/).waitFor()
   stage = 'checking revoked panel credentials'
   await panel(host, 401)
+  await panel('sync', 401)
+  await button(settings, 'Refresh settings').click()
+  await appearance.getByText('No panels enabled').waitFor()
+  await appearance.getByText('Elegant').waitFor()
+  await appearance.getByText('Sport').waitFor()
   stage = 'checking that a guest loses access'
   await passenger.getByText('Session closed').waitFor()
   assert.equal(await passenger.getByText('First title').count(), 0)

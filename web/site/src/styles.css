@@ -1807,6 +1807,48 @@ select {
 .allowance-head b {
   color: var(--state);
 }
+.settings-version {
+  padding-top: 4px;
+}
+.settings-version small {
+  margin: 0 0 4px;
+  color: var(--accent);
+}
+.settings-version + .settings-version {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.settings-version + .settings-version small {
+  color: #ffd185;
+}
+.settings-look {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.settings-look svg {
+  flex: none;
+  color: var(--accent);
+}
+.settings-dock {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 4px;
+  margin-top: 16px;
+}
+.settings-dock li {
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+}
+.settings-dock svg {
+  color: var(--accent);
+}
 .allowance progress {
   appearance: none;
   accent-color: var(--state);

@@ -1,0 +1,32 @@
+import { expect, it } from 'vitest'
+import { settings } from '../tests/settingsFixture'
+import { cockpitSettings } from './settings'
+
+it('keeps exact cloud revisions, retained copies and up to four competing versions', () => {
+  const change = { ...settings.controls.value, miles: false, rightDriver: false }
+  const controls = { ...settings.controls, value: null, alternatives: [change] }
+  const appearance = {
+    ...settings.appearance, alternatives: [...settings.appearance.alternatives,
+      { theme: 'Clean', light: 'Day', brightness: 50 }, { theme: 'Simple', light: 'Night', brightness: 100 }],
+  }
+  const response = { ...settings, appearance, controls }
+  expect(cockpitSettings.parse(response)).toEqual(response)
+})
+
+it('rejects impossible copies, unknown fields, invalid revisions and incorrect dock layouts', () => {
+  const { appearance, controls } = settings
+  for (const patch of [
+    { accountId: 'driver' }, { tracks: [] }, { controls: null },
+    ...[0, '0', '01', '-1', '9223372036854775808', '1.5', null].map(revision =>
+      ({ controls: { ...controls, revision } })),
+    ...[-1, 0.5, '1'].map(enabledPanels => ({ controls: { ...controls, enabledPanels } })),
+    { appearance: { ...appearance, revision: null, value: null } },
+    { appearance: { ...appearance, alternatives: Array(5).fill(null) } },
+    { appearance: { ...appearance, private: true } },
+    ...[{ theme: 'Custom' }, { light: 'Noon' }, { brightness: 84 }, { brightness: null }, { key: true }]
+      .map(extra => ({ appearance: { ...appearance, alternatives: [{ ...appearance.value, ...extra }] } })),
+    ...[{ miles: 0 }, { rightDriver: null }, { order: controls.value.order.slice(1) },
+      { order: Array(8).fill('Voice') }, { order: [...controls.value.order.slice(1), 'App'] }]
+      .map(extra => ({ controls: { ...controls, value: { ...controls.value, ...extra } } })),
+  ]) expect(cockpitSettings.safeParse({ ...settings, ...patch }).success).toBe(false)
+})

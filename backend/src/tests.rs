@@ -243,6 +243,10 @@ mod postgres {
     async fn browser_pairing_and_guest_revocation(db: PgPool) {
         let root = std::env::var("VELOX_TEST_SITE").unwrap();
         let (api, jwt) = setup(&db).await;
+        sqlx::query("UPDATE velox.policies SET paused=false,allowance=1 WHERE service='storage'")
+            .execute(&db)
+            .await
+            .unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = tokio::spawn(async move { axum::serve(listener, api).await.unwrap() });
