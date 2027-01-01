@@ -3,6 +3,13 @@ package work.velox.launcher
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.PowerManager
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.lifecycle.ViewModelProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import work.velox.launcher.profile.DriverHost
 import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -29,12 +36,12 @@ class CockpitDesignTest {
     }
     @get:Rule(order = 2) val panel = createAndroidComposeRule<MainActivity>()
 
-    private fun capture(page: String) {
+    private fun capture(page: String): Bitmap {
         if (page != "settings") {
             panel.waitUntil(15_000) { panel.onAllNodesWithTag("poster-civic-x", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         }
         panel.waitForIdle()
-        panel.runOnIdle {
+        return panel.runOnIdle {
             val root = panel.activity.window.decorView
             val image = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             root.draw(Canvas(image))
@@ -42,7 +49,45 @@ class CockpitDesignTest {
                 parentFile!!.mkdirs()
                 outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
+            image
         }
+    }
+
+    @Test fun openingLightKeepsTheDialAndDockLive() {
+        val activity = panel.activity
+        val host = panel.runOnIdle { ViewModelProvider(activity)[DriverHost::class.java] }
+        panel.waitUntil(15_000) { !host.busy && host.cockpit.screen.value.unlocked }
+        val fraction = mutableFloatStateOf(0f)
+        val opening = OpeningLight(fraction)
+        panel.runOnIdle {
+            activity.setContent {
+                val cockpit = host.cockpit
+                Dashboard(cockpit.screen.collectAsState().value, cockpit, {}, {}, {}, opening = opening)
+            }
+        }
+        val controls = listOf("Voice command", "Home", "Maps", "Lower media volume",
+            "Raise media volume", "Mute media", "Play media", "Next track")
+        fun dock() = controls.map {
+            panel.onNodeWithContentDescription(it).assertIsDisplayed().assertHasClickAction()
+                .fetchSemanticsNode().boundsInRoot
+        }
+        val targets = dock()
+        fun frame(ms: Long): Bitmap {
+            panel.runOnIdle { fraction.floatValue = openingFraction(ms) }
+            val image = capture("opening-$ms")
+            panel.onNodeWithContentDescription("Speed unavailable").assertIsDisplayed()
+            assertEquals(targets, dock())
+            return Bitmap.createBitmap(image, image.width / 2, image.height / 4,
+                image.width * 2 / 5, image.height / 4)
+        }
+        val first = frame(180)
+        val shine = frame(480)
+        val car = frame(1_680)
+        assertFalse(first.sameAs(shine))
+        assertFalse(shine.sameAs(car))
+        panel.runOnIdle { fraction.floatValue = .24f }
+        panel.onNodeWithText("Settings").performClick()
+        panel.onNodeWithText("Done").assertIsDisplayed()
     }
 
     @Test fun homeHasDirectDesignAndGarageShortcutsWithoutADeviceLocation() {

@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
@@ -114,9 +115,11 @@ private fun Theme.numerals() = when (this) {
 }
 
 // Static geometry, lettering and glass highlights are cached at the actual panel size.
-// The readout updates directly. Only the short arc transition schedules extra draws.
+// The readout updates directly. Welcome light stays outside the measured arc.
 @Composable
-internal fun Speedometer(layout: Layout, motion: Motion, modifier: Modifier = Modifier) {
+internal fun Speedometer(
+    layout: Layout, motion: Motion, modifier: Modifier = Modifier, opening: OpeningLight? = null
+) {
     val c = MaterialTheme.colorScheme
     val theme = layout.theme
     val scale = if (layout.miles) DialScale.Imperial else DialScale.Metric
@@ -150,6 +153,10 @@ internal fun Speedometer(layout: Layout, motion: Motion, modifier: Modifier = Mo
         val bezel = Brush.linearGradient(
             listOf(blue, light, lerp(light, ink, .55f), light, blue),
             origin - Offset(r, 0f), origin + Offset(r, 0f)
+        )
+        val glint = if (!radial || opening == null) null else Brush.sweepGradient(
+            0f to Color.Transparent, .065f to light, .083f to ink, .10f to light,
+            .18f to Color.Transparent, 1f to Color.Transparent, center = origin
         )
         val glass = Brush.radialGradient(
             0f to c.background, .52f to lerp(c.background, blue, .075f),
@@ -208,6 +215,14 @@ internal fun Speedometer(layout: Layout, motion: Motion, modifier: Modifier = Mo
                 drawCircle(blue.copy(.08f), r, style = outerGlow)
                 drawCircle(blue.copy(.2f), r, style = innerGlow)
                 drawCircle(bezel, r, style = rim)
+                if (glint != null && opening != null) {
+                    val t = opening.fraction.value
+                    val shine = t.phase(.22f, .45f) * (1f - t.phase(.62f, .91f))
+                    rotate(155f + 155f * t.phase(.19f, .92f), origin) {
+                        drawCircle(glint, r, style = innerGlow, alpha = .4f * shine)
+                        drawCircle(glint, r, style = rim, alpha = shine)
+                    }
+                }
                 drawCircle(soft.copy(.38f), radius, style = fine)
                 drawCircle(light.copy(.23f), r * if (labeled) .59f else .76f, style = fine)
                 drawArc(blue.copy(.23f), 135f, 270f, false, top, arc, style = track)

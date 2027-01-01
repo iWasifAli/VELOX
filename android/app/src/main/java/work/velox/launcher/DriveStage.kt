@@ -97,7 +97,7 @@ internal fun Modifier.studioGrid(layout: Layout, speedMps: Float? = null): Modif
 }
 
 @Composable
-internal fun Instruments(s: Screen, cockpit: Cockpit, orb: OrbFrame?) {
+internal fun Instruments(s: Screen, cockpit: Cockpit, orb: OrbFrame?, opening: OpeningLight? = null) {
     val c = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 480.dp && maxWidth > maxHeight
@@ -116,7 +116,7 @@ internal fun Instruments(s: Screen, cockpit: Cockpit, orb: OrbFrame?) {
                 Column(Modifier.fillMaxHeight().fillMaxWidth(dialWidth)
                     .align(if (right) Alignment.CenterEnd else Alignment.CenterStart),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Speedometer(s.layout, s.motion, Modifier.weight(1f).fillMaxWidth())
+                    Speedometer(s.layout, s.motion, Modifier.weight(1f).fillMaxWidth(), opening)
                     if (showGps) Gps(s, cockpit)
                 }
                 if (wide) {
@@ -129,7 +129,7 @@ internal fun Instruments(s: Screen, cockpit: Cockpit, orb: OrbFrame?) {
                             car != null && s.catalog != null && vehicleFits ->
                                 HomeVehicle(car, s.catalog, Modifier.weight(1f),
                                     live = s.liveHome && !s.layout.reducedMotion && !s.listening && !s.audioBusy,
-                                    speedMps = roll, example = s.displayCar == null,
+                                    speedMps = roll, example = s.displayCar == null, opening = opening,
                                     onFailure = cockpit::recordPerformanceFailure)
                             s.unlocked -> {
                                 Text(s.layout.theme.name, color = c.secondary, fontSize = 18.sp,

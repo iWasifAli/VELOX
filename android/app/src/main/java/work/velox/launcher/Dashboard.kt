@@ -66,13 +66,14 @@ private fun cloudHint(s: Screen, cockpit: Cockpit): String? {
 }
 
 @Composable
-fun Dashboard(
+internal fun Dashboard(
     s: Screen,
     cockpit: Cockpit,
     requestLocation: () -> Unit,
     requestVoice: () -> Unit,
     pickMusic: () -> Unit,
-    pickDiagnosticExport: () -> Unit = {}
+    pickDiagnosticExport: () -> Unit = {},
+    opening: OpeningLight? = null
 ) {
     val pickSpeech = work.velox.launcher.voice.rememberSpeechPicker(cockpit)
     val backupHint = cloudHint(s, cockpit)
@@ -129,7 +130,7 @@ fun Dashboard(
                             review != null && s.unlocked && !s.audioBusy ->
                                 PermissionCard(review.preview.message, review.disclosure, "Send",
                                     true, { cockpit.sendApp(review) }, cockpit::cancelVoice)
-                            else -> Instruments(s, cockpit, orb)
+                            else -> Instruments(s, cockpit, orb, opening)
                         }
                         Page.Route -> work.velox.launcher.navigation.RoutePage(cockpit, s.layout.miles)
                         Page.Regions -> work.velox.launcher.navigation.RegionPage(cockpit)

@@ -51,7 +51,10 @@ class DashboardJourneyTest {
         val keyguard = panel.activity.getSystemService(KeyguardManager::class.java)!!
         val shadow = shadowOf(keyguard)
         panel.onNodeWithText("Settings").performClick()
-        panel.onNodeWithText("Done").assertIsDisplayed()
+        // The initial driver load can replace the Guest subtree between the tap and
+        // the Settings frame. Start the lock test once the editor is visible.
+        val done = panel.onNodeWithText("Done")
+        panel.waitUntil(2_000) { done.isDisplayed() }
         panel.runOnUiThread { shadow.setIsDeviceLocked(true) }
         // The cockpit polls the keyguard every 250 ms on Dispatchers.Main.
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))

@@ -15,9 +15,9 @@ Six dashboard themes · Eight one-touch controls · A 3D garage for cars on Paki
 
 [**Download preview**](https://velox-sepia-pi.vercel.app/download) · [**Watch demos**](#video-demos) · [Themes](#six-dashboard-themes-day-and-night) · [Garage](#pakistan-vehicle-catalog) · [Quick start](#quick-start) · [Spec Kit](#product-specifications) · [Handoff](handoff.md)
 
-<a href="docs/media/panel-restore.mp4"><img src="docs/media/android-cockpit.png" width="100%" alt="VELOX Modern Night on a simulated Android 10 screen with a Civic X reference image, an unavailable GPS speed and eight dock controls. Open the Android restore video."></a>
+<a href="docs/media/cockpit-opening.mp4"><img src="docs/media/android-cockpit.png" width="100%" alt="VELOX Modern Night on a simulated Android 10 screen with a Civic X reference image, an unavailable GPS speed and eight dock controls. Open the startup video."></a>
 
-[**▶ Watch a theme restore**](docs/media/panel-restore.mp4) · [**Take the full tour**](docs/media/velox-tour.mp4) · [**Visit VELOX**](https://velox-sepia-pi.vercel.app/)
+[**▶ Watch the cockpit open**](docs/media/cockpit-opening.mp4) · [**Take the full tour**](docs/media/velox-tour.mp4) · [**Visit VELOX**](https://velox-sepia-pi.vercel.app/)
 
 </div>
 
@@ -36,6 +36,8 @@ Open VELOX from Apps on the panel’s existing Android system. Start with a loca
 The main image shows the native Android 10 dashboard on a simulated 1280 × 720 panel. The Civic X uses its reference image. Compatible panels can render the selected car in 3D. The [cockpit walkthrough](docs/design/cockpit-flow.md) covers setup and the daily controls.
 
 ## Video demos
+
+[**▶ Cold start · 0:11**](docs/media/cockpit-opening.mp4) · A reflection crosses the emblem and the rim of the dial, then the light settles beneath the car. The 1.68-second sequence plays once at normal speed and once in slow motion. The dock stays in reach throughout. This simulated clip shows the development build with the VELOX mark.
 
 The short guides use captured screens, chapter markers and on-screen instructions. Select a preview to open the MP4. [Read all steps and recording details](docs/media/guides.md).
 

@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -35,6 +36,10 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import work.velox.launcher.Cockpit
+import work.velox.launcher.OpeningLight
+import work.velox.launcher.OpeningMark
+import work.velox.launcher.StudioLight
+import work.velox.launcher.vehicleLight
 import work.velox.launcher.Screen
 import java.io.IOException
 
@@ -106,9 +111,9 @@ private fun BoxScope.PlateInset(car: Choice) {
 }
 
 @Composable
-fun HomeVehicle(
+internal fun HomeVehicle(
     car: Choice, catalog: Catalog, modifier: Modifier, live: Boolean = false,
-    speedMps: Float? = null, example: Boolean = false, onFailure: () -> Unit = {}
+    speedMps: Float? = null, example: Boolean = false, opening: OpeningLight? = null, onFailure: () -> Unit = {}
 ) {
     val model = remember(car, catalog) { catalog.preview(car) }
     val colors = MaterialTheme.colorScheme
@@ -131,9 +136,16 @@ fun HomeVehicle(
                             Color.Transparent), center, size.width * .48f), size.width * .48f, center)
                     }
                 }) {
-                if (live) HomeStudio(model, car, speedMps, onFailure = onFailure) { ready = it }
-                if (!ready) Poster(model, car, small = this@BoxWithConstraints.maxWidth < 360.dp)
-                TextBadge(car)
+                if (opening != null) opening.StudioLight()
+                val reveal = if (opening == null) Modifier else Modifier.graphicsLayer {
+                    alpha = opening.fraction.value.vehicleLight
+                }
+                Box(Modifier.fillMaxSize().then(reveal)) {
+                    if (live) HomeStudio(model, car, speedMps, onFailure = onFailure) { ready = it }
+                    if (!ready) Poster(model, car, small = this@BoxWithConstraints.maxWidth < 360.dp)
+                    TextBadge(car)
+                }
+                if (opening != null) OpeningMark(opening)
             }
             if (showTitle) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

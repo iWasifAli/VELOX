@@ -4,6 +4,17 @@
 
 These silent walkthroughs use screens captured at each step. Chapter names and timings below match the MP4 files. Pause to inspect small text. Edits are paced for reading. The videos do not measure loading or response times.
 
+## Opening the cockpit
+
+[Watch the cold start](cockpit-opening.mp4) · 11 seconds
+
+| Time | Chapter | What happens |
+|---|---|---|
+| 0:00 | Opening at normal speed | A reflection crosses the VELOX mark and the dial rim. The car returns to full brightness. The dock stays in place. |
+| 0:04 | One-third speed replay | Watch the same light pass in slow motion. The speed display stays on the unavailable symbol. |
+
+The clip uses fixed-time frames of the native Android 10 dashboard in Robolectric with a still Civic X reference. The 1280 × 720 capture and timing strip form a 1280 × 800 H.264 video at 30 fps. It demonstrates the 1.68-second animation separately from startup eligibility, audio, 3D rendering and hardware performance. The development build uses the selected make’s emblem when available to the unlocked driver. This example shows the default mark.
+
 ## Check a saved APK
 
 [Watch the download check](check-apk.mp4) · 32 seconds
@@ -67,4 +78,4 @@ A 1280 × 720 Android 10 [Compose simulation](../../android/app/src/testDebug/ja
 
 The captions and screen sequences come from local tests. The [2 GB lab](../../tools/lab/README.md) separately checks signed emulator upgrades on Android 10 and 15. The README’s Elegant Day screenshot was taken on the Android 10 emulator after upgrading from alpha.4 to alpha.5. Live accounts, physical head units, vehicle signals and reverse camera behavior require separate checks.
 
-All three guides are 1600 × 900 H.264 video at 24 fps with embedded chapter markers. Screen content belongs to the development build. Vehicle artwork remains subject to [review](../../assets/vehicles/artwork.json). See `third-party/README.md` for font and trademark notices.
+The download, web settings and restore guides are 1600 × 900 H.264 video at 24 fps with embedded chapter markers. Screen content belongs to the development build. Vehicle artwork remains subject to [review](../../assets/vehicles/artwork.json). See `third-party/README.md` for font and trademark notices.

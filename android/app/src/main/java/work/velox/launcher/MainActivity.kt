@@ -4,6 +4,10 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -21,6 +25,9 @@ import work.velox.launcher.updates.PanelUpdater
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
+    // One opportunity per process. Rotation, unlocking and returning from another app never replay it.
+    private companion object { var cold = true }
+    private var openingAt by mutableLongStateOf(-1L)
     private val drivers by viewModels<work.velox.launcher.profile.DriverHost>()
     private val cockpit get() = drivers.cockpit
     private var diagnosticExportCockpit: Cockpit? = null
@@ -64,6 +71,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (cold && savedInstanceState == null) openingAt = SystemClock.elapsedRealtime()
+        cold = false
         DiagnosticStorage.installCrashHandler(application)
         PanelUpdater.start(application)
         enableEdgeToEdge()
@@ -78,6 +87,8 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = screen.page != Page.Drive || screen.listening || online || selected.appReview != null) { selected.drive() }
                 Dashboard(
                     screen, selected,
+                    opening = if (openingAt < 0L) null else
+                        openingLight(openingAt, screen, selected, online) { openingAt = -1L },
                     requestLocation = {
                         selected.requestLocation {
                             location.launch(arrayOf(
@@ -130,7 +141,13 @@ class MainActivity : ComponentActivity() {
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
         handleVoiceKey(event) || super.onKeyUp(keyCode, event)
 
+    override fun onUserInteraction() {
+        openingAt = -1L
+        super.onUserInteraction()
+    }
+
     override fun onNewIntent(intent: Intent) {
+        openingAt = -1L
         super.onNewIntent(intent)
         cockpit.drive()
     }
@@ -142,8 +159,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) cockpit.pause()
-        else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) activate()
+        if (!hasFocus) {
+            openingAt = -1L
+            cockpit.pause()
+        } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) activate()
     }
 
     private fun activate() {
@@ -161,6 +180,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        openingAt = -1L
         cockpit.pause()
         super.onPause()
     }

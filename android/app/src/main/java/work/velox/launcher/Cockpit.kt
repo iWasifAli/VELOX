@@ -90,7 +90,8 @@ data class Screen(
     val wheelSaveFailed: Boolean = false,
     val liveHome: Boolean = false,
     val offerSetup: Boolean = false,
-    val reviewedFavorite: String? = null
+    val reviewedFavorite: String? = null,
+    val layoutLoaded: Boolean = false
 ) {
     val preferredMaps get() = applications.singleOrNull {
         it.navigator && !it.home && it.component == layout.navigator
@@ -193,7 +194,7 @@ class Cockpit internal constructor(
             preferences.callIndicator.collect { now = now.copy(callIndicator = it) }
         }
         viewModelScope.launch {
-            preferences.layouts.collect { now = now.copy(layout = it) }
+            preferences.layouts.collect { now = now.copy(layout = it, layoutLoaded = true) }
         }
         viewModelScope.launch {
             try {

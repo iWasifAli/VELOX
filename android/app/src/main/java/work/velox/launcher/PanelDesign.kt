@@ -27,10 +27,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // The two paths share the website wordmark's 54 × 40 coordinate system.
+internal const val VELOX_MARK = "M0 4h12L22 23 40 4h14L23 37h-6z"
+internal const val VELOX_INSET = "M18 4h15l-10 11z"
+
 @Composable
 internal fun Brand(compact: Boolean = false) {
-    val mark = remember { PathParser().parsePathString("M0 4h12L22 23 40 4h14L23 37h-6z").toPath() }
-    val inset = remember { PathParser().parsePathString("M18 4h15l-10 11z").toPath() }
+    val mark = remember { PathParser().parsePathString(VELOX_MARK).toPath() }
+    val inset = remember { PathParser().parsePathString(VELOX_INSET).toPath() }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Canvas(Modifier.size(if (compact) 27.dp else 36.dp, if (compact) 20.dp else 27.dp)) {
             val paint = Brush.linearGradient(listOf(Color(0xFF8BD9FF), Color(0xFF3264FF)))
