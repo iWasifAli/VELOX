@@ -40,7 +40,15 @@ The API accepts an explicit online `POST /v1/account/settings/edit` from the con
 
 The following endpoints use only the panel credential.
 
-All success responses are HTTP 200 JSON with caching disabled. Send JSON POST bodies and use no query string. All version, revision, cursor and timestamp fields are non-negative 64-bit integers. Clients should keep operation state by account, registration and category. Never follow an authentication failure by replaying old changes under another account.
+All success responses are HTTP 200 JSON with caching disabled. Send JSON POST bodies and use no query string. Version, revision, cursor and timestamp fields are non-negative signed 64-bit integers. The lightweight revision check uses decimal strings on the wire. Clients should keep operation state by account, registration and category. Never follow an authentication failure by replaying old changes under another account.
+
+### Check for newer settings
+
+`GET /v1/sync/revisions` takes the registered panel bearer without a browser Origin. The [response](../contracts/openapi/velox.yaml) contains at most the two portable setting revisions. A panel with just an appearance backup might receive `{"appearance":"9007199254740993"}`. Preserve the exact decimal text or parse to a positive signed 64-bit integer. No account is created, permission changed or daily write consumed.
+
+- The service checks enabled permissions for this registration and returns the current revision of each stored default record. A conflict and a recorded deletion also carry revisions. An erased category, a missing copy or a category without permission is omitted. An empty object is valid.
+- Treat a newer revision only as a reason to offer review. Before pulling, check the active driver, local consent and the current registration and permission version. A response can become stale. An absent key, a lost reply or an old server without this route cannot justify clearing queued edits, advancing a cursor or applying defaults.
+- Stop checking on authentication failure. Keep the existing manual restore and offline queue available under their normal safeguards. The current Android client still uses discovery and explicit review.
 
 ### Discover and consent
 

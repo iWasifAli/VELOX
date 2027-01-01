@@ -17,8 +17,33 @@ const DAILY_WRITES: i32 = 6000;
 pub fn routes() -> Router<App> {
     Router::new()
         .route("/v1/sync", get(info).post(change))
+        .route("/v1/sync/revisions", get(revisions))
         .route("/v1/sync/consent", post(consent))
         .route("/v1/sync/pull", post(pull))
+}
+
+// A panel can notice a change without discovering grants or reading any
+// values. Keep this read out of the account creation and write-lock path.
+async fn revisions(State(app): State<App>, headers: HeaderMap) -> Result<Json<Value>> {
+    let (mut tx, device, owner) = auth::device(&app, &headers).await?;
+    set_owner(&mut tx, owner).await?;
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT r.category, r.revision FROM velox.sync_records r
+         JOIN velox.sync_permissions p ON p.driver=r.driver AND p.category=r.category
+         JOIN velox.devices d ON d.id=p.device AND d.driver=p.driver
+         WHERE r.driver=$1 AND p.device=$2 AND p.enabled AND d.expires_at>statement_timestamp()
+           AND r.category IN ('appearance','controls') AND r.record_id='default'",
+    )
+    .bind(owner)
+    .bind(device)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let mut result = json!({});
+    for (category, revision) in rows {
+        result[category] = json!(revision.to_string());
+    }
+    Ok(Json(result))
 }
 
 #[derive(sqlx::FromRow)]

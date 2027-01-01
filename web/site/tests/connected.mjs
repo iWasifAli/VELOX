@@ -167,6 +167,7 @@ try {
   assert.ok((await appearance.innerText()).includes('Revision ' + revision))
 
   stage = 'retrieving the browser edit on the original panel'
+  assert.deepEqual(await panel('sync/revisions', 200), { appearance: String(revision) })
   const updated = await panel('sync/pull', 200, {
     category: change.category, version: grant.version, cursor: saved.revision,
   })
@@ -208,6 +209,9 @@ try {
   assert.ok(summary.includes('Right-hand drive') && summary.includes('Revision ' + controlsRevision))
 
   stage = 'retrieving the saved units, driver side and dock order on the panel'
+  assert.deepEqual(await panel('sync/revisions', 200), {
+    appearance: String(revision), controls: String(controlsRevision),
+  })
   const result = await panel('sync/pull', 200, {
     category: 'controls', version: controlsGrant.version, cursor: original.revision,
   })
@@ -284,6 +288,9 @@ try {
   await controls.getByText('Deleted').waitFor()
   assert.equal(await controls.getByRole('button').count(), 0)
   checkOneWrite(beforeDeletion, (await panel('sync', 200)).dailyWrites)
+  assert.deepEqual(await panel('sync/revisions', 200), {
+    appearance: String(later.revision), controls: String(later.revision + 1),
+  })
   const removed = await panel('sync/pull', 200, {
     category: 'controls', version: controlsGrant.version, cursor: deletion.revision,
   })
@@ -309,6 +316,7 @@ try {
   stage = 'checking revoked panel credentials'
   await panel(host, 401)
   await panel('sync', 401)
+  await panel('sync/revisions', 401)
   await button(settings, 'Refresh settings').click()
   await appearance.getByText('No panels enabled').waitFor()
   await appearance.getByText('Clean', { exact: true }).waitFor()

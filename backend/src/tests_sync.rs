@@ -78,6 +78,103 @@ async fn pull(api: &Router, key: &str, category: &str, version: i64, cursor: i64
 }
 
 const EDIT_SETTINGS: &str = "/v1/account/settings/edit";
+const REVISIONS: &str = "/v1/sync/revisions";
+
+async fn revisions(api: &Router, token: &str) -> Value {
+    let response = request(api, "GET", REVISIONS, token, Value::Null).await;
+    assert_eq!(response.status, 200);
+    response.body
+}
+
+#[sqlx::test(migrations = false)]
+async fn panel_revisions_expose_only_permitted_settings_and_never_enroll(db: PgPool) {
+    let (api, owner, jwt) = account(&db).await;
+    let (_, a) = panel(&db, owner).await;
+    let (id, b) = panel(&db, owner).await;
+    budget(&db).await;
+    assert_eq!(
+        request(&api, "GET", REVISIONS, &jwt, Value::Null)
+            .await
+            .status,
+        403
+    );
+    assert_eq!(revisions(&api, &a).await, json!({}));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM velox.sync_accounts")
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+        0
+    );
+
+    let grant = allow(&api, &a, "appearance").await;
+    assert_eq!(revisions(&api, &a).await, json!({}));
+    let first = write(&api, &a, appearance(grant, 0, "Elegant")).await;
+    assert_eq!(first.status, 200);
+    // Put the first write in yesterday's window. Revision reads must be free
+    // even when the driver's next two writes fall in a new UTC day.
+    let subject = hash(&format!("sync:{owner}"));
+    sqlx::query(
+        "UPDATE velox.counters SET resets_at=resets_at-interval '24 hours' WHERE subject=$1",
+    )
+    .bind(&subject)
+    .execute(&db)
+    .await
+    .unwrap();
+    assert_eq!(revisions(&api, &b).await, json!({}));
+    let second = allow(&api, &b, "appearance").await;
+    let controls = allow(&api, &b, "controls").await;
+    let dock = write(&api, &b, json!({"category":"controls","version":controls,
+        "recordId":"default","baseRevision":0,"mutationId":Uuid::new_v4(),"resolve":false,
+        "value":{"miles":false,"rightDriver":true,"order":["Home","Voice","Maps","Softer","Louder","Mute","Play","Next"]}})).await;
+    assert_eq!(dock.status, 200);
+    let edit = request(
+        &api,
+        "POST",
+        EDIT_SETTINGS,
+        &jwt,
+        json!({"expectedAccountId":owner,
+        "category":"appearance","revision":first.body["revision"].to_string(),"resolve":false,
+        "value":{"theme":"Clean","light":"Night"}}),
+    )
+    .await;
+    assert_eq!(edit.status, 200);
+    let only_look = json!({"appearance":edit.body["revision"]});
+    let only_dock = json!({"controls":dock.body["revision"].to_string()});
+    assert_eq!(revisions(&api, &a).await, only_look);
+    assert_eq!(
+        revisions(&api, &b).await,
+        json!({"appearance":only_look["appearance"],"controls":only_dock["controls"]})
+    );
+    let stop = json!({"category":"appearance","version":second,"enabled":false,"erase":false});
+    assert_eq!(
+        request(&api, "POST", "/v1/sync/consent", &b, stop)
+            .await
+            .status,
+        200
+    );
+    assert_eq!(revisions(&api, &b).await, only_dock);
+    assert_eq!(revisions(&api, &a).await, only_look);
+    let writes: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum(used),0)::bigint FROM velox.counters WHERE subject=$1",
+    )
+    .bind(subject)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(writes, 3);
+    sqlx::query("UPDATE velox.devices SET expires_at=now() WHERE id=$1")
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        request(&api, "GET", REVISIONS, &b, Value::Null)
+            .await
+            .status,
+        401
+    );
+}
 
 #[sqlx::test(migrations = false)]
 async fn web_edit_serializes_retries_and_preserves_offline_alternatives(db: PgPool) {
@@ -104,6 +201,10 @@ async fn web_edit_serializes_retries_and_preserves_offline_alternatives(db: PgPo
     assert_eq!(results, [200, 409]);
     let saved = if a.status == 200 { a } else { b };
     assert_eq!(saved.body, json!({"revision":"9007199254740994"}));
+    assert_eq!(
+        revisions(&api, &key).await,
+        json!({"appearance":"9007199254740994"})
+    );
     assert_eq!(send(edit.clone()).await.status, 409);
     let state = info(&api, &key).await;
     assert_eq!(state["dailyWrites"]["used"], 2);
@@ -113,6 +214,10 @@ async fn web_edit_serializes_retries_and_preserves_offline_alternatives(db: PgPo
 
     let late = write(&api, &key, appearance(grant, 0, "Sport")).await;
     assert_eq!(late.body["status"], "conflict");
+    assert_eq!(
+        revisions(&api, &key).await,
+        json!({"appearance":late.body["revision"].to_string()})
+    );
     edit["revision"] = json!(late.body["revision"].to_string());
     edit["value"]["theme"] = json!("Modern");
     assert_eq!(send(edit.clone()).await.status, 409);
@@ -344,6 +449,7 @@ async fn explicit_per_panel_consent_blocks_stale_transfers_and_cross_account_rea
     assert_eq!(info(&api, &outsider).await["dailyWrites"]["used"], 0);
     assert_eq!(info(&api, &b).await["dailyWrites"]["used"], 1);
     let permission = allow(&api, &outsider, "appearance").await;
+    assert_eq!(revisions(&api, &outsider).await, json!({}));
     assert_eq!(
         pull(&api, &outsider, "appearance", permission, 0)
             .await
@@ -372,6 +478,7 @@ async fn explicit_per_panel_consent_blocks_stale_transfers_and_cross_account_rea
         200
     );
     assert_eq!(pull(&api, &b, "appearance", second, 0).await.status, 403);
+    assert_eq!(revisions(&api, &b).await, json!({}));
     assert_eq!(
         write(&api, &b, appearance(second, 0, "Elegant"))
             .await
@@ -568,6 +675,7 @@ async fn paginated_data_validation_and_deleted_accounts_cannot_be_recreated(db: 
         assert_eq!(write(&api, &a, entry.clone()).await.status, 200);
     }
     let page = pull(&api, &a, "places", version, 0).await;
+    assert_eq!(revisions(&api, &a).await, json!({}));
     assert_eq!(page.body["records"].as_array().unwrap().len(), 16);
     assert_eq!(page.body["more"], true);
     let next = pull(

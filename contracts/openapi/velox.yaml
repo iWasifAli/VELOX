@@ -3,14 +3,52 @@ info:
   title: VELOX website and panel handoff
   version: 1.0.0-draft
   description: >
-    v1 HTTP contract for signed-in cockpit settings and the four
-    website requests that inspect and confirm a scan.
+    v1 HTTP contract for signed-in cockpit settings, the panel revision
+    check and the four website requests that inspect and confirm a scan.
     A successful guest request does not grant access to a catalog.
 servers:
   - url: /
 security:
   - driverBearer: []
 paths:
+  /v1/sync/revisions:
+    get:
+      operationId: readPanelSettingRevisions
+      summary: Check for newer portable settings on a registered panel
+      description: >
+        Accepts a panel bearer without an Origin header or query string.
+        Only enabled categories with a stored default record appear.
+        A conflict or recorded deletion has its own revision. An omitted
+        category never instructs a panel to delete or overwrite local data.
+        Use the normal consent and pull flow to review any change.
+      security:
+        - panelBearer: []
+      responses:
+        '200':
+          description: >
+            Exact revisions only. The empty object is valid. No device,
+            account, permission version, value or alternative is returned.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  appearance:
+                    $ref: '#/components/schemas/Revision'
+                  controls:
+                    $ref: '#/components/schemas/Revision'
+        '401':
+          description: Missing, expired or revoked panel credential. Stop checking.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/Failure'
   /v1/account/settings:
     get:
       operationId: readCockpitSettings
@@ -157,6 +195,10 @@ paths:
           $ref: '#/components/responses/Failure'
 components:
   securitySchemes:
+    panelBearer:
+      type: http
+      scheme: bearer
+      description: A registered panel credential kept on the device.
     driverBearer:
       type: http
       scheme: bearer
