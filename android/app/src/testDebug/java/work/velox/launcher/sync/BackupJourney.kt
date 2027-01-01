@@ -105,6 +105,14 @@ private class TestPanel(private val api: TestApi) : BackupStore, SyncTransport {
         return review(kind)
     }
 
+    suspend fun recordRestore(kind: Category, row: RemoteRecord, layout: Layout) {
+        val calls = requests
+        check(client.recordRestore(kind, row.revision, layout))
+        check(requests == calls)
+        val cache = Cache.read(kind, read(requireNotNull(binding(device)), kind))
+        check(cache.agreed?.revision == row.revision && cache.pendingCount == 0)
+    }
+
     suspend fun send(theme: Theme): CategoryState {
         val record = PortableSettings.appearance(Layout(theme = theme, light = LightMode.Day))
         return client.upload(category, listOf(record)).categories.getValue(category)
@@ -155,6 +163,7 @@ object BrowserRestore {
         check(panel.client.verifySetting(category, copy).loaded == category)
         val applied = PortableSettings.restoreLayout(category, local, checkNotNull(copy.value))
         check(applied == local.copy(theme = Theme.Clean, light = LightMode.Night, brightness = 85))
+        panel.recordRestore(category, copy, applied)
 
         panel.enable(Category.Controls)
         val controls = panel.reviewNew(Category.Controls)
@@ -164,6 +173,7 @@ object BrowserRestore {
         val restored = PortableSettings.restoreLayout(Category.Controls, left, checkNotNull(controls.value))
         val order = listOf(Dock.Home, Dock.Voice, Dock.Maps, Dock.Softer, Dock.Louder, Dock.Mute, Dock.Play, Dock.Next)
         check(restored == left.copy(miles = true, rightDriver = true, order = order))
+        panel.recordRestore(Category.Controls, controls, restored)
         check(restored.displayedDock() == order.reversed())
         check(restored.displayedDock(rows = 2) == listOf(
             Dock.Softer, Dock.Maps, Dock.Voice, Dock.Home, Dock.Next, Dock.Play, Dock.Mute, Dock.Louder
@@ -187,6 +197,10 @@ fun main() = runBlocking {
     first.loseNextReceipt = true
     check(first.send(Theme.Elegant).pending == 1 && !first.loseNextReceipt)
     val original = second.reviewNew()
+    check(second.client.verifySetting(category, original).loaded == category)
+    val applied = PortableSettings.restoreLayout(category, Layout(), original.value)
+    check(applied.theme == Theme.Elegant && applied.light == LightMode.Day)
+    second.recordRestore(category, original, applied)
     val charged = checkNotNull(second.client.refresh(second.device).dailyWrites)
     // The account window can roll over at midnight UTC during either transfer.
     check(charged.used == 1L || charged.resetAtMs > initial.resetAtMs && charged.used == 0L)

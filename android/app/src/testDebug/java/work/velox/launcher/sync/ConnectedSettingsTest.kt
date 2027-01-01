@@ -308,7 +308,7 @@ class ConnectedSettingsTest {
         assertTrue(layout.rightDriver)
         tap("Restore on this panel")
         tap("Confirm")
-        awaitPanel { !layout.rightDriver && !layout.miles }
+        awaitPanel { !layout.rightDriver && !layout.miles && stored.agreed?.revision == 6L }
         tap("Done")
         assertEquals(listOf(shortcut), layout.pins)
         assertEquals(0, stored.pendingCount)
@@ -346,6 +346,7 @@ class ConnectedSettingsTest {
         assertEquals(previous, layout)
         assertFalse(visible("Restore on this panel"))
         assertEquals(6L, stored.cursor)
+        assertNull(stored.agreed)
 
         // A second writer can commit a local edit while the final cloud read is in flight.
         tap("Review cloud copies")
@@ -360,6 +361,7 @@ class ConnectedSettingsTest {
         tap("Confirm")
         awaitPanel { visible("Settings changed on this panel. Review the copy again before restoring.") }
         awaitPanel { layout.theme == Theme.Clean }
+        assertNull(stored.agreed)
         assertFalse(visible("Restore on this panel"))
 
         // Review again. An empty incremental response is valid for review.
@@ -370,6 +372,7 @@ class ConnectedSettingsTest {
         tap("Restore on this panel")
         tap("Confirm")
         awaitPanel { layout.theme == Theme.Elegant && visible("Settings restored on this panel.") }
+        assertEquals(7L, stored.agreed?.revision)
         assertFalse(visible("Restore on this panel"))
         assertEquals(0, stored.pendingCount)
         assertTrue(remote.changes.isEmpty())

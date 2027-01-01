@@ -68,6 +68,8 @@ The reply contains the current `enabled` and `version`. Persist it before transf
 
 `POST /v1/sync` accepts one mutation. Use a new random UUID per intent. Persist the complete body before dispatch and retry the same operation after a lost response. An initial write uses base revision zero. Subsequent edits use the most recently reconciled record revision.
 
+For [automatic panel edits](../android/BACKUP.md#recovery-and-storage), an applied revision can differ from the newest record the panel has read. A retry can acknowledge an earlier local upload even after another device has edited the record. Preserve the newer record for review and use the receipt only for the values it acknowledged. A confirmed cloud resolution does not imply that the selected settings have been applied to a panel.
+
 ```json
 {
   "category":"appearance",

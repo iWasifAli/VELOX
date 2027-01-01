@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import work.velox.launcher.Layout
 import work.velox.launcher.link.LinkFailure
 import work.velox.launcher.link.LinkProblem
 import work.velox.launcher.scenes.LayoutChange
@@ -36,11 +37,18 @@ private fun equivalent(left: Any?, right: Any?): Boolean = when {
 internal fun RemoteRecord.includes(value: JSONObject?) =
     equivalent(this.value, value) || alternatives.any { equivalent(it, value) }
 
+// A restored deletion represents the category defaults on this panel.
+private fun RemoteRecord.matchesSetting(category: Category, layout: Layout) =
+    PortableSettings.unchanged(category, layout, PortableSettings.restoreLayout(category, layout, value))
+
+private fun JSONObject.uploadsSetting() = !flag("resolve") && !isNull("value")
+
 private fun Cache.resumable() = enabled && !blocked && pendingConsent == null && pendingCount > 0 &&
     mutations.none { it.flag("resolve") || it.isNull("value") } && records.values.none { it.alternatives.isNotEmpty() }
 
 private class Failure(val code: Int, val note: String, val resetAtMs: Long? = null) : Exception(note)
 private class Session(val binding: Binding, val cache: MutableMap<Category, Cache>) {
+    var verified: Cache? = null
     var localOnly = false
     var used = 0L
     var limit = 0L
@@ -107,6 +115,13 @@ class BackupClient internal constructor(
         return Cache.read(category, store.read(binding, category))
     }
 
+    // A withdrawn grant must not be reused if the protected reset failed.
+    // Retry deletion on the next read if storage is temporarily read-only.
+    private fun discardOrDefer(binding: Binding, category: Category) {
+        try { store.discard(binding, category) }
+        catch (_: Exception) { pendingDiscards.add(binding to category) }
+    }
+
     private fun open(binding: Binding) =
         Session(binding, Category.entries.associateWith { read(binding, it) }.toMutableMap())
 
@@ -133,18 +148,16 @@ class BackupClient internal constructor(
                         if (!cache.automatic) continue
                         val prior = cache.mutations.singleOrNull()
                         val record = cache.records["default"]
-                        // Viewing a newer cloud copy never rebases an outstanding write.
-                        // Without one, trust a known revision only if this panel started
-                        // with the same portable values. Otherwise let the server compare.
-                        val base = cache.edit?.baseRevision ?: prior?.count("baseRevision") ?: record?.takeIf {
-                            val before = if (category == Category.Appearance) PortableSettings.appearance(change.before)
-                                else PortableSettings.controls(change.before)
-                            equivalent(it.value, before.value)
-                        }?.revision ?: 0L
+                        // A review cannot rebase an edit, even if the two themes happen to match.
+                        val base = cache.edit?.baseRevision ?: prior?.takeIf { it.uploadsSetting() }?.count("baseRevision")
+                            ?: cache.agreed?.takeIf { it.matchesSetting(category, change.before) }?.revision ?: 0L
                         val value = requireNotNull(item.value)
                         val unchanged = if (prior != null)
                             (record == null || record.revision <= base) && equivalent(prior.valueOrNull(), value)
-                        else equivalent(record?.value, value)
+                        else equivalent(record?.value, value) || cache.agreed?.let {
+                            // Undoing an unsent edit to a restored reset must leave the cloud deletion intact.
+                            it.value == null && it.revision == base && it.matchesSetting(category, change.after)
+                        } == true
                         val edit = if (unchanged) null else SettingEdit(base, value)
                         if (epoch != generation.get()) return@withContext
                         currentCoroutineContext().ensureActive()
@@ -215,6 +228,7 @@ class BackupClient internal constructor(
                 store.write(s.binding, category, next.encode())
             } catch (_: Exception) {
                 session = null
+                if (!next.enabled && s.cache.getValue(category).enabled) discardOrDefer(s.binding, category)
                 throw IOException()
             }
             checkActive()
@@ -257,6 +271,7 @@ class BackupClient internal constructor(
             s.dailyWrites = info.optJSONObject("dailyWrites")?.let {
                 DailyWrites(it.count("used"), it.count("limit"), it.count("resetAtMs"))
             }
+            var resetFailed = false
             for (category in Category.entries) {
                 val flag = flags.getJSONObject(category.key)
                 val version = flag.count("version")
@@ -267,9 +282,15 @@ class BackupClient internal constructor(
                     // A grant may have committed just before its reply was lost.
                     // Keep a later local stop for manual retry against the live grant.
                     val stop = local.pendingConsent?.takeIf { granted && !it.enabled && !it.erase }
-                    save(s, category, Cache(version = version, pendingConsent = stop))
+                    try {
+                        save(s, category, Cache(version = version, pendingConsent = stop))
+                    } catch (_: IOException) {
+                        // Still invalidate the other categories in this response.
+                        resetFailed = true
+                    }
                 }
             }
+            if (resetFailed) throw IOException()
             checkActive()
             session = s
             return s
@@ -442,10 +463,16 @@ class BackupClient internal constructor(
                         val known = current.records[id]
                         val records = if (known != null && known.revision > revision) current.records else
                             current.records + (id to RemoteRecord(id, revision, body.valueOrNull()))
-                        // Only this panel's own acknowledged write can advance a waiting edit.
-                        // A pulled cloud revision must still produce a conflict.
-                        val edit = current.edit?.let { it.copy(baseRevision = maxOf(it.baseRevision, revision)) }
-                        save(s, category, current.copy(records = records, mutations = current.mutations.drop(1), edit = edit,
+                        // A resolution or cloud deletion never applies a setting on this panel.
+                        // A replay may acknowledge an older upload than the latest reviewed copy.
+                        val uploaded = category.supportsAutomatic && body.uploadsSetting()
+                        val edit = current.edit?.let {
+                            if (uploaded && revision > it.baseRevision) it.copy(baseRevision = revision) else it
+                        }
+                        val agreed = if (uploaded && revision > (current.agreed?.revision ?: 0L))
+                            RemoteRecord(id, revision, body.valueOrNull()) else current.agreed
+                        save(s, category, current.copy(records = records, mutations = current.mutations.drop(1),
+                            edit = edit, agreed = agreed,
                             blocked = false, failures = 0, retryAt = 0))
                     }
                     "conflict" -> {
@@ -634,8 +661,7 @@ class BackupClient internal constructor(
                             // The user explicitly discarded this category. A failed
                             // protected write must not leave its old uploads eligible.
                             session = null
-                            try { store.discard(current.binding, category) }
-                            catch (_: Exception) { pendingDiscards.add(current.binding to category) }
+                            discardOrDefer(current.binding, category)
                             false
                         }
                     }
@@ -686,10 +712,42 @@ class BackupClient internal constructor(
 
     internal suspend fun verifySetting(category: Category, reviewed: RemoteRecord) = run(category) { s ->
         if (s == null) return@run "Link this driver first."
+        s.verified = null
         if (!stillCurrent(s, category, reviewed))
             return@run "Cloud settings changed. Review the latest copy before restoring."
+        s.verified = s.cache.getValue(category)
         loaded = category
         "Cloud copy verified."
+    }
+
+    // The preference write is outside the backup lock. Consume only the verified
+    // snapshot in this session, and never overwrite a concurrent withdrawal or edit.
+    internal suspend fun recordRestore(category: Category, revision: Long, applied: Layout): Boolean {
+        val expected = session ?: return false
+        val epoch = generation.get()
+        return withContext(Dispatchers.IO) {
+            lock.withLock {
+                if (session !== expected || generation.get() != epoch) return@withLock false
+                val checked = expected.verified ?: return@withLock false
+                expected.verified = null
+                if (expected.cache[category] !== checked) return@withLock false
+                try {
+                    val binding = expected.binding
+                    if (store.binding(binding.device) != binding) return@withLock false
+                    val current = read(binding, category)
+                    val row = current.records["default"] ?: return@withLock false
+                    if (!current.enabled || current.version != checked.version || current.pendingCount != 0 ||
+                        row.revision != revision || row.revision != checked.records.getValue("default").revision ||
+                        row.alternatives.isNotEmpty() || !row.matchesSetting(category, applied)) return@withLock false
+                    Work(epoch).save(expected, category, current.copy(agreed = row))
+                    true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
     }
 
     suspend fun resolve(

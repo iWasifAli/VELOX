@@ -98,7 +98,9 @@ internal data class Cache(
     val retryAt: Long = 0,
     val pendingConsent: ConsentChange? = null,
     val automatic: Boolean = false,
-    val edit: SettingEdit? = null
+    val edit: SettingEdit? = null,
+    // The last applied setting or acknowledged local upload. A pull only changes records.
+    val agreed: RemoteRecord? = null
 ) {
     val pendingCount get() = mutations.size + if (edit == null) 0 else 1
     fun pendingValues(recordId: String? = null) = buildList {
@@ -116,6 +118,7 @@ internal data class Cache(
 
     fun encode(): String = JSONObject().put("version", version).put("enabled", enabled)
         .put("cursor", cursor).put("records", JSONArray(records.values.map { it.encode() }))
+        .put("agreed", agreed?.encode())
         .put("mutations", JSONArray(mutations)).put("blocked", blocked).put("failures", failures)
         .put("automatic", automatic).put("edit", edit?.let {
             JSONObject().put("baseRevision", it.baseRevision).put("value", it.value)
@@ -156,9 +159,15 @@ internal data class Cache(
                 validate(category, "default", value)
                 SettingEdit(it.count("baseRevision"), value)
             } else null
+            val agreed = if (json.has("agreed")) {
+                require(enabled && category.supportsAutomatic)
+                remote(category, json.getJSONObject("agreed")).also {
+                    require(it.alternatives.isEmpty() && it.revision <= records.single().revision)
+                }
+            } else null
             return Cache(version, enabled, json.count("cursor"), records.associateBy { it.id },
                 pending, json.flag("blocked"), json.count("failures", 8).toInt(), json.count("retryAt"), consent,
-                automatic, edit)
+                automatic, edit, agreed)
         }
     }
 }

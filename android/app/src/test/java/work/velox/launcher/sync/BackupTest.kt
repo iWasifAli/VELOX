@@ -334,8 +334,217 @@ class BackupTest {
         assertEquals(original, remote.changes[1].toString())
         val newer = remote.changes.last()
         assertEquals(10L, newer.getLong("baseRevision"))
+        assertEquals(10L, remote.saved().agreed?.revision)
+        assertEquals("Clean", remote.saved().agreed?.value?.getString("theme"))
+        assertEquals(11L, remote.saved().records.getValue("default").revision)
         assertEquals("Elegant", newer.getJSONObject("value").getString("theme"))
         assertNotEquals(remote.changes.first().getString("mutationId"), newer.getString("mutationId"))
+        assertTrue(restart.refresh(remote.device).category().blocked)
+    }
+
+    private fun Panel.saved(kind: Category = target) = Cache.read(kind, read(Binding(account, device), kind))
+
+    @Test fun restoredValuesAndExplicitResetsSurviveRestartAndASecondReview() = runBlocking {
+        for (kind in listOf(target, Category.Controls)) {
+            val same = Layout(theme = Theme.Elegant, miles = true, rightDriver = true)
+            val setting = if (kind == target) PortableSettings.appearance(same) else PortableSettings.controls(same)
+            for (value in listOf(setting.value, null)) {
+                val remote = Panel(kind)
+                val client = remote.connected()
+                client.enableAutomatic(kind)
+                remote.pull = { page(RemoteRecord("default", 7, value)) }
+                val row = client.pull(kind).categories.getValue(kind).records.single()
+                val local = PortableSettings.restoreLayout(kind, same, value)
+                assertFalse(client.recordRestore(kind, 7, local))
+                assertEquals(kind, client.verifySetting(kind, row).loaded)
+                assertNull(remote.saved(kind).agreed)
+                assertTrue(client.recordRestore(kind, 7, local))
+                assertFalse(client.recordRestore(kind, 7, local))
+                val agreed = requireNotNull(remote.saved(kind).agreed)
+                assertEquals(7L, agreed.revision)
+                assertEquals(value == null, agreed.value == null)
+
+                // Reviewing a later copy with the same content cannot advance the base.
+                remote.pull = { page(RemoteRecord("default", 9, value)) }
+                client.pull(kind)
+                client.detach()
+                val restart = remote.client()
+                val before = local.copy(pins = listOf("private"), reducedMotion = true)
+                val after = if (kind == target) before.copy(theme = Theme.Sport) else before.copy(miles = !before.miles)
+                restart.edited(remote, before, after)
+                val pending = remote.saved(kind)
+                assertEquals(7L, pending.edit?.baseRevision)
+                assertEquals(9L, pending.records.getValue("default").revision)
+                assertFalse(pending.encode().contains("private"))
+            }
+        }
+    }
+
+    @Test fun revertingAnOfflineEditAfterRestoringADeletionCannotRecreateTheCloudCopy() = runBlocking {
+        for (restored in listOf(false, true)) {
+            val remote = Panel()
+            val client = remote.connected()
+            client.enableAutomatic(target)
+            val defaults = PortableSettings.restoreLayout(target, Layout(), null)
+            remote.pull = { page(RemoteRecord("default", 7, null)) }
+            val row = client.pull(target).category().records.single()
+            if (restored) {
+                assertEquals(target, client.verifySetting(target, row).loaded)
+                assertTrue(client.recordRestore(target, 7, defaults))
+            }
+            client.detach()
+            val edited = defaults.copy(theme = Theme.Sport)
+            client.edited(remote, defaults, edited)
+            val restart = remote.client()
+            restart.edited(remote, edited, defaults)
+            assertEquals(if (restored) 0 else 1, remote.saved().pendingCount)
+            remote.mutation = { ack(8, "conflict") }
+            restart.reconnect(remote.device, remote)
+            if (restored) assertTrue(remote.changes.isEmpty())
+            else assertEquals(0L, remote.changes.single().getLong("baseRevision"))
+        }
+    }
+
+    @Test fun anIncompleteRestoreCannotOverrideAnotherDriverOrNewerLocalWork() = runBlocking {
+        for (event in listOf("driver", "grant", "edit", "session", "failed", "mismatch", "revision")) {
+            val remote = Panel()
+            val client = remote.connected()
+            client.enableAutomatic(target)
+            val layout = Layout(theme = Theme.Clean)
+            remote.pull = { page(RemoteRecord("default", 7, appearance().value)) }
+            val row = client.pull(target).category().records.single()
+            assertEquals(target, client.verifySetting(target, row).loaded)
+            val binding = Binding(remote.account, remote.device)
+            when (event) {
+                "driver" -> remote.account = UUID.randomUUID().also {
+                    remote.write(Binding(it, remote.device), target, remote.saved().encode())
+                }
+                "grant" -> remote.write(binding, target, remote.saved().copy(version = 2L).encode())
+                "edit" -> remote.client().edited(remote, layout, Layout(theme = Theme.Sport))
+                "session" -> {
+                    client.detach()
+                    client.refresh(remote.device)
+                }
+                "failed" -> remote.storageFail = true
+            }
+            val before = remote.read(binding, target)
+            val applied = if (event == "mismatch") Layout() else layout
+            assertFalse(event, client.recordRestore(target, if (event == "revision") 8 else 7, applied))
+            assertEquals(before, remote.read(binding, target))
+            assertNull(remote.saved().agreed)
+            if (event == "edit") assertEquals(1, remote.saved().pendingCount)
+        }
+    }
+
+    @Test fun aFailedGrantResetCannotLeaveTheOldAgreementEligibleForOfflineEdits() = runBlocking {
+        for (deny in listOf(false, true)) for (discardBlocked in listOf(false, true)) {
+            val remote = Panel()
+            val client = remote.connected()
+            client.upload(target, listOf(appearance()))
+            client.enableAutomatic(target)
+            remote.storageFail = true
+            remote.discardFail = discardBlocked
+            if (deny) {
+                remote.pull = { SyncReply(403) }
+                client.pull(target)
+            } else {
+                remote.version++
+                client.refresh(remote.device)
+            }
+            remote.storageFail = false
+            remote.discardFail = false
+            remote.offline = true
+            val restart = remote.client()
+            restart.edited(remote, Layout(theme = Theme.Clean), Layout(theme = Theme.Simple))
+            val saved = remote.saved()
+            assertFalse(saved.enabled)
+            assertNull(saved.agreed)
+            assertEquals(0, saved.pendingCount)
+            assertEquals(1, remote.changes.size)
+        }
+    }
+
+    @Test fun losingTwoGrantsDuringAStorageFailureStillStopsBothQueues() = runBlocking {
+        val remote = Panel()
+        val binding = Binding(remote.account, remote.device)
+        val cache = Cache(enabled = true, automatic = true, version = 1)
+        for (kind in listOf(target, Category.Controls)) remote.write(binding, kind, cache.encode())
+        remote.storageFail = true
+        remote.discardFail = true
+        assertNull(remote.client().refresh(remote.device).accountId)
+        remote.storageFail = false
+        remote.discardFail = false
+        remote.client().edited(remote, Layout(), Layout(theme = Theme.Clean, miles = true))
+        assertNull(remote.read(binding, target))
+        assertNull(remote.read(binding, Category.Controls))
+    }
+
+    @Test fun ordinaryReceiptsEstablishAgreementAndWithdrawingOrReplacingTheGrantClearsIt() = runBlocking {
+        for (event in listOf("withdraw", "replace", "denied")) {
+            val remote = Panel()
+            val client = remote.connected()
+            client.upload(target, listOf(appearance()))
+            assertEquals(3L, remote.saved().agreed?.revision)
+            when (event) {
+                "withdraw" -> {
+                    remote.offline = true
+                    client.consent(target, false)
+                }
+                "replace" -> {
+                    remote.version++
+                    client.refresh(remote.device)
+                }
+                else -> {
+                    remote.pull = { SyncReply(403) }
+                    client.pull(target)
+                }
+            }
+            assertNull(remote.saved().agreed)
+        }
+    }
+
+    @Test fun aCloudDecisionCannotRebaseAnEditMadeWhileTheReceiptIsMissing() = runBlocking {
+        for (resolve in listOf(false, true)) {
+            val remote = Panel()
+            val client = remote.connected()
+            client.upload(target, listOf(appearance()))
+            client.enableAutomatic(target)
+            val choices = if (resolve) listOf(appearance(Theme.Simple).value) else emptyList()
+            remote.pull = { page(RemoteRecord("default", 8, appearance(Theme.Elegant).value, choices)) }
+            client.pull(target)
+            remote.offline = true
+            if (resolve) client.resolve(target, "default", 1, 8)
+            else client.upload(target, listOf(Portable("default", null)))
+            client.detach()
+            client.edited(remote, Layout(theme = Theme.Clean), Layout(theme = Theme.Sport))
+            assertEquals(3L, remote.saved().edit?.baseRevision)
+            remote.offline = false
+            remote.clock += 10_000
+            remote.mutation = { if (remote.changes.size == 2) ack(9) else throw IOException() }
+            val restart = remote.client()
+            restart.refresh(remote.device)
+            restart.retry(target)
+            assertEquals(3L, remote.saved().agreed?.revision)
+            assertEquals(3, remote.changes.size)
+            assertEquals(3L, remote.changes.last().getLong("baseRevision"))
+        }
+    }
+
+    @Test fun aReviewAloneCannotRebaseEvenAnIdenticalLocalTheme() = runBlocking {
+        val remote = Panel()
+        val client = remote.connected()
+        client.enableAutomatic(target)
+        val same = Layout(theme = Theme.Sport)
+        remote.pull = { page(RemoteRecord("default", 7, appearance(same.theme).value)) }
+        val seen = client.pull(target).category().records.single()
+        assertEquals(target, client.verifySetting(target, seen).loaded)
+        // Stop before saving to the driver's preferences. The preview was never applied.
+        client.detach()
+        val restart = remote.client()
+        restart.edited(remote, same, same.copy(theme = Theme.Simple))
+        remote.mutation = { ack(8, "conflict") }
+        restart.reconnect(remote.device, remote)
+        assertEquals(0L, remote.changes.single().getLong("baseRevision"))
         assertTrue(restart.refresh(remote.device).category().blocked)
     }
 
@@ -403,6 +612,21 @@ class BackupTest {
         assertEquals(0, restart.resolve(target, "default", 0, 8, edits).category().pending)
         assertEquals(2, remote.changes.size)
         assertTrue(remote.changes.last().getBoolean("resolve"))
+    }
+
+    @Test fun oldQueuesHaveNoAgreementAndInvalidSettingsCannotCreateOne() {
+        val row = RemoteRecord("default", 7, appearance().value)
+        val legacy = Cache(version = 2, enabled = true, records = mapOf("default" to row)).encode()
+        assertFalse(JSONObject(legacy).has("agreed"))
+        assertNull(Cache.read(target, legacy).agreed)
+        for (bad in listOf(
+            RemoteRecord("default", 8, row.value),
+            RemoteRecord("default", 7, row.value, listOf(null)),
+            RemoteRecord("default", 7, row.value!!.snapshot().put("pin", "private"))
+        )) {
+            val malformed = JSONObject(legacy).put("agreed", bad.encode())
+            assertThrows(IllegalArgumentException::class.java) { Cache.read(target, malformed.toString()) }
+        }
     }
 
     @Test fun automaticPermissionIsNeverInferredForLegacyCachesOrOtherCategories() = runBlocking<Unit> {

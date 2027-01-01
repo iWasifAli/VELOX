@@ -795,7 +795,9 @@ class Cockpit internal constructor(
                     return "Settings changed on this panel. Review the copy again before restoring."
                 }
                 scenes.manual(change)
-                "Settings restored on this panel."
+                if (backupsAllowed() && backups?.recordRestore(category, record.revision, change.after) == true)
+                    "Settings restored on this panel."
+                else "Settings restored locally. Review cloud copies again before syncing."
             }
             Category.Scenes -> {
                 scenes.restore { PortableSettings.restoreScenes(it, records) }
