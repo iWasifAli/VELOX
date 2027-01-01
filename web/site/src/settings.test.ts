@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest'
 import { settings } from '../tests/settingsFixture'
-import { cockpitSettings } from './settings'
+import { cockpitSettings, editReceipt } from './settings'
+
+it('accepts only an exact positive decimal revision in an edit receipt', () => {
+  expect(editReceipt.parse({ revision: '9223372036854775807' }).revision).toBe('9223372036854775807')
+  for (const reply of [{}, { revision: '1', value: {} }, ...[null, '0', 1, '9223372036854775808']
+    .map(revision => ({ revision }))]) expect(editReceipt.safeParse(reply).success).toBe(false)
+})
 
 it('keeps exact cloud revisions, retained copies and up to four competing versions', () => {
   const change = { ...settings.controls.value, miles: false, rightDriver: false }

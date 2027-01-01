@@ -923,6 +923,265 @@ test('cockpit settings use the renewed session without reopening or losing focus
   await expect(refresh).toBeFocused()
 })
 
+const editUrl = settingsUrl + '/edit'
+const savedLook = { ...settings.appearance, enabledPanels: 1, revision: '9007199254740993', alternatives: [] }
+const nextLook = { theme: 'Futuristic', light: 'Day' }
+const nextRevision = '9007199254740994'
+
+async function openAppearance(page: Page) {
+  const area = await openSettings(page)
+  const edit = area.getByRole('button', { name: 'Edit appearance' })
+  await expect(edit).toBeEnabled()
+  await edit.click()
+  const dialog = page.getByRole('dialog')
+  const radio = (name: string) => dialog.getByRole('radio', { name, exact: true })
+  const review = dialog.getByRole('button', { name: 'Review changes' })
+  const save = dialog.getByRole('button', { name: 'Save to cloud' })
+  return { area, edit, dialog, radio, review, save }
+}
+
+test('appearance editor reviews one exact cloud change on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const writes: unknown[] = []
+  await page.route(settingsUrl, route => route.fulfill({ headers, json: {
+    ...settings, appearance: writes.length ? { ...savedLook, revision: nextRevision, value: nextLook } : savedLook,
+  } }))
+  await page.route(editUrl, route => {
+    const request = route.request()
+    expect(request.method()).toBe('POST')
+    expect(request.headers().authorization).toBe('Bearer ' + accessToken)
+    expect(request.headers()['content-type']).toContain('application/json')
+    expect(request.headers().cookie).toBeUndefined()
+    writes.push(request.postDataJSON())
+    return route.fulfill({ headers, json: { revision: nextRevision } })
+  })
+  const { area, dialog, radio, review, save } = await openAppearance(page)
+  for (const name of ['Elegant', 'Night', '85%']) await expect(radio(name)).toBeChecked()
+  for (const name of ['Futuristic', 'Day', 'Panel']) await radio(name).click()
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true)
+  await review.click()
+  await expect(dialog).toContainText('Futuristic')
+  await dialog.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(radio('Panel')).toBeChecked()
+  await review.click()
+  expect(writes).toHaveLength(0)
+  await save.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(area).toContainText('Saved to cloud')
+  await expect(area).toContainText('Revision ' + nextRevision)
+  await expect(area).toContainText('Futuristic')
+  expect(writes).toEqual([{
+    expectedAccountId: settings.accountId, category: 'appearance', revision: savedLook.revision,
+    resolve: false, value: nextLook,
+  }])
+})
+
+test('appearance editor fits all options on a short panel and supports keyboard changes', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 320 })
+  await page.route(settingsUrl, route => route.fulfill({ headers, json: { ...settings, appearance: savedLook } }))
+  const { dialog, radio, review, edit } = await openAppearance(page)
+  await page.evaluate(() => document.fonts.ready)
+  await expect(review).toBeDisabled()
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true)
+  await radio('Elegant').press('ArrowLeft')
+  await expect(radio('Futuristic')).toBeChecked()
+  await review.press('Enter')
+  await expect(dialog.getByRole('heading')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(edit).toBeFocused()
+})
+
+test('appearance editor requires a permitted, unambiguous, existing copy', async ({ page }) => {
+  const copies = [
+    { ...savedLook, enabledPanels: 0 },
+    { ...savedLook, alternatives: [null] },
+    { ...savedLook, value: null },
+    { ...savedLook, revision: null, value: null },
+  ]
+  await page.route(settingsUrl, route => route.fulfill({ headers, json: { ...settings, appearance: copies.shift() } }))
+  const area = await openSettings(page)
+  for (const label of ['No panels enabled', 'Competing version', 'Deleted', 'No cloud copy yet']) {
+    await expect(area.getByRole('group', { name: 'Appearance' })).toContainText(label)
+    await expect(area.getByRole('button', { name: 'Edit appearance', disabled: false })).toHaveCount(0)
+    if (copies.length) await area.getByRole('button', { name: 'Refresh settings' }).click()
+  }
+})
+
+async function reviewAppearance(page: Page) {
+  const editor = await openAppearance(page)
+  await editor.radio('Sport').click()
+  await editor.review.click()
+  await expect(editor.save).toBeEnabled()
+  return editor
+}
+
+test('appearance editor discards unsaved choices on cancel and when hidden', async ({ page }) => {
+  await page.route(settingsUrl, route => route.fulfill({ headers, json: { ...settings, appearance: savedLook } }))
+  const { area, edit, dialog, radio } = await reviewAppearance(page)
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await edit.click()
+  await expect(radio('Elegant')).toBeChecked()
+  await radio('Futuristic').click()
+  expect(await page.evaluate(() => JSON.stringify([location.href, localStorage, sessionStorage]))).not.toContain('Futuristic')
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(dialog).toHaveCount(0)
+  await expect(area.getByRole('group')).toHaveCount(0)
+})
+
+test('appearance editor blocks a stale confirmation after polling without rebasing the draft', async ({ page }) => {
+  await page.clock.install()
+  let reads = 0
+  await page.route(settingsUrl, route => route.fulfill({ headers, json: {
+    ...settings, appearance: ++reads === 1 ? savedLook : { ...savedLook, revision: nextRevision, value: nextLook },
+  } }))
+  const { dialog } = await reviewAppearance(page)
+  await page.clock.fastForward(15_100)
+  await expect(dialog).toContainText(/changed/i)
+  await expect(dialog).toContainText('Sport')
+  await expect(dialog.getByRole('button', { name: 'Save to cloud', disabled: false })).toHaveCount(0)
+})
+
+for (const [outcome, message] of [
+  [409, /changed/i], [429, /limit/i], ['connection lost', /confirm/i], ['reply lost', /confirm/i],
+] as const) {
+  test('appearance editor keeps the reviewed draft and never resubmits after ' + outcome, async ({ page }) => {
+    await page.clock.install()
+    let writes = 0
+    const committed = { ...savedLook, revision: nextRevision, value: { ...savedLook.value, theme: 'Sport' } }
+    await page.route(settingsUrl, route => route.fulfill({ headers, json: {
+      ...settings, appearance: writes && outcome === 'reply lost' ? committed : savedLook,
+    } }))
+    await page.route(editUrl, route => {
+      writes++
+      return typeof outcome === 'number' ? route.fulfill({ headers, status: outcome }) : route.abort()
+    })
+    const { area, dialog, save } = await reviewAppearance(page)
+    await save.click()
+    await expect(dialog).toContainText(message)
+    await page.clock.fastForward(31_000)
+    await expect(dialog).toContainText('Sport')
+    await expect(dialog.getByRole('button', { name: 'Save to cloud', disabled: false })).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    if (outcome === 'reply lost') await expect(area).toContainText('Revision ' + nextRevision)
+    await expect(area).not.toContainText('Saved to cloud')
+    expect(writes).toBe(1)
+  })
+}
+
+test('appearance editor never queues a cloud write while offline', async ({ page }) => {
+  await page.route(settingsUrl, route => route.fulfill({ headers, json: { ...settings, appearance: savedLook } }))
+  const { dialog, save } = await reviewAppearance(page)
+  await page.evaluate(() => { Object.defineProperty(navigator, 'onLine', { value: false }) })
+  await save.click()
+  await expect(dialog).toContainText(/offline|connect/i)
+  await expect(dialog).toContainText('Sport')
+})
+
+for (const outcome of [200, 409, 'lost'] as const) {
+  test('appearance editor waits for a fresh copy after ' + outcome, async ({ page }) => {
+    let sent = false
+    let reads = 0
+    let resume!: () => void
+    const waiting = new Promise<void>(resolve => { resume = resolve })
+    await page.route(settingsUrl, async route => {
+      if (sent) {
+        reads++
+        await waiting
+      }
+      const appearance = sent ? { ...savedLook, revision: nextRevision, value: nextLook } : savedLook
+      await route.fulfill({ headers, json: { ...settings, appearance } })
+    })
+    await page.route(editUrl, route => {
+      sent = true
+      return outcome === 'lost' ? route.abort() : route.fulfill({ headers, status: outcome, json: { revision: nextRevision } })
+    })
+    const { area, dialog, save, edit } = await reviewAppearance(page)
+    await save.click()
+    await expect.poll(() => reads).toBe(1)
+    if (outcome !== 200) await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+    try {
+      expect(await edit.count()).toBe(0)
+      await expect(area.getByRole('button', { name: 'Refresh settings' })).toBeFocused()
+    } finally { resume() }
+    await expect(edit).toBeEnabled()
+    await expect(area).toContainText('Revision ' + nextRevision)
+  })
+}
+
+for (const outcome of ['lost read', 'withdrawal'] as const) {
+  test('appearance editor returns focus when unavailable after ' + outcome, async ({ page }) => {
+    await page.clock.install()
+    let reads = 0
+    await page.route(settingsUrl, route => {
+      if (++reads === 1) return route.fulfill({ headers, json: { ...settings, appearance: savedLook } })
+      if (outcome === 'lost read') return route.abort()
+      return route.fulfill({ headers, json: { ...settings, appearance: { ...savedLook, enabledPanels: 0 } } })
+    })
+    const { dialog, area, save } = await reviewAppearance(page)
+    await page.clock.fastForward(15_100)
+    await expect(dialog.getByRole('alert')).toContainText(outcome === 'lost read' ? /refresh/i : /changed/i)
+    await expect(dialog).not.toContainText('Current backup')
+    await expect(save).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(area.getByRole('button', { name: 'Refresh settings' })).toBeFocused()
+  })
+}
+
+test('appearance editor times out a stalled save and ignores a late response', async ({ page }) => {
+  await page.clock.install()
+  await page.route(settingsUrl, route => route.fulfill({ headers, json: { ...settings, appearance: savedLook } }))
+  let resume!: () => void
+  const waiting = new Promise<void>(resolve => { resume = resolve })
+  let calls = 0
+  await page.route(editUrl, async route => {
+    calls++
+    await waiting
+    await route.fulfill({ headers, json: { revision: nextRevision } })
+  })
+  const { area, dialog, save } = await reviewAppearance(page)
+  await save.click()
+  await expect.poll(() => calls).toBe(1)
+  await page.clock.fastForward(12_500)
+  await expect(dialog.getByRole('alert')).toContainText('confirm')
+  resume()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await page.clock.fastForward(16_000)
+  await expect(area).toContainText('Revision ' + savedLook.revision)
+  await expect(area).not.toContainText('Saved to cloud')
+  expect(calls).toBe(1)
+})
+
+for (const denial of [401, 403, 'changed driver', 'sign-out'] as const) {
+  test('appearance editor clears the draft and stops polling on ' + denial, async ({ page }) => {
+    await page.clock.install()
+    let reads = 0
+    let writes = 0
+    await page.route(settingsUrl, route => {
+      reads++
+      return route.fulfill({ headers, json: { ...settings, appearance: savedLook } })
+    })
+    await page.route(editUrl, async route => {
+      writes++
+      if (denial === 'sign-out') await page.evaluate(() => sessionStorage.removeItem('velox.session'))
+      await route.fulfill({ headers, status: typeof denial === 'number' ? denial : 200, json: { revision: nextRevision } })
+    })
+    const { area, dialog, save } = await reviewAppearance(page)
+    if (denial === 'changed driver') await page.evaluate(() => {
+      const session = JSON.parse(sessionStorage.getItem('velox.session')!)
+      session.user.id = 'other'
+      sessionStorage.setItem('velox.session', JSON.stringify(session))
+    })
+    await save.click()
+    await expect(dialog).toHaveCount(0)
+    await expect(area.getByRole('alert')).toContainText('sign in again')
+    await expect(area.getByRole('group')).toHaveCount(0)
+    await page.clock.fastForward(31_000)
+    expect(reads).toBe(1)
+    expect(writes).toBe(denial === 'changed driver' ? 0 : 1)
+  })
+}
+
 const usage = fixture.VITE_API_ORIGIN + '/v1/usage'
 async function openUsage(page: Page) {
   await page.goto('/account')

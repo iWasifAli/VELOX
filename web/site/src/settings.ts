@@ -1,9 +1,10 @@
 import { z } from 'zod'
 
-const appearance = z.strictObject({
+export const brightnessLevels = [50, 70, 85, 100] as const
+export const appearance = z.strictObject({
   theme: z.enum(['Modern', 'Clean', 'Futuristic', 'Elegant', 'Simple', 'Sport']),
   light: z.enum(['System', 'Day', 'Night']),
-  brightness: z.literal([50, 70, 85, 100]).optional(),
+  brightness: z.literal(brightnessLevels).optional(),
 })
 
 const dock = z.enum(['Voice', 'Home', 'Maps', 'Softer', 'Louder', 'Mute', 'Play', 'Next'])
@@ -21,9 +22,9 @@ function copy<T extends typeof appearance | typeof controls>(value: T) {
   return z.strictObject({
     enabledPanels: z.int().nonnegative(),
     revision: revision.nullable(),
-    value: value.nullable(),
-    alternatives: z.array(value.nullable()).max(4),
-  }).refine(row => row.revision !== null || (row.value === null && row.alternatives.length === 0))
+    value: z.nullable(value),
+    alternatives: z.array(z.nullable(value)).max(4),
+  }).refine(row => row.revision !== null || ('value' in row && row.value === null && row.alternatives.length === 0))
 }
 
 export const cockpitSettings = z.strictObject({
@@ -33,3 +34,5 @@ export const cockpitSettings = z.strictObject({
 })
 
 export type CockpitSettings = z.infer<typeof cockpitSettings>
+export type Appearance = z.infer<typeof appearance>
+export const editReceipt = z.strictObject({ revision })

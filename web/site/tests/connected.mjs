@@ -143,13 +143,39 @@ try {
   assert.ok((await appearance.innerText()).includes('Revision ' + saved.revision))
   await controls.getByText('No panels enabled').waitFor()
 
-  stage = 'receiving a competing offline version without a browser write'
+  stage = 'reviewing and saving a theme in the signed-in browser'
+  const edit = button(settings, 'Edit appearance')
+  await edit.click()
+  const dialog = driver.getByRole('dialog')
+  await dialog.getByRole('radio', { name: 'Clean', exact: true }).click()
+  await button(dialog, 'Review changes').click()
+  const before = (await panel('sync', 200)).dailyWrites
+  await button(dialog, 'Save to cloud').click()
+  await settings.getByText(/Saved to cloud/).waitFor()
+  await appearance.getByText('Clean', { exact: true }).waitFor()
+  const revision = saved.revision + 1
+  assert.ok((await appearance.innerText()).includes('Revision ' + revision))
+
+  stage = 'retrieving the browser edit on the original panel'
+  const updated = await panel('sync/pull', 200, {
+    category: change.category, version: grant.version, cursor: saved.revision,
+  })
+  assert.deepEqual(updated.records, [{
+    recordId: change.recordId, revision, value: { ...change.value, theme: 'Clean' }, alternatives: [],
+  }])
+  const after = (await panel('sync', 200)).dailyWrites
+  // Midnight UTC can fall on either side of the browser write.
+  if (after.resetAtMs === before.resetAtMs) assert.equal(after.used, before.used + 1)
+  else assert.ok(after.resetAtMs > before.resetAtMs && (after.used === 0 || after.used === 1))
+
+  stage = 'receiving a competing offline version after the browser edit'
   const conflict = await panel('sync', 200, {
-    ...change, mutationId: crypto.randomUUID(), value: { theme: 'Sport', light: 'Day' },
+    ...change, baseRevision: saved.revision, mutationId: crypto.randomUUID(), value: { theme: 'Sport', light: 'Day' },
   })
   assert.equal(conflict.status, 'conflict')
   await appearance.getByText('Sport').waitFor()
-  await appearance.getByText('Elegant').waitFor()
+  await appearance.getByText('Clean', { exact: true }).waitFor()
+  assert.equal(await edit.count(), 0)
 
   stage = 'revoking the panel and closing guest access'
   await button(driver, 'Linked panels').click()
@@ -161,8 +187,9 @@ try {
   await panel('sync', 401)
   await button(settings, 'Refresh settings').click()
   await appearance.getByText('No panels enabled').waitFor()
-  await appearance.getByText('Elegant').waitFor()
+  await appearance.getByText('Clean', { exact: true }).waitFor()
   await appearance.getByText('Sport').waitFor()
+  assert.equal(await edit.count(), 0)
   stage = 'checking that a guest loses access'
   await passenger.getByText('Session closed').waitFor()
   assert.equal(await passenger.getByText('First title').count(), 0)

@@ -18,7 +18,7 @@ Reading settings cannot register a panel, grant permission, send commands, resol
 
 ### Edit a saved setting
 
-The API accepts an explicit online `POST /v1/account/settings/edit` from the configured website origin with the driver's verified session. The browser UI still offers review only. Use the driver's last reviewed account ID and revision as preconditions. The service chooses the owner from authentication and requires an unexpired panel with permission for the category.
+The API accepts an explicit online `POST /v1/account/settings/edit` from the configured website origin with the driver's verified session. The [website](../web/site/README.md#edit-a-saved-appearance) supports appearance edits. Controls and conflict resolution are available through the API and the Android backup flow. Use the driver's last reviewed account ID and revision as preconditions. The service chooses the owner from authentication and requires an unexpired panel with permission for the category.
 
 ```json
 {

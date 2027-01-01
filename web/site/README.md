@@ -68,6 +68,15 @@ On the same page, **Privacy and data** requires a fresh email code within ten mi
 
 The scanner decodes frames or PNG, JPEG and WebP uploads locally. A pasted link follows the same checks. Pairing requires an authenticated lookup, visible panel name and explicit approval. Passenger admission remains pending until the host agrees. Leave the API unset until the service is ready. A locally decoded QR alone cannot authorize either action.
 
+### Edit a saved appearance
+
+1. On the linked panel, allow **Appearance** in **Cloud backup** and upload a copy. On a trusted browser, sign in with the same account and open **Cockpit settings → Edit appearance**. Editing requires a saved appearance, an active permission and no competing versions.
+2. Select a theme, lighting and brightness. **Panel** leaves brightness to the device. The sample dial illustrates the theme. Its speed is fixed and **System** uses the browser's light preference for the preview.
+3. Choose **Review changes** to compare with the current backup. **Back** returns to the draft. **Cancel** discards it. **Save to cloud** sends the reviewed version once. A successful change counts against the shared write limit. Allow authenticated JSON POSTs to [the edit endpoint](../../backend/SYNC.md#edit-a-saved-setting).
+4. On Android, review the new copy and select **Restore on this panel** to apply it. The website cannot remotely change a running cockpit. Driving controls are read-only here. Resolve competing copies on Android.
+
+The browser keeps unsaved choices in memory and drops them when the section closes, the tab is hidden or the session ends. A stalled reply can mean the server already saved your change. Cancel and refresh the cloud copy before deciding whether to edit again. An offline browser never queues a save. A change on another device invalidates the reviewed revision.
+
 ## Offer the parked evaluation
 
 The [local manifest](src/parked-preview.json) pins one reviewed prerelease. Set it to `{}` to disable the offer. The [preview validator](src/parkedPreview.ts) accepts one public build for parked evaluation on Android 10+ panels. It has its own application ID, cannot become the Home launcher and receives no stable updates. The site displays the file checksum and certificate fingerprint for manual comparison.
