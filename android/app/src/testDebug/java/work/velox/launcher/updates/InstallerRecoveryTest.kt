@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.system.ErrnoException
+import android.system.OsConstants
+import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -100,17 +103,60 @@ class InstallerRecoveryTest {
 
     private val payload = "synthetic payload".toByteArray()
 
-    private fun stagedUpdate(answer: suspend (UpdateOffer) -> UpdateStatus): Pair<PrivateInstaller, UpdateOffer> {
+    @Test fun diskFullDuringTransferIsReportedAsStorageLow() = runBlocking {
+        val folder = app.cacheDir.resolve("updates")
+        val offer = UpdateOffer("fixture", 999999L, 1L, "", "", "", 29)
+        val feed = object : ReleaseFeed {
+            override fun matches(offer: UpdateOffer, apk: AppIdentity?) = true
+            override suspend fun check(assets: Assets, onCurrent: (UpdateOffer) -> Unit) =
+                UpdateStatus.Available(offer)
+        }
+        val client = PanelUpdates({ feed }, { folder }, { null }, Assets { _, _ ->
+            throw IOException(ErrnoException("write", OsConstants.ENOSPC))
+        })
+        assertEquals(UpdateStatus.StorageLow(offer), client.download(offer))
+        assertFalse(folder.resolve("velox.partial.apk").exists())
+    }
+
+    @Test fun androidStorageFailureRevokesTheReadyStateForThisSubmission() {
+        val id = pendingPrompt(app.packageName)
+        val controller = UpdateController(app)
+        val offer = UpdateOffer("fixture", 999999L, 1L, "", "", "", 29)
+        controller.ui.value = controller.ui.value.copy(result = UpdateStatus.Downloaded(offer))
+        controller.installer.receive(result(id + 1, PackageInstaller.STATUS_FAILURE_STORAGE))
+        assertEquals(UpdateStatus.Downloaded(offer), controller.ui.value.result)
+        controller.installer.receive(result(id, PackageInstaller.STATUS_FAILURE_STORAGE))
+        assertEquals(UpdateStatus.StorageLow(offer), controller.ui.value.result)
+        assertEquals(STORAGE_LOW_MESSAGE, controller.ui.value.message)
+        assertFalse(controller.installer.busy)
+        assertFalse(prefs.contains("session"))
+    }
+
+    @Test fun lowSpaceDuringInstallerRecheckClearsTheReadyStateBeforeCopying() = runBlocking {
+        val controller = UpdateController(app)
+        val (installer, offer) = stagedUpdate(controller::storageLow) { UpdateStatus.StorageLow(it) }
+        controller.ui.value = controller.ui.value.copy(result = UpdateStatus.Downloaded(offer))
+        installer.submit(offer) { true }
+        assertEquals(UpdateStatus.StorageLow(offer), controller.ui.value.result)
+        assertTrue(packages.mySessions.isEmpty())
+        assertFalse(installer.busy)
+        assertArrayEquals(payload, app.cacheDir.resolve("updates/velox.apk").readBytes())
+    }
+
+    private fun stagedUpdate(
+        storageLow: (Long) -> Unit = {},
+        answer: suspend (UpdateOffer) -> UpdateStatus
+    ): Pair<PrivateInstaller, UpdateOffer> {
         val directory = app.cacheDir.resolve("updates").apply { mkdirs() }
         directory.resolve("velox.apk").writeBytes(payload)
         val hash = MessageDigest.getInstance("SHA-256").digest(payload).hex()
         val offer = UpdateOffer("fixture", 999999L, payload.size.toLong(), "", "", hash, 29)
         val feed = object : ReleaseFeed {
             override fun matches(offer: UpdateOffer, apk: AppIdentity?) = true
-            override suspend fun check(assets: Assets) = answer(offer)
+            override suspend fun check(assets: Assets, onCurrent: (UpdateOffer) -> Unit) = answer(offer)
         }
         val client = PanelUpdates({ feed }, { directory }, { null })
-        return PrivateInstaller(app, client, prefs, {}, allowUnattended = false) to offer
+        return PrivateInstaller(app, client, prefs, {}, storageLow, allowUnattended = false) to offer
     }
 
     @Test

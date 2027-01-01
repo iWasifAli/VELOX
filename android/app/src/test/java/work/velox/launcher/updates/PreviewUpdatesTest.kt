@@ -294,6 +294,15 @@ class PreviewUpdatesTest {
         )
     }
 
+    @Test fun currentPreviewReclaimsOnlyTheMatchingApk() = runBlocking {
+        val updates = client(installed = next, abi = UpdateApk.Primary)
+        val staged = temp.newFile("velox.apk").apply { writeBytes(x86Bytes) }
+        assertEquals(UpdateStatus.UpToDate, updates.check())
+        assertArrayEquals(x86Bytes, staged.readBytes())
+        assertEquals(UpdateStatus.UpToDate, client(installed = next, abi = UpdateApk.Emulator).check())
+        assertFalse(staged.exists())
+    }
+
     @Test fun unsupportedAbiOrSdkRejectsPreview() = runBlocking {
         assertEquals(UpdateStatus.Incompatible, client(abi = null).check())
         assertEquals(UpdateStatus.Incompatible, client(sdk = 28).check())

@@ -58,10 +58,12 @@ fun UpdatePage(cockpit: Cockpit) {
     val result = state.result
     val offer = when (result) {
         is UpdateStatus.Available -> result.offer
+        is UpdateStatus.StorageLow -> result.offer
         is UpdateStatus.Downloaded -> result.offer
         else -> null
     }
-    var approved by remember(offer) { mutableStateOf(false) }
+    val installable = (result as? UpdateStatus.Downloaded)?.offer
+    var approved by remember(installable) { mutableStateOf(false) }
     fun permitted() = try {
         activity.packageManager.canRequestPackageInstalls()
     } catch (_: SecurityException) {
@@ -78,7 +80,7 @@ fun UpdatePage(cockpit: Cockpit) {
         cockpit.notify("This action is unavailable on this panel")
         false
     }
-    DisposableEffect(installer, offer) {
+    DisposableEffect(installer, installable) {
         installer.confirm = { request -> safe() && open(request) }
         onDispose { installer.confirm = null }
     }

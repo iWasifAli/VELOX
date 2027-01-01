@@ -6,6 +6,8 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
+import android.system.ErrnoException
+import android.system.OsConstants
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -26,11 +28,19 @@ sealed interface UpdateStatus {
     data object Incompatible : UpdateStatus
     data object Unavailable : UpdateStatus
     data object Rejected : UpdateStatus
-    data object StorageLow : UpdateStatus
+    data class StorageLow(val offer: UpdateOffer) : UpdateStatus
     data object OfferChanged : UpdateStatus
     data class Available(val offer: UpdateOffer) : UpdateStatus
     data class Downloaded(val offer: UpdateOffer) : UpdateStatus
 }
+
+// PackageInstaller needs its own copy while the verified APK is still cached.
+internal fun UpdateOffer.hasInstallSpace(free: Long) = free >= apkSizeBytes + 16L * 1024 * 1024
+
+internal fun IOException.outOfSpace() = (cause as? ErrnoException)?.errno == OsConstants.ENOSPC
+
+private fun UpdateOffer.stagedStatus(folder: File) =
+    if (hasInstallSpace(folder.usableSpace)) UpdateStatus.Downloaded(this) else UpdateStatus.StorageLow(this)
 
 /** Account-independent signed updates. A staged file is never permission to install. */
 class PanelUpdates internal constructor(
@@ -39,18 +49,40 @@ class PanelUpdates internal constructor(
     private val inspect: (File) -> AppIdentity?,
     private val assets: Assets = GitHubAssets
 ) {
+    // The transfer mutex excludes any live writer. Interrupted partial files never resume.
+    private fun stagingFolder() = directory().also { folder ->
+        folder.resolve("velox.partial.apk").takeIf { it.isFile }?.delete()
+    }
+
     suspend fun check(): UpdateStatus = run { channel ->
-        val result = channel.check(assets)
+        val result = channel.check(assets) { current ->
+            // A rolled-back feed can report the running version while a newer download waits.
+            // Only remove the exact signed bytes for this channel and APK.
+            ensureActive()
+            val staged = stagingFolder().resolve("velox.apk")
+            try {
+                if (staged.isFile && staged.length() == current.apkSizeBytes &&
+                    staged.verifiedCopy(current) { _, _ -> ensureActive() }) staged.delete()
+            } catch (_: IOException) {
+                // Android can evict cache files during the read.
+            }
+        }
         if (result !is UpdateStatus.Available) return@run result
-        val staged = directory().resolve("velox.apk")
+        ensureActive()
+        val folder = stagingFolder()
+        val staged = folder.resolve("velox.apk")
         if (!staged.isFile) return@run result
         val offer = result.offer
-        if (staged.length() == offer.apkSizeBytes &&
-            staged.verifiedCopy(offer) { _, _ -> ensureActive() } &&
-            channel.matches(offer, inspect(staged))) {
-            UpdateStatus.Downloaded(offer)
+        val size = staged.length()
+        val matches = size == offer.apkSizeBytes && staged.verifiedCopy(offer) { _, _ -> ensureActive() }
+        val identity = if (size in 1..MAX_APK_BYTES) inspect(staged) else null
+        ensureActive()
+        if (matches && channel.matches(offer, identity)) {
+            offer.stagedStatus(folder)
         } else {
-            staged.delete()
+            // A stale notice can still be newer than the installed app. Keep a
+            // higher staged version until an eligible replacement verifies.
+            if (identity == null || identity.versionCode <= offer.versionCode) staged.delete()
             result
         }
     }
@@ -70,10 +102,10 @@ class PanelUpdates internal constructor(
         ensureActive()
         beforeTransfer()
         val folder = directory()
-        if (!folder.isDirectory && !folder.mkdirs()) return@run UpdateStatus.StorageLow
+        if (!folder.isDirectory && !folder.mkdirs()) return@run UpdateStatus.StorageLow(offer)
         val partial = File(folder, "velox.partial.apk")
-        if (partial.exists() && !partial.delete()) return@run UpdateStatus.StorageLow
-        if (folder.usableSpace < offer.apkSizeBytes + 16L * 1024 * 1024) return@run UpdateStatus.StorageLow
+        if (partial.exists() && !partial.delete()) return@run UpdateStatus.StorageLow(offer)
+        if (!offer.hasInstallSpace(folder.usableSpace - offer.apkSizeBytes)) return@run UpdateStatus.StorageLow(offer)
         val digest = MessageDigest.getInstance("SHA-256")
         var downloaded = 0L
         try {
@@ -98,7 +130,10 @@ class PanelUpdates internal constructor(
                 partial.toPath(), folder.resolve("velox.apk").toPath(),
                 StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING
             )
-            UpdateStatus.Downloaded(offer)
+            offer.stagedStatus(folder)
+        } catch (failure: IOException) {
+            if (failure.outOfSpace()) UpdateStatus.StorageLow(offer)
+            else throw failure
         } finally {
             partial.delete()
         }

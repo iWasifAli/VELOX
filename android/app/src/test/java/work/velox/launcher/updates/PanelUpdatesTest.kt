@@ -272,7 +272,7 @@ class PanelUpdatesTest {
     @Test fun storageAndNetworkFailureAllowSafeRetry() = runBlocking {
         val offer = (client().check() as UpdateStatus.Available).offer
         val blocked = client(folder = temp.newFile())
-        assertEquals(UpdateStatus.StorageLow, blocked.download(offer))
+        assertEquals(UpdateStatus.StorageLow(offer), blocked.download(offer))
         assertFalse(apkUrl in calls)
         val interrupted = client(assets = Assets { url, consume ->
             if (url == apkUrl) {
@@ -284,6 +284,76 @@ class PanelUpdatesTest {
         assertEquals(UpdateStatus.Unavailable, interrupted.download(offer))
         assertFalse(temp.root.resolve("velox.partial.apk").exists())
         assertEquals(UpdateStatus.Downloaded(offer), client().download(offer))
+    }
+
+    @Test fun reserveBothApkCopiesBeforeDownloadingAndOneMoreWhenStaged() = runBlocking {
+        val reserve = 16L * 1024 * 1024
+        var free = 2L * expected.size + reserve - 1
+        val folder = object : File(temp.root.path) {
+            override fun getUsableSpace() = free
+        }
+        val updates = client(folder = folder)
+        val offer = (updates.check() as UpdateStatus.Available).offer
+        assertEquals(UpdateStatus.StorageLow(offer), updates.download(offer))
+        assertFalse(apkUrl in calls)
+        assertTrue(temp.root.listFiles()!!.isEmpty())
+        free++
+        assertEquals(UpdateStatus.Downloaded(offer), updates.download(offer))
+        free -= expected.size + 1
+        val interrupted = temp.newFile("velox.partial.apk")
+        assertEquals(UpdateStatus.StorageLow(offer), updates.check())
+        assertFalse(interrupted.exists())
+        assertArrayEquals(expected, temp.root.resolve("velox.apk").readBytes())
+        free++
+        assertEquals(UpdateStatus.Downloaded(offer), updates.check())
+        assertEquals(1, calls.count { it == apkUrl })
+    }
+
+    @Test fun aSignedCurrentNoticeReclaimsOnlyTheMatchingCachedApkAndAbandonedPartial() = runBlocking {
+        val updates = client(installed = next)
+        val staged = temp.newFile("velox.apk").apply { writeBytes(expected) }
+        val partial = temp.newFile("velox.partial.apk")
+        val other = temp.newFile("unrelated")
+        signature = ByteArray(12)
+        assertEquals(UpdateStatus.Rejected, updates.check())
+        assertTrue(staged.isFile)
+        assertTrue(partial.isFile)
+        publish(manifest)
+        assertEquals(UpdateStatus.Rejected, client(installed = next.copy(versionCode = 2_000_000)).check())
+        assertEquals(UpdateStatus.UpToDate, updates.latest())
+        assertTrue(staged.isFile)
+        assertTrue(partial.isFile)
+        assertEquals(UpdateStatus.UpToDate, updates.check())
+        assertFalse(staged.exists())
+        assertFalse(partial.exists())
+        assertTrue(other.isFile)
+    }
+
+    @Test fun olderNoticesCannotDiscardANewerStagedApkBeforeReplacement() = runBlocking {
+        val updates = client(installed = next)
+        val newer = next.copy(versionName = "1.2.4", versionCode = 1_002_004)
+        val bytes = ByteArray(expected.size)
+        val newerNotice = manifest.replace(next.versionName, newer.versionName)
+            .replace(next.versionCode.toString(), newer.versionCode.toString())
+            .replace(hash, MessageDigest.getInstance("SHA-256").digest(bytes).hex())
+        inspected = newer
+        publish(newerNotice)
+        val offer = (updates.check() as UpdateStatus.Available).offer
+        temp.newFile("velox.apk").writeBytes(bytes)
+        assertEquals(UpdateStatus.Downloaded(offer), updates.check())
+        publish(manifest)
+        assertEquals(UpdateStatus.UpToDate, updates.check())
+        // With an older installation the very same notice is an available update.
+        val older = client()
+        val intermediate = (older.check() as UpdateStatus.Available).offer
+        assertEquals(next.versionCode, intermediate.versionCode)
+        val staged = temp.root.resolve("velox.apk")
+        assertArrayEquals(bytes, staged.readBytes())
+        payload = byteArrayOf()
+        assertEquals(UpdateStatus.Unavailable, older.download(intermediate))
+        assertArrayEquals(bytes, staged.readBytes())
+        publish(newerNotice)
+        assertEquals(UpdateStatus.Downloaded(offer), updates.check())
     }
 
     @Test fun disabledOfflineAndOversizedResponsesAreDistinct() = runBlocking {

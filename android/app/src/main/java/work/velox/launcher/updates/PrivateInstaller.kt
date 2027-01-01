@@ -22,6 +22,7 @@ internal class PrivateInstaller(
     private val client: PanelUpdates,
     private val prefs: SharedPreferences,
     private val report: (String) -> Unit,
+    private val storageLow: (Long) -> Unit,
     private val allowUnattended: Boolean
 ) {
     private val installer get() = app.packageManager.packageInstaller
@@ -83,13 +84,17 @@ internal class PrivateInstaller(
             report("Verifying staged package…")
             val checked = client.check()
             if (checked != UpdateStatus.Downloaded(offer)) {
-                report("Update no longer ready. Check again before installing.")
+                if (checked is UpdateStatus.StorageLow) {
+                    storageLow(offer.versionCode)
+                    report(STORAGE_LOW_MESSAGE)
+                } else report("Update no longer ready. Check again before installing.")
                 return
             }
             withContext(Dispatchers.IO) {
                 val file = app.cacheDir.resolve("updates/velox.apk")
-                if (file.parentFile!!.usableSpace < offer.apkSizeBytes + 16L * 1024 * 1024) {
-                    report(UpdateStatus.StorageLow.description())
+                if (!offer.hasInstallSpace(file.parentFile!!.usableSpace)) {
+                    storageLow(offer.versionCode)
+                    report(STORAGE_LOW_MESSAGE)
                     return@withContext
                 }
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
@@ -139,8 +144,11 @@ internal class PrivateInstaller(
         } catch (cancelled: CancellationException) {
             if (!submitted) report("Installation deferred. Confirm the update again.")
             throw cancelled
-        } catch (_: IOException) {
-            report("Could not prepare the package. Check storage and retry.")
+        } catch (failure: IOException) {
+            if (failure.outOfSpace()) {
+                storageLow(offer.versionCode)
+                report(STORAGE_LOW_MESSAGE)
+            } else report("Could not prepare the package. Check storage and retry.")
         } catch (_: RuntimeException) {
             report("Android could not accept the package. Check again.")
         } finally {
@@ -163,7 +171,10 @@ internal class PrivateInstaller(
             }
             PackageInstaller.STATUS_SUCCESS -> "Android finished. Check the installed version on restart."
             PackageInstaller.STATUS_FAILURE_ABORTED -> "Installation cancelled."
-            PackageInstaller.STATUS_FAILURE_STORAGE -> UpdateStatus.StorageLow.description()
+            PackageInstaller.STATUS_FAILURE_STORAGE -> {
+                storageLow(prefs.getLong("submittedVersion", -1L))
+                STORAGE_LOW_MESSAGE
+            }
             PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> UpdateStatus.Incompatible.description()
             else -> "Android declined the update. Check permissions and retry."
         }

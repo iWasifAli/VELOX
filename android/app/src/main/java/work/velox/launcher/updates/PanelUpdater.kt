@@ -132,7 +132,7 @@ internal class UpdateController(private val app: Context) {
         },
         if (configured) null else UpdateStatus.Disabled
     ))
-    val installer = PrivateInstaller(app, client, prefs, ::report, allowUnattended = channel == UpdateChannel.Stable)
+    val installer = PrivateInstaller(app, client, prefs, ::report, ::storageLow, allowUnattended = channel == UpdateChannel.Stable)
     init {
         installer.reconcile()
     }
@@ -272,18 +272,28 @@ internal class UpdateController(private val app: Context) {
         true
     }
 
+    internal fun storageLow(version: Long) {
+        ui.update { state ->
+            val offer = (state.result as? UpdateStatus.Downloaded)?.offer
+            if (offer == null || offer.versionCode != version) state
+            else state.copy(result = UpdateStatus.StorageLow(offer))
+        }
+    }
+
     private fun report(text: String) {
         prefs.edit().putString("message", text).apply()
         ui.update { it.copy(message = text) }
     }
 }
 
+internal const val STORAGE_LOW_MESSAGE = "Free some panel storage and retry."
+
 internal fun UpdateStatus?.description(): String = when (this) {
     UpdateStatus.UpToDate -> "The current version is installed."
     UpdateStatus.Incompatible -> "This release does not support this panel."
     UpdateStatus.Unavailable -> "Could not complete the check or transfer. Retry when connected."
     UpdateStatus.Rejected -> "Verification failed. The current app is unchanged."
-    UpdateStatus.StorageLow -> "Free some panel storage and retry."
+    is UpdateStatus.StorageLow -> STORAGE_LOW_MESSAGE
     UpdateStatus.OfferChanged -> "The release changed. Check again."
     is UpdateStatus.Available -> "A signed update is available."
     is UpdateStatus.Downloaded -> "Update verified. Installation may restart VELOX."

@@ -36,8 +36,16 @@ internal data class AppIdentity(
 )
 
 internal interface ReleaseFeed {
-    suspend fun check(assets: Assets): UpdateStatus
+    suspend fun check(assets: Assets, onCurrent: (UpdateOffer) -> Unit = {}): UpdateStatus
     fun matches(offer: UpdateOffer, apk: AppIdentity?): Boolean
+}
+
+private fun AppIdentity.compare(offer: UpdateOffer, onCurrent: (UpdateOffer) -> Unit): UpdateStatus {
+    require(offer.versionCode >= versionCode)
+    if (offer.versionCode > versionCode) return UpdateStatus.Available(offer)
+    require(offer.versionName == versionName)
+    onCurrent(offer)
+    return UpdateStatus.UpToDate
 }
 
 internal fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
@@ -128,17 +136,17 @@ internal class StableFeed(
         require(signer.matches(sha256) && installed.signerSha256 == signer)
     }
 
-    override suspend fun check(assets: Assets): UpdateStatus {
+    override suspend fun check(assets: Assets, onCurrent: (UpdateOffer) -> Unit): UpdateStatus {
         // Latest can change between the two requests. Retry one complete pair.
         repeat(2) {
             val raw = assets.bytes(notice, 16 * 1024)
             val signature = assets.bytes("$notice.sig", 1024)
-            if (verifySignature(key, raw, signature)) return parse(raw)
+            if (verifySignature(key, raw, signature)) return parse(raw, onCurrent)
         }
         return UpdateStatus.Rejected
     }
 
-    private fun parse(raw: ByteArray): UpdateStatus {
+    private fun parse(raw: ByteArray, onCurrent: (UpdateOffer) -> Unit): UpdateStatus {
         val fields = parseFlatJson(raw, 12)
         fun text(name: String) = fields.jsonText(name)
         fun number(name: String) = fields.jsonNumber(name)
@@ -153,15 +161,10 @@ internal class StableFeed(
         val sdk = number("minSdk")
         require(sdk in 1..Int.MAX_VALUE.toLong())
         if (!compatible || sdk > deviceSdk) return UpdateStatus.Incompatible
-        require(code >= installed.versionCode)
-        if (code == installed.versionCode) {
-            require(name == installed.versionName)
-            return UpdateStatus.UpToDate
-        }
-        return UpdateStatus.Available(UpdateOffer(
+        return installed.compare(UpdateOffer(
             name, code, number("apkSizeBytes"), text("releaseNotesUrl"), text("apkUrl"),
             text("apkSha256"), sdk.toInt()
-        ))
+        ), onCurrent)
     }
 
     override fun matches(offer: UpdateOffer, apk: AppIdentity?) = apk == AppIdentity(
@@ -184,17 +187,17 @@ internal class PreviewFeed(
         require(key.modulus.bitLength() in 2048..8192)
     }
 
-    override suspend fun check(assets: Assets): UpdateStatus {
+    override suspend fun check(assets: Assets, onCurrent: (UpdateOffer) -> Unit): UpdateStatus {
         val (tag, tagCode) = parsePreviewTag(discovery.bytes(PREVIEW_DISCOVERY_URL, MAX_PREVIEW_TAG_BYTES))
         require(tagCode >= installed.versionCode)
         val notice = "$releases/download/$tag/preview.json"
         val raw = assets.bytes(notice, 16 * 1024)
         val signature = assets.bytes("$notice.sig", 1024)
         if (!verifySignature(key, raw, signature)) return UpdateStatus.Rejected
-        return parse(raw, tag, tagCode)
+        return parse(raw, tag, tagCode, onCurrent)
     }
 
-    private fun parse(raw: ByteArray, tag: String, tagCode: Long): UpdateStatus {
+    private fun parse(raw: ByteArray, tag: String, tagCode: Long, onCurrent: (UpdateOffer) -> Unit): UpdateStatus {
         val fields = parseFlatJson(raw, 14)
         fun text(name: String) = fields.jsonText(name)
         fun number(name: String) = fields.jsonNumber(name)
@@ -216,17 +219,12 @@ internal class PreviewFeed(
         val sdk = number("minSdk")
         require(sdk == 29L)
         if (abi == null || sdk > deviceSdk) return UpdateStatus.Incompatible
-        require(code >= installed.versionCode)
-        if (code == installed.versionCode) {
-            require(name == installed.versionName)
-            return UpdateStatus.UpToDate
-        }
         val (size, digest) = when (abi) {
             UpdateApk.Primary -> apkSize to apkDigest
             UpdateApk.Emulator -> emulatorSize to emulatorDigest
         }
         val url = "$releases/download/$tag/${abi.apkFileName}"
-        return UpdateStatus.Available(UpdateOffer(name, code, size, notesUrl, url, digest, sdk.toInt()))
+        return installed.compare(UpdateOffer(name, code, size, notesUrl, url, digest, sdk.toInt()), onCurrent)
     }
 
     override fun matches(offer: UpdateOffer, apk: AppIdentity?) = apk == AppIdentity(
