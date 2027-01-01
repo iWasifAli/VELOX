@@ -9,6 +9,8 @@ import gate
 
 
 class PreviewGateTests(unittest.TestCase):
+    empty = "List of devices attached\n"
+
     def setUp(self):
         self.calls = []
         self.roots = []
@@ -33,7 +35,7 @@ class PreviewGateTests(unittest.TestCase):
         self.enterContext(patch.object(gate.tempfile, "mkdtemp", side_effect=["/clean", "/upgrade"]))
         self.enterContext(patch.object(gate.device, "run", side_effect=command))
         self.smoke = self.enterContext(patch.object(gate.smoke, "run", side_effect=self.report))
-        self.adb = self.enterContext(patch.object(gate.subprocess, "check_output", return_value=""))
+        self.adb = self.enterContext(patch.object(gate.subprocess, "check_output", return_value=self.empty))
         self.output = self.enterContext(patch("builtins.print"))
 
     def report(self, args, *, baseline_sha256=None):
@@ -55,7 +57,8 @@ class PreviewGateTests(unittest.TestCase):
         gate.check(self.signed, f"v0.1.0-alpha.{previous + 1}", self.baseline, f"v0.1.0-alpha.{previous}")
 
     def test_both_profiles_must_pass_clean_and_upgrade_with_the_same_signed_candidate(self):
-        self.adb.side_effect = ["emulator-5580\toffline", "emulator-5554\tdevice", "", "", ""]
+        self.adb.side_effect = [self.empty + suffix for suffix in
+                                ("emulator-5580\toffline", "emulator-5554\tdevice", "", "", "")]
         with patch.object(gate.time, "sleep"):
             self.check()
         self.assertEqual(self.roots, ["/clean"] * 2 + ["/upgrade"] * 4)
@@ -147,3 +150,9 @@ class PreviewGateTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "still attached"):
                 self.check()
         self.smoke.assert_called_once()
+
+    def test_missing_device_list_is_not_proof_of_detachment(self):
+        for listing in ["", "daemon unavailable", "emulator-5554\tdevice"]:
+            self.adb.return_value = listing
+            with self.subTest(listing=listing), self.assertRaisesRegex(RuntimeError, "device list"):
+                gate.wait_for_exit("emulator-5582")

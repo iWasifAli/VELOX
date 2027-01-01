@@ -43,6 +43,8 @@ Start the clock at Android handoff. Separate the system's first displayed frame 
 
 Keep all ten samples. Record the worst dock latency, each miss of the 2-second target and each launch beyond the 4-second ceiling. Do not discard timeouts. Run both with Android Home selected and, separately, from Apps on builds that support both. Compare warm wake separately. Use a disposable emulator for repeatability and a physical panel for sign-off.
 
+The [ten-launch lab run](../../tools/lab/README.md#repeat-ten-cold-launches) records the explicit activity path on fresh API 35 emulators. Retain the per-attempt records, including failures. A complete summary reports the worst first display and fully drawn times. It cannot establish the earliest responsive frame or qualify a panel.
+
 Run the [first-tap check](../../tools/lab/README.md#interrupt-the-opening-with-the-first-tap) separately on a fresh accelerated guest. It checks that the touch reaches Settings during the sweep and the opening stays dismissed on return. Exclude the calibration launch and animation-relative event time from cold Home samples. Measure touch-to-feedback latency independently on the panel.
 
 ## Proposed reproducible test method

@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
+import cold_home
 import device
 import smoke
 
@@ -356,12 +357,17 @@ class SmokeTests(unittest.TestCase):
         home.mkdir()
         os.environ["VELOX_AVD_HOME"] = str(home)
         avd = "velox-35-default-x86_64"
+        launches = 0
 
         def boot(args):
+            nonlocal launches
             if args[0] == "start":
-                folder = device.profile(home, avd, 35, True)
-                session = dict(self.state, acceleration="hardware")
+                launches += 1
+                self.installed = None
+                folder = device.profile(Path(os.environ["VELOX_AVD_HOME"]), avd, 35, True)
+                session = dict(self.state, acceleration="hardware", token=f"{launches:032x}")
                 (folder / "velox-session.json").write_text(json.dumps(session))
+                self.replies["emu avd id"] = session["token"] + "\nOK"
 
         self.replies.update({
             "emu avd name": avd + "\nOK",
@@ -370,8 +376,7 @@ class SmokeTests(unittest.TestCase):
         })
         return self.enterContext(patch.object(device, "run", side_effect=boot))
 
-    def test_cold_home_measures_verified_install_and_checks_controls_on_owned_api35(self):
-        run = self.owned_35()
+    def cold_ui(self, count=1, duration="2s18ms"):
         buttons = "".join(f'<node package="{smoke.PACKAGE}" content-desc="{name}" clickable="true" '
                           f'enabled="true" bounds="[{i*100},500][{i*100+80},580]"/>' for i, name in enumerate(self.dock))
         def screen(*labels):
@@ -379,12 +384,16 @@ class SmokeTests(unittest.TestCase):
                             'bounds="[50,10][110,70]"/>' for label in labels)
             return "<hierarchy>" + nodes + (buttons if "Apps" in labels else "") + "</hierarchy>"
         drive = screen("Apps", "Settings")
-        event = self.drawn + "2s18ms"
+        event = self.drawn + duration
         self.replies.update({
-            "shell logcat -d -b main -b system -v raw -s ActivityTaskManager:I": ["", event, event],
-            "shell -tt uiautomator dump /dev/tty": [drive, drive, screen("Done", "Drivers"), drive],
+            "shell logcat -d -b main -b system -v raw -s ActivityTaskManager:I": ["", event, event] * count,
+            "shell -tt uiautomator dump /dev/tty": [drive, drive, screen("Done", "Drivers"), drive] * count,
             "shell input tap 80 40": "",
         })
+
+    def test_cold_home_measures_verified_install_and_checks_controls_on_owned_api35(self):
+        run = self.owned_35()
+        self.cold_ui()
         report = self.check("--api", "35", "--measure-cold-home")
         self.assertEqual([c.args[0][0] for c in run.call_args_list], ["create", "start", "stop"])
         self.assertEqual(report["first_frame_ms"], 801)
@@ -393,6 +402,54 @@ class SmokeTests(unittest.TestCase):
         self.assertTrue(report["within_4s_limit"])
         self.assertEqual(self.commands.count("shell input tap 80 40"), 2)
         self.assertNotIn("Fully drawn", json.dumps(report))
+        self.assertNotIn(f"{1:032x}", json.dumps(report))
+
+    def test_cold_series_verifies_ten_installs_and_distinguishes_identical_times(self):
+        self.target = 6
+        run = self.owned_35()
+        self.cold_ui(10)
+        out = self.root / "timing"
+        os.environ["ANDROID_SDK_ROOT"] = os.environ.pop("ANDROID_HOME")
+        with patch.object(subprocess, "check_output", return_value="List of devices attached") as devices:
+            result = cold_home.run(["--folder", str(self.root), "--tag", "v0.1.0-alpha.6",
+                                    "--port", "5578", "--output", str(out)])
+        self.assertEqual(devices.call_count, 10)
+        self.assertEqual([c.args[0][0] for c in run.call_args_list], ["create", "start", "stop"] * 10)
+        self.assertEqual(self.verify.call_count, 20)
+        self.assertEqual(self.notice.call_count, 10)
+        self.assertEqual(sum(c.startswith("pull ") for c in self.commands), 10)
+        self.assertEqual(self.commands.count("shell input tap 80 40"), 20)
+        self.assertEqual(result["over_2s"], list(range(1, 11)))
+        self.assertEqual(result["over_4s"], [])
+        data = (out / "samples.jsonl").read_text()
+        rows = [json.loads(line)["sample"] for line in data.splitlines()]
+        self.assertEqual(len({r["launch_id"] for r in rows}), 10)
+        self.assertEqual({r["apk"] for r in rows}, {"velox-preview.apk"})
+        self.assertNotIn("Fully drawn", data)
+        self.assertNotIn("hierarchy", data)
+        for index in range(1, 11):
+            self.assertNotIn(f"{index:032x}", data)
+
+    def test_cold_series_keeps_a_slow_sample_when_stop_itself_fails(self):
+        run = self.owned_35()
+        boot = run.side_effect
+        self.cold_ui(duration="4s1ms")
+
+        def fail_stop(args):
+            if args[0] == "stop":
+                raise RuntimeError("shutdown denied")
+            return boot(args)
+
+        run.side_effect = fail_stop
+        out = self.root / "timing"
+        with self.assertRaisesRegex(RuntimeError, "shutdown denied"):
+            cold_home.run(["--folder", str(self.root), "--tag", "v0.1.0-alpha.5",
+                           "--port", "5578", "--output", str(out)])
+        record = json.loads((out / "samples.jsonl").read_text())
+        self.assertEqual(record["failed"], "shutdown")
+        self.assertEqual(record["sample"]["home_ms"], 4001)
+        self.assertFalse(record["sample"]["within_4s_limit"])
+        self.assertFalse((out / "summary.json").exists())
 
     opening_dump = "shell dumpsys activity " + smoke.COMPONENT + " velox-opening"
     stop_preview = "shell am force-stop --user 0 " + smoke.PACKAGE

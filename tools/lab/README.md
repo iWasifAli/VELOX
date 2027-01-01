@@ -63,6 +63,23 @@ This optional run creates a hardware-accelerated Android 15 lab guest, verifies 
 
 Keep all ten samples, including slow runs. The result flags `meets_2s_target` and `within_4s_limit` apply to Home at 2,000 and 4,000 ms inclusive. An overrun still returns timing data. Compare builds under fixed conditions and follow the [physical panel procedure](../../docs/quality/performance.md) before making performance claims.
 
+## Repeat ten cold launches
+
+Use the same signed inputs and accelerated host as for a single launch. Run the following from the project root. Leave enough space for ten separate guest disks, each configured with a 6 GiB data partition. Pick a free even port between 5554 and 5584. The output directory must be new.
+
+```sh
+LAB="$(mktemp -d)"
+python3 -B tools/lab/cold_home.py --folder "$PREVIEW" --tag "$TAG" \
+  --output "$LAB/launches" --port 5580
+```
+
+Each attempt verifies both signed packages and the notice, installs on a fresh API 35 profile, compares the installed bytes, launches the activity explicitly, checks the dock and visits Settings. The lab waits for ADB to report that the emulator has detached before reusing its port. The first guest sets the measured memory and graphics version for the series. Each sample must match that profile and the original APK digest. The one-way `launch_id` identifies a guest session. Equal timings are acceptable. Reusing a session is an error.
+
+- `samples.jsonl` contains one record per attempt in order. A failure stops the series. Keep the partial report and investigate the failed stage before starting a new series. If shutdown failed, a completed measurement is retained. Verify the guest has actually exited before removing any files.
+- `summary.json` appears after ten successful checks. It lists the worst first frame and fully drawn times, plus the 1-based attempt numbers above 2,000 ms and above 4,000 ms. A launch above 4,000 ms appears in both lists. Slow launches stay in the report. A successful command means the series completed, even if timing targets were missed.
+
+Only share the two JSON reports. Keep the entire guest directories private. They can contain installed APKs, logs and session data. The series measures the explicit activity launch through Android's fully drawn marker. The later tap checks interaction separately. Default Home, warm resume, input latency and factory takeover still need independent checks. This optional series leaves the publication criteria unchanged.
+
 ## Interrupt the opening with the first tap
 
 Use a verified signed parked preview containing the `velox-opening` activity diagnostic. The published alpha.5 predates it. Set `PREVIEW` to the directory with both APKs and the signed notice, and `TAG` to their version tag. Use a new directory and hardware acceleration as above. Leave animations on and the layout in English.

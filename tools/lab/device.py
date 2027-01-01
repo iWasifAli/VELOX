@@ -105,6 +105,12 @@ def guest_report(name, api, serial, acceleration, memory_kib, gles):
                 density=160, gps=True, play_store=False, gles=gles, acceleration=acceleration)
 
 
+def attached(devices, serial):
+    lines = devices.splitlines()
+    require(lines and lines[0].strip() == "List of devices attached", "Missing ADB device list")
+    return any(line.split()[:1] == [serial] for line in lines[1:])
+
+
 class Guest:
     def __init__(self, sdk, port, folder, acceleration):
         require(port in range(5554, 5585, 2), "Invalid emulator port")
@@ -156,7 +162,7 @@ class Guest:
         folder = self.session.parent
         devices = subprocess.run([self.adb, "devices"], capture_output=True, check=True,
                                  text=True, timeout=15).stdout
-        require(not re.search(rf"^{self.serial}\s", devices, re.M), f"{self.serial} is occupied")
+        require(not attached(devices, self.serial), f"{self.serial} is occupied")
         token = secrets.token_hex(16)
         command = [sdk / "emulator/emulator", "-avd", name, "-port", str(args.port),
                    "-memory", "2048", "-cores", "2", "-no-snapshot", "-no-audio",
@@ -206,12 +212,16 @@ class Guest:
             raise
 
 
-def locations(api):
-    require(api in (29, 35), "Use API 29 or 35")
+def sdk_path():
     sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
     require(sdk, "Set ANDROID_HOME to the installed Android SDK")
+    return Path(sdk).expanduser().resolve()
+
+
+def locations(api):
+    require(api in (29, 35), "Use API 29 or 35")
     home = Path(os.environ.get("VELOX_AVD_HOME", "~/.velox/avd")).expanduser().resolve()
-    return Path(sdk).expanduser().resolve(), home, f"velox-{api}-default-x86_64"
+    return sdk_path(), home, f"velox-{api}-default-x86_64"
 
 
 def attach(api, port):

@@ -3,7 +3,6 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import time
@@ -13,11 +12,11 @@ import smoke
 
 
 def wait_for_exit(serial):
-    adb = Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb"
+    adb = device.sdk_path() / "platform-tools/adb"
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         devices = subprocess.check_output([adb, "devices"], text=True, timeout=10)
-        if not any(line.split()[:1] == [serial] for line in devices.splitlines()):
+        if not device.attached(devices, serial):
             return
         time.sleep(1)
     raise RuntimeError(f"Lab emulator {serial} is still attached")

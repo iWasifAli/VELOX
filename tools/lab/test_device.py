@@ -173,6 +173,13 @@ class DeviceTests(unittest.TestCase):
             device.run(["start", "--software"])
         self.launch.assert_not_called()
 
+    def test_unknown_device_list_cannot_clear_a_port_for_launch(self):
+        device.run(["create"])
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "")), \
+                self.assertRaisesRegex(RuntimeError, "device list"):
+            device.run(["start", "--software", "--timeout", "1"])
+        self.launch.assert_not_called()
+
     def test_foreign_emulator_or_reused_port_is_never_stopped(self):
         device.run(["create"])
         device.run(["start", "--software"])

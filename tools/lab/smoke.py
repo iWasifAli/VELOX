@@ -1,6 +1,8 @@
 """Install and launch a locally verified signed preview on an isolated VELOX lab emulator."""
 
 import argparse
+from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -296,6 +298,9 @@ def exercise(args, folder, code, baseline_sha256):
     check_guest_health(query)
     if args.measure_cold_home:
         report.update(confirm_home(query, initial))
+        # Distinguish repeated results from genuinely equal timings without
+        # exporting the private launch token used for ADB ownership checks.
+        report["launch_id"] = hashlib.sha256(("velox-cold-home:" + state["token"]).encode()).hexdigest()
         check_guest_health(query)
     if args.check_opening_touch:
         report.update(check_opening_touch(query))
@@ -310,6 +315,13 @@ def exercise(args, folder, code, baseline_sha256):
 
 
 def run(argv, *, baseline_sha256=None):
+    with trial(argv, baseline_sha256=baseline_sha256) as result:
+        return result
+
+
+@contextmanager
+def trial(argv, *, baseline_sha256=None):
+    """Expose a completed measurement before attempting to shut down a fresh guest."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--api", type=int, choices=(29, 35), default=29)
     parser.add_argument("--port", type=int, default=5580)
@@ -338,12 +350,13 @@ def run(argv, *, baseline_sha256=None):
         folder = Path(tmp)
         verified_copy(args.folder, folder, args.tag)
         if not fresh:
-            return exercise(args, folder, code, baseline_sha256)
+            yield exercise(args, folder, code, baseline_sha256)
+            return
         options = ["--api", "35", "--port", str(args.port)]
         device.run(["create", *options])
         device.run(["start", "--timeout", "600", *options])
         try:
-            return exercise(args, folder, code, None)
+            yield exercise(args, folder, code, None)
         finally:
             device.run(["stop", *options])
 
