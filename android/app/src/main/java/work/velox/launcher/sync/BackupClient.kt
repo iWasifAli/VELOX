@@ -28,6 +28,9 @@ private fun equivalent(left: Any?, right: Any?): Boolean = when {
     else -> left == right
 }
 
+internal fun RemoteRecord.includes(value: JSONObject?) =
+    equivalent(this.value, value) || alternatives.any { equivalent(it, value) }
+
 private class Failure(val code: Int, val note: String) : Exception(note)
 private class Session(val binding: Binding, val cache: MutableMap<Category, Cache>) {
     var used = 0L
@@ -362,11 +365,23 @@ class BackupClient internal constructor(
         "Cloud copies ready for review."
     }
 
-    suspend fun resolve(category: Category, recordId: String, choice: Int, expectedRevision: Long? = null) = run(category) { s ->
+    suspend fun resolve(
+        category: Category, recordId: String, choice: Int, expectedRevision: Long? = null,
+        discardPending: Portable? = null
+    ) = run(category) { s ->
         if (s == null) return@run "Link this driver first."
-        val record = requireNotNull(selected(s, category).records[recordId])
+        val cache = selected(s, category)
+        val record = requireNotNull(cache.records[recordId])
         require(expectedRevision == null || record.revision == expectedRevision)
         require(record.alternatives.isNotEmpty() && choice in 0..record.alternatives.size)
+        // A full cloud conflict may have rejected this panel's offline edit.
+        // Replacing that queued mutation requires a separate, matching acknowledgement.
+        val pending = cache.mutations.firstOrNull { it.text("recordId") == recordId }
+        if (pending != null && !record.includes(pending.valueOrNull()) &&
+            (expectedRevision == null || discardPending?.id != recordId ||
+                !equivalent(discardPending.value, pending.valueOrNull()))) {
+            return@run "An unsent change is missing from the cloud versions. Review it before choosing."
+        }
         val selected = if (choice == 0) record.value else record.alternatives[choice - 1]
         queue(s, category, listOf(Portable(recordId, selected)), resolve = true)
         flush(s, category)

@@ -305,8 +305,13 @@ internal fun BackupPage(cockpit: Cockpit) {
                     (listOf(row.value) + row.alternatives).forEachIndexed { index, value ->
                         val summary = selected.preview(value)
                         OutlinedButton(onClick = {
-                            decision = Decision("Keep this version and discard its cloud alternatives? $summary") {
-                                transfer { client.resolve(selected, row.id, index, row.revision) }
+                            val unsent = data.localPending.firstOrNull { it.id == row.id && !row.includes(it.value) }
+                            val prompt = if (unsent == null) "Keep this version and discard its cloud alternatives? $summary"
+                            else "Keep this cloud version? $summary\n\nThis discards the other cloud versions " +
+                                "and removes the following unsent change from the backup queue. " +
+                                "Your data on this panel stays unchanged.\n\n${selected.preview(unsent.value)}"
+                            decision = Decision(prompt) {
+                                transfer { client.resolve(selected, row.id, index, row.revision, discardPending = unsent) }
                             }
                         }) { Text(if (index == 0) "Keep current · $summary" else "Use alternative · $summary") }
                     }

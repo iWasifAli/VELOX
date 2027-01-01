@@ -248,6 +248,57 @@ class BackupTest {
         }
     }
 
+    @Test fun aFullCloudConflictCannotSilentlyReplaceAnOfflineEditAfterRestart() = runBlocking {
+        val remote = Panel()
+        val sync = remote.connected()
+        remote.offline = true
+        val pending = sync.upload(target, listOf(appearance(Theme.Sport)))
+        assertEquals(1, pending.category().pending)
+        remote.clock += 10000
+        remote.offline = false
+        val restarted = remote.client()
+        restarted.refresh(remote.device)
+        remote.mutation = { SyncReply(409) }
+        val options = listOf(Theme.Modern, Theme.Simple, Theme.Futuristic, Theme.Elegant)
+        remote.pull = { page(RemoteRecord("default", 9, appearance().value, options.map { appearance(it).value })) }
+        restarted.retry(target)
+        val original = remote.changes.single().getString("mutationId")
+        remote.mutation = { ack(10) }
+        val blocked = restarted.resolve(target, "default", 1, 9L)
+        assertEquals(1, remote.changes.size)
+        assertEquals("Sport", blocked.category().localPending.single().value!!.getString("theme"))
+        val persisted = Cache.read(target, remote.read(Binding(remote.account, remote.device), target))
+        assertEquals(original, persisted.mutations.single().getString("mutationId"))
+        val reviewed = blocked.category().localPending.single()
+        for (other in listOf(appearance(Theme.Clean), Portable("another", reviewed.value), Portable("default", null))) {
+            restarted.resolve(target, "default", 1, 9L, discardPending = other)
+        }
+        restarted.resolve(target, "default", 1, discardPending = reviewed)
+        assertEquals(1, remote.changes.size)
+        val done = restarted.resolve(target, "default", 1, 9L, discardPending = reviewed)
+        assertEquals(0, done.category().pending)
+        assertEquals("Modern", done.category().records.single().value!!.getString("theme"))
+        assertTrue(remote.changes.last().getBoolean("resolve"))
+    }
+
+    @Test fun anUnsentDeletionNeedsExplicitReviewEvenThoughItsPayloadIsNull() = runBlocking {
+        val remote = Panel()
+        val sync = remote.connected()
+        remote.pull = { page(RemoteRecord("default", 5, appearance().value)) }
+        sync.pull(target)
+        remote.mutation = { SyncReply(409) }
+        remote.pull = { page(RemoteRecord("default", 7, appearance().value, listOf(appearance(Theme.Sport).value))) }
+        sync.upload(target, listOf(Portable("default", null)))
+        remote.mutation = { ack(8) }
+        val review = sync.resolve(target, "default", 0, 7L).category().localPending.single()
+        assertNull(review.value)
+        sync.resolve(target, "default", 0, 6L, discardPending = review)
+        assertEquals(1, remote.changes.size)
+        val done = sync.resolve(target, "default", 0, 7L, discardPending = review)
+        assertEquals(0, done.category().pending)
+        assertEquals(2, remote.changes.size)
+    }
+
     @Test fun competingResolutionRetiresOnlyAProvenObsoleteChoice() = runBlocking {
         val remote = Panel()
         val sync = remote.connected()
