@@ -166,8 +166,10 @@ class Guest:
                    ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk))
         if args.software:
             env["ANDROID_I_WANT_MY_TCG"] = "yes"
-            # Tie Android timers to guest instructions on slow hosts. Boot deadlines use host time.
-            command.extend(["-qemu", "-icount", "shift=1,sleep=off"])
+            # API 35 system services can miss boot deadlines at 2 ns per instruction.
+            # Give them 1 ns per instruction. Boot timeouts still use the host clock.
+            shift = 0 if args.api == 35 else 1
+            command.extend(["-qemu", "-icount", f"shift={shift},sleep=off"])
         with self.session.open("x") as file:
             json.dump(dict(serial=self.serial, token=token, acceleration=acceleration), file)
         process = None

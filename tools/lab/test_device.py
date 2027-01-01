@@ -156,6 +156,16 @@ class DeviceTests(unittest.TestCase):
         self.assertNotIn("-icount", args)
         self.assertEqual(args[args.index("-accel") + 1], "on")
 
+    def test_api_35_software_boot_gives_android_more_instructions_per_deadline(self):
+        self.guest["emu avd name"] = "velox-35-default-x86_64\nOK"
+        self.guest["shell getprop ro.build.version.sdk"] = "35"
+        device.run(["create", "--api", "35"])
+        result = device.run(["start", "--api", "35", "--software"])
+        args = self.launch.call_args.args[0]
+        self.assertEqual(result["acceleration"], "software")
+        self.assertEqual(args[-3:], ["-qemu", "-icount", "shift=0,sleep=off"])
+        self.assertIn("-lowram", args)
+
     def test_occupied_serial_prevents_launch_even_when_offline(self):
         device.run(["create"])
         response = subprocess.CompletedProcess([], 0, "List of devices attached\nemulator-5580\toffline\n")
