@@ -57,7 +57,7 @@ private fun cloudHint(s: Screen, cockpit: Cockpit): String? {
     if (s.page != Page.Settings || cockpit.greetingPlayer.active) return null
     var hint by remember(client, validated) { mutableStateOf<String?>(null) }
     LaunchedEffect(client, validated) {
-        client.watchSettings(link, {
+        client.watchSettings(link, cockpit, {
             network == validated && cockpit.screen.value.page == Page.Settings &&
                 !cockpit.greetingPlayer.active && cockpit.retryAllowed()
         }) { hint = it }

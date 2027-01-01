@@ -6,6 +6,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import java.time.Instant
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -23,6 +24,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowNetwork
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.util.ReflectionHelpers
+import work.velox.launcher.Dock
 import work.velox.launcher.GrantReceiver
 import work.velox.launcher.Layout
 import work.velox.launcher.MainActivity
@@ -55,7 +57,9 @@ class ConnectedSettingsTest {
     private val network get() = shadowOf(requireNotNull(host.getApplication<android.app.Application>()
         .getSystemService(ConnectivityManager::class.java)))
     private lateinit var existing: Set<ConnectivityManager.NetworkCallback>
+    private val requests = ConcurrentLinkedQueue<String>()
     @Volatile private var offline = false
+    @Volatile private var clearAttempts = 0
     @Volatile private var readGrant: () -> Unit = {}
     @Volatile private var stored = Cache()
 
@@ -67,15 +71,19 @@ class ConnectedSettingsTest {
             val owner = cockpit
             val vault = object : Vault {
                 override fun prepare() = Unit
-                override fun clear() = error("Unexpected sign out")
+                override fun clear() {
+                    clearAttempts++
+                    throw LinkFailure(LinkProblem.Storage)
+                }
                 override fun write(credential: Credential) = error("Unexpected pairing")
                 override fun read(): Credential {
                     readGrant()
                     return Credential(LinkedPanel(remote.device, Instant.MAX), "vpx_" + "0".repeat(43))
                 }
             }
-            val api = Transport { _, path, body, _ ->
+            val api = Transport { method, path, body, _ ->
                 if (offline) throw LinkFailure(LinkProblem.Offline)
+                requests.add("$method $path")
                 val result = remote.request(remote.device, path, body)
                 Reply(result.code, result.json, result.retryAfterMs)
             }
@@ -159,6 +167,261 @@ class ConnectedSettingsTest {
         shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         callback.onCapabilitiesChanged(wifi, caps)
         awaitPanel { stored.pendingCount == 0 && stored.records.isNotEmpty() }
+    }
+
+    private fun fullSetting(request: JSONObject, revision: Long, value: JSONObject?): SyncReply {
+        assertEquals(0L, request.getLong("cursor"))
+        val row = RemoteRecord("default", revision, value)
+        return SyncReply(200, JSONObject().put("records", JSONArray().put(row.encode()))
+            .put("nextCursor", revision).put("more", false))
+    }
+
+    private fun approveIncomingControls(): Panel {
+        val kind = Category.Controls
+        val remote = Panel(kind)
+        connect(remote, kind)
+        settings("Cloud backup")
+        awaitPanel { visible("Driving controls · Off") }
+        existing = network.networkCallbacks.toSet()
+        tap("Driving controls · Off")
+        tap("Allow driving controls backup")
+        awaitPanel { visible("Preview local backup") }
+        tap("Preview local backup")
+        tap("Upload these 1 items")
+        val receive = "Receive future changes automatically"
+        awaitPanel { stored.agreed?.revision == 3L && visible(receive) }
+        val uploaded = remote.changes.single().getJSONObject("value")
+        remote.pull = { fullSetting(it, 3L, uploaded) }
+        tap(receive)
+        tap("Confirm")
+        awaitPanel { stored.receiving && visible("Stop automatic updates") }
+        assertFalse(stored.automatic)
+        requests.clear()
+        tap("Done")
+        remote.revisions = { SyncReply(200, JSONObject().put("controls", "4")) }
+        return remote
+    }
+
+    @Test(timeout = 90_000) fun approvedControlsMirrorTheDockAndPreserveLocalShortcutsWithoutSending() {
+        val remote = approveIncomingControls()
+        val pin = "test.player/.Music"
+        tap("Settings")
+        panel.runOnIdle { cockpit.save { it.pin(pin, true) } }
+        awaitPanel { pin in layout.pins && cockpit.pendingLayoutSaves == 0 }
+        tap("Done")
+        val order = listOf(Dock.Home, Dock.Voice, Dock.Maps, Dock.Softer, Dock.Louder, Dock.Mute, Dock.Play, Dock.Next)
+        val expected = layout.copy(rightDriver = true, miles = true, order = order)
+        remote.pull = { fullSetting(it, 4L, PortableSettings.controls(expected).value) }
+        reconnect()
+        tap("Settings")
+        awaitPanel { layout == expected && stored.agreed?.revision == 4L && visible("Settings updated") }
+        panel.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Speed in mph"))
+        panel.onNodeWithText("Driver on right").assertIsDisplayed()
+        panel.onNodeWithText("Speed in mph").assertIsDisplayed()
+        tap("Done")
+        val positions = listOf("Next track", "Play media", "Mute media", "Raise media volume",
+            "Lower media volume", "Maps", "Voice command", "Home").map {
+            panel.onNodeWithContentDescription(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left
+        }
+        assertTrue(positions.zipWithNext().all { (a, b) -> a < b })
+        assertEquals(listOf(pin), layout.pins)
+        assertEquals(0, stored.pendingCount)
+        assertEquals(0L, requireNotNull(cockpit.backups).queuedEdits.value)
+        assertEquals(1, remote.changes.size)
+    }
+
+    @Test(timeout = 90_000) fun changingUnitsDuringADownloadKeepsTheNewControlsForReview() {
+        val remote = approveIncomingControls()
+        val before = layout
+        val value = PortableSettings.controls(before.copy(rightDriver = true)).value
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        remote.pull = { request ->
+            started.countDown()
+            assertTrue(release.await(15, TimeUnit.SECONDS))
+            fullSetting(request, 4L, value)
+        }
+        try {
+            reconnect()
+            tap("Settings")
+            awaitPanel { started.count == 0L }
+            tap("Speed in km/h")
+            awaitPanel { layout.miles && cockpit.pendingLayoutSaves == 0 }
+        } finally {
+            release.countDown()
+        }
+        awaitPanel { visible("New controls") }
+        assertEquals(before.copy(miles = true), layout)
+        assertEquals(3L, stored.agreed?.revision)
+        assertEquals(0, stored.pendingCount)
+        tap("Cloud backup")
+        awaitPanel { visible("Driving controls · Receive") }
+        tap("Driving controls · Receive")
+        remote.pull = { fullSetting(it, 4L, value) }
+        tap("Review cloud copies")
+        awaitPanel { stored.cursor == 4L && visible("Review cloud copies") }
+        tap("Restore on this panel")
+        tap("Confirm")
+        awaitPanel { layout == before.copy(rightDriver = true) && stored.agreed?.revision == 4L }
+        assertEquals(0L, requireNotNull(cockpit.backups).queuedEdits.value)
+        assertEquals(1, remote.changes.size)
+    }
+
+    private fun approveIncomingAppearance(remote: Panel) {
+        connect(remote, Category.Appearance)
+        theme(Theme.Clean)
+        awaitPanel { cockpit.pendingLayoutSaves == 0 }
+        allow(Category.Appearance)
+        settings("Cloud backup")
+        awaitPanel { visible("Appearance · Automatic") }
+        tap("Appearance · Automatic")
+        tap("Preview local backup")
+        tap("Upload these 1 items")
+        val receive = "Receive future changes automatically"
+        awaitPanel { stored.agreed?.revision == 3L && visible(receive) }
+        val uploaded = remote.changes.single().getJSONObject("value")
+        assertEquals("Clean", uploaded.getString("theme"))
+        assertTrue(stored.automatic)
+        assertFalse(stored.receiving)
+        remote.pull = { fullSetting(it, 3L, uploaded) }
+        requests.clear()
+        tap(receive)
+        tap("Cancel")
+        assertFalse(stored.receiving)
+        assertTrue(requests.isEmpty())
+        tap(receive)
+        tap("Confirm")
+        awaitPanel { stored.receiving && visible("Stop automatic updates") }
+        assertEquals(listOf("GET sync", "POST sync/pull"), requests.toList())
+        assertTrue(stored.automatic)
+        requests.clear()
+        tap("Done")
+    }
+
+    @Test(timeout = 90_000) fun separatelyApprovedAppearanceAppliesInSettingsWithoutEchoingAnUpload() {
+        val remote = Panel()
+        approveIncomingAppearance(remote)
+        val expected = layout.copy(theme = Theme.Elegant)
+        remote.pull = { fullSetting(it, 4L, PortableSettings.appearance(expected).value) }
+        remote.revisions = { SyncReply(200, JSONObject().put("appearance", "4")) }
+        reconnect()
+        assertEquals(Theme.Clean, layout.theme)
+        tap("Settings")
+        awaitPanel { layout == expected && stored.agreed?.revision == 4L && visible("Settings updated") }
+        assertEquals(listOf("GET sync/revisions", "GET sync", "POST sync/pull"), requests.take(3))
+        assertEquals(4L, stored.records["default"]?.revision)
+        assertEquals(0, stored.pendingCount)
+        assertEquals(0L, requireNotNull(cockpit.backups).queuedEdits.value)
+        assertEquals(1, remote.changes.size)
+    }
+
+    // Hold a valid server response until this connection or foreground session ends.
+    private fun interruptIncoming(remote: Panel, interrupt: () -> Unit): Layout {
+        approveIncomingAppearance(remote)
+        val before = layout
+        val late = PortableSettings.appearance(before.copy(theme = Theme.Sport)).value
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val returned = AtomicBoolean()
+        remote.pull = { request ->
+            val reply = fullSetting(request, 4L, late)
+            started.countDown()
+            returned.set(release.await(15, TimeUnit.SECONDS))
+            reply
+        }
+        remote.revisions = { SyncReply(200, JSONObject().put("appearance", "4")) }
+        try {
+            reconnect()
+            tap("Settings")
+            awaitPanel { started.count == 0L }
+            interrupt()
+        } finally {
+            release.countDown()
+        }
+        awaitPanel { returned.get() }
+        assertEquals(before, layout)
+        assertEquals(3L, stored.agreed?.revision)
+        assertEquals(1, requests.count { it == "POST sync/pull" })
+        return before
+    }
+
+    @Test(timeout = 90_000) fun changingNetworksRequiresFreshValidationAndANewDownload() {
+        val remote = Panel()
+        val replacement = ShadowNetwork.newInstance(78)
+        val before = interruptIncoming(remote) {
+            (network.networkCallbacks - existing).single().onAvailable(replacement)
+            panel.waitForIdle()
+        }
+        val fresh = before.copy(theme = Theme.Elegant)
+        remote.pull = { fullSetting(it, 5L, PortableSettings.appearance(fresh).value) }
+        remote.revisions = { SyncReply(200, JSONObject().put("appearance", "5")) }
+        val caps = ShadowNetworkCapabilities.newInstance()
+        shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        (network.networkCallbacks - existing).single().onCapabilitiesChanged(replacement, caps)
+        awaitPanel { layout == fresh && stored.agreed?.revision == 5L }
+        assertEquals(0, stored.pendingCount)
+        assertEquals(1, remote.changes.size)
+    }
+
+    @Test(timeout = 90_000) fun rejectedCredentialsEndPollingEvenWhenClearingTheVaultFails() {
+        val remote = Panel()
+        approveIncomingAppearance(remote)
+        val before = layout
+        remote.pull = { fullSetting(it, 4L, null) }
+        remote.revisions = { SyncReply(200, JSONObject().put("appearance", "4")) }
+        reconnect()
+        tap("Settings")
+        awaitPanel { visible("New appearance") }
+        remote.pull = { SyncReply(401) }
+        remote.revisions = { SyncReply(200, JSONObject().put("appearance", "5")) }
+        awaitPanel {
+            panel.mainClock.advanceTimeBy(15_100L)
+            clearAttempts > 0 && !visible("New appearance")
+        }
+        val denied = requests.size
+        panel.mainClock.advanceTimeBy(30_100L)
+        panel.waitForIdle()
+        assertEquals(1, clearAttempts)
+        assertEquals(denied, requests.size)
+        assertEquals(before, layout)
+        assertEquals(3L, stored.agreed?.revision)
+    }
+
+    @Test(timeout = 90_000) fun losingFocusDiscardsALateThemeAndTheNextDeletionNeedsManualReview() {
+        val remote = Panel()
+        val before = interruptIncoming(remote) {
+            panel.runOnUiThread { panel.activity.onWindowFocusChanged(false) }
+        }
+        awaitPanel { (network.networkCallbacks - existing).isEmpty() }
+
+        remote.pull = { fullSetting(it, 5L, null) }
+        remote.revisions = { SyncReply(200, JSONObject().put("appearance", "5")) }
+        panel.runOnUiThread { panel.activity.onWindowFocusChanged(true) }
+        reconnect()
+        tap("Settings")
+        awaitPanel { visible("New appearance") && requests.count { it == "POST sync/pull" } == 2 }
+        val checks = requests.count { it == "GET sync/revisions" }
+        awaitPanel {
+            panel.mainClock.advanceTimeBy(15_100L)
+            requests.count { it == "GET sync/revisions" } > checks + 1
+        }
+        assertTrue(visible("New appearance"))
+        assertEquals(2, requests.count { it == "POST sync/pull" })
+        assertEquals(before, layout)
+        assertEquals(3L, stored.agreed?.revision)
+        assertEquals(0, stored.pendingCount)
+        assertEquals(1, remote.changes.size)
+        remote.revisions = { SyncReply(200, JSONObject().put("appearance", "6")) }
+        remote.pull = { SyncReply(403) }
+        awaitPanel {
+            panel.mainClock.advanceTimeBy(15_100L)
+            requests.count { it == "POST sync/pull" } == 3 && !visible("New appearance")
+        }
+        val denied = requests.size
+        panel.mainClock.advanceTimeBy(15_100L)
+        panel.waitForIdle()
+        assertEquals(denied, requests.size)
+        assertEquals(before, layout)
     }
 
     @Test(timeout = 90_000) fun aNewCloudCopyShowsOnlyInOnlineSettingsAndNeverChangesTheLayout() {

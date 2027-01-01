@@ -56,6 +56,8 @@ private class TestPanel(private val api: TestApi) : BackupStore, SyncTransport {
     var rejections = 0
     private var requests = 0
     private var revisionChecks = 0
+    private var lastStatus = 0
+    private var lastFullAppearance = 0
 
     override fun binding(device: UUID) = disk.keys.map { it.first }.distinct().singleOrNull { it.device == device }
     override fun read(binding: Binding, category: Category) = disk[binding to category]
@@ -71,6 +73,9 @@ private class TestPanel(private val api: TestApi) : BackupStore, SyncTransport {
             check(method == "GET")
             revisionChecks++
         }
+        if (path == "sync" && body == null) lastStatus = requests
+        if (path == "sync/pull" && body != null && body.getString("category") == category.key &&
+            body.getLong("cursor") == 0L) lastFullAppearance = requests
         val write = path == "sync" && body != null
         if (write) uploads++
         if (path == "sync/pull") pulls++
@@ -88,15 +93,17 @@ private class TestPanel(private val api: TestApi) : BackupStore, SyncTransport {
         check(client.consent(kind, true).categories.getValue(kind).enabled)
     }
 
-    suspend fun checkNewer(expected: Set<Category>?, calls: Int = 1) {
+    suspend fun checkNewer(expected: Set<Category>?, calls: Int = 1): Map<Category, Long>? {
         client.detach()
         val before = requests
         val checks = revisionChecks
         val saved = disk.toMap()
-        check(client.newerSettings(device, this) == expected)
+        val revisions = client.newerSettings(device, this)
+        check(revisions?.keys == expected)
         // A passive check cannot discover, pull, upload, change consent or advance local state.
         check(requests - before == calls && revisionChecks - checks == calls)
         check(disk == saved)
+        return revisions
     }
 
     suspend fun reviewNew(kind: Category = category): RemoteRecord {
@@ -111,6 +118,13 @@ private class TestPanel(private val api: TestApi) : BackupStore, SyncTransport {
         check(requests == calls)
         val cache = Cache.read(kind, read(requireNotNull(binding(device)), kind))
         check(cache.agreed?.revision == row.revision && cache.pendingCount == 0)
+    }
+
+    suspend fun checkAppearanceRead(action: suspend () -> Unit) {
+        val before = requests
+        action()
+        // A live grant check followed by one full pull. No consent request or upload.
+        check(lastStatus == before + 1 && lastFullAppearance == before + 2 && requests == before + 2)
     }
 
     suspend fun send(theme: Theme): CategoryState {
@@ -180,6 +194,50 @@ object BrowserRestore {
         ))
         panel.checkNewer(emptySet())
         check(panel.uploads == 0 && panel.pulls == 4)
+        // Keep this registration and its two agreements alive while Chromium edits both copies.
+        check(panel.client.refresh(panel.device).deviceId == panel.device)
+        panel.checkAppearanceRead {
+            val state = panel.client.setReceiving(category, true, restored)
+            check(state.categories.getValue(category).receiving)
+            check(!state.categories.getValue(Category.Controls).receiving)
+        }
+        panel.client.detach()
+        println("ready")
+        check(readln() == "inspect")
+        val both = setOf(category, Category.Controls)
+        val seen = requireNotNull(panel.checkNewer(both))
+        val unapproved = SyncTransport { _, _, _ -> throw AssertionError("Unapproved controls read") }
+        val units = seen.getValue(Category.Controls)
+        check(!panel.client.receiveSetting(panel.device, Category.Controls, restored, unapproved, units) {
+            throw AssertionError("Unapproved controls applied")
+        })
+
+        // The browser supersedes the announced theme before the first full pull.
+        println("seen")
+        check(readln() == "apply")
+        panel.checkAppearanceRead {
+            check(!panel.client.receiveSetting(panel.device, category, restored, panel, seen.getValue(category)) {
+                throw AssertionError("Stale appearance applied")
+            })
+        }
+        val latest = requireNotNull(panel.checkNewer(both)).getValue(category)
+        check(latest > seen.getValue(category))
+        val atWrite = restored.copy(pins = restored.pins + "local.radio")
+        var received: Layout? = null
+        panel.checkAppearanceRead {
+            check(panel.client.receiveSetting(panel.device, category, restored, panel, latest) { apply ->
+                check(received == null)
+                received = requireNotNull(apply(atWrite))
+                true
+            })
+        }
+        check(received == atWrite.copy(light = LightMode.Day))
+        check(panel.checkNewer(setOf(Category.Controls)) == mapOf(Category.Controls to units))
+        val binding = requireNotNull(panel.binding(panel.device))
+        val look = Cache.read(category, panel.read(binding, category))
+        val dock = Cache.read(Category.Controls, panel.read(binding, Category.Controls))
+        check(look.agreed?.revision == latest && dock.agreed?.revision == controlsRevision)
+        check(look.pendingCount == 0 && dock.pendingCount == 0 && panel.uploads == 0)
         println("restored appearance and controls")
     }
 }
@@ -211,12 +269,37 @@ fun main() = runBlocking {
     check(after.used == if (after.resetAtMs == charged.resetAtMs) charged.used else 0L)
     check(original.value!!.getString("theme") == "Elegant" && first.review().revision == original.revision)
 
+    // Only the second panel approves incoming changes. Neither panel has enabled automatic uploads.
+    second.checkAppearanceRead {
+        val approval = second.client.setReceiving(category, true, applied).categories.getValue(category)
+        check(approval.enabled && approval.receiving && !approval.automatic)
+    }
+    val updated = first.send(Theme.Modern).records.single()
+    check(updated.revision > original.revision && updated.alternatives.isEmpty())
+    // Detach the interactive session and bind the pull to the revision announced by the service.
+    val announced = requireNotNull(second.checkNewer(setOf(category))).getValue(category)
+    check(announced == updated.revision)
+    val atWrite = applied.copy(miles = true, reducedMotion = true, navigator = "local.maps")
+    var received: Layout? = null
+    second.checkAppearanceRead {
+        check(second.client.receiveSetting(second.device, category, applied, second, expectedRevision = announced) { apply ->
+            check(received == null)
+            received = requireNotNull(apply(atWrite))
+            true
+        })
+    }
+    check(received == atWrite.copy(theme = Theme.Modern))
+    val cache = Cache.read(category, second.read(requireNotNull(second.binding(second.device)), category))
+    check(cache.agreed?.revision == updated.revision && cache.pendingCount == 0 && second.uploads == 0)
+    second.checkNewer(emptySet())
+    check(second.client.refresh(second.device).deviceId == second.device)
+
     // Both panels opt in separately and edit the same revision without connectivity.
     check(first.client.enableAutomatic(category).categories.getValue(category).automatic)
     check(second.client.enableAutomatic(category).categories.getValue(category).automatic)
-    first.editOffline(Theme.Elegant, Theme.Clean)
+    first.editOffline(Theme.Modern, Theme.Clean)
     first.editOffline(Theme.Clean, Theme.Sport)
-    second.editOffline(Theme.Elegant, Theme.Simple)
+    second.editOffline(requireNotNull(received).theme, Theme.Simple)
     second.restartOnline()
     second.checkNewer(emptySet())
     check(second.client.refresh(second.device).categories.getValue(category).pending == 0)

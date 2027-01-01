@@ -196,7 +196,7 @@ function SettingsDetails({ session, client }: Props) {
       {saved && saved.revision === data?.[saved.category].revision &&
         <div role="status">Saved to cloud. {data[saved.category].value === null
           ? 'Deletion kept. Restoring it on Android resets this category to its defaults.'
-          : 'Restore on your panel to apply.'}</div>}
+          : 'Open Settings on the panel to check for changes.'}</div>}
       {data && <>
         <Category title="Appearance" copy={data.appearance}>
           {editAction('appearance')}
@@ -209,7 +209,8 @@ function SettingsDetails({ session, client }: Props) {
               Choose <b>Preview local backup</b> and review the settings before uploading.</p>
           : <p>On your linked Android panel, open <b>Cloud backup</b> and allow a category.
               Select <b>Review cloud copies</b>, resolve any competing versions, then
-              choose <b>Restore on this panel</b>. Restoring a deletion resets that category to its defaults.</p>}
+              choose <b>Restore on this panel</b>. Restoring a deletion resets that category to its defaults.
+              For future changes, you can enable <b>Receive future changes automatically</b> on each supported panel.</p>}
       </>}
       {base && (base.resolve
         ? <ConflictDialog {...editor} choices={base.choices} category={base.category} />

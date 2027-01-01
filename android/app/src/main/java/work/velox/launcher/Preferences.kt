@@ -132,7 +132,7 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
     }
 
     // A second tap can arrive before Compose receives the first edit.
-    suspend fun save(update: (Layout) -> Layout): LayoutChange {
+    suspend fun save(update: suspend (Layout) -> Layout): LayoutChange {
         lateinit var change: LayoutChange
         store.edit {
             val previous = decode(it)

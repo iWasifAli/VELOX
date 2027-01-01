@@ -837,6 +837,7 @@ test('cockpit settings show retained copies, permissions, conflicts and dock ord
     await expect(controls).toContainText(text)
   await expect(controls.getByRole('listitem')).toHaveText(dockLabels)
   await expect(area).toContainText('Restore on this panel')
+  await expect(area).toContainText('Receive future changes automatically')
   await expect(appearance.getByRole('button')).toHaveCount(0)
   await expect(controls.getByRole('button', { name: 'Edit driving controls' })).toBeEnabled()
   for (const size of [{ width: 320, height: 568 }, { width: 640, height: 320 }]) {
@@ -973,12 +974,14 @@ test('resolve a cloud conflict by explicitly keeping a competing theme after rev
   await expect(dialog.getByRole('heading')).toBeFocused()
   await expect(dialog).toContainText('Sport')
   await expect(dialog).toContainText(/other cloud copies/i)
+  await expect(dialog).toContainText('while Settings is open')
   await dialog.getByRole('button', { name: 'Back' }).click()
   await expect(dialog.getByRole('radio', { name: /Sport/ })).toBeChecked()
   await review.click()
   expect(writes).toHaveLength(0)
   await dialog.getByRole('button', { name: 'Keep this copy' }).click()
   await expect(area).toContainText('Saved to cloud')
+  await expect(area).toContainText('Open Settings on the panel')
   await expect(area).not.toContainText('Competing version')
   await expect(area.getByRole('button', { name: 'Edit appearance' })).toBeEnabled()
   expect(writes).toEqual([{

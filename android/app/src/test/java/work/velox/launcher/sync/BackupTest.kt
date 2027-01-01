@@ -118,6 +118,210 @@ internal class Panel(private val target: Category = Category.Appearance) : Backu
 }
 
 class BackupTest {
+    @Test fun onlySeparateIncomingPermissionAllowsAValidatedSettingToBeApplied() = runBlocking {
+        for (kind in listOf(Category.Appearance, Category.Controls)) {
+            val panel = Panel(kind)
+            val client = panel.connected()
+            val original = Layout(theme = Theme.Clean, pins = listOf("local.app"))
+            val next = original.copy(theme = Theme.Elegant, miles = true)
+            fun item(layout: Layout) = if (kind == target) PortableSettings.appearance(layout) else PortableSettings.controls(layout)
+            client.upload(kind, listOf(item(original)))
+            client.enableAutomatic(kind)
+            client.detach()
+            var local = original
+            var reads = 0
+            val pull: suspend (JSONObject) -> SyncReply = { body ->
+                reads++
+                assertEquals(0L, body.getLong("cursor"))
+                page(RemoteRecord("default", 4, item(next).value))
+            }
+            panel.pull = pull
+            suspend fun receive(revision: Long = 4) = panel.client().receiveSetting(panel.device, kind, local, panel, revision) { transform ->
+                local = requireNotNull(transform(local))
+                true
+            }
+            assertFalse(receive())
+            assertEquals(0, reads)
+            val fresh = panel.client()
+            fresh.refresh(panel.device)
+            panel.pull = { page(RemoteRecord("default", 3, item(original).value)) }
+            assertFalse(fresh.setReceiving(kind, true, next).categories.getValue(kind).receiving)
+            assertTrue(fresh.setReceiving(kind, true, original).categories.getValue(kind).receiving)
+            fresh.detach()
+            panel.pull = pull
+            assertTrue(receive())
+            assertEquals(if (kind == target) original.copy(theme = Theme.Elegant) else original.copy(miles = true), local)
+            val cache = panel.saved(kind)
+            assertEquals(4L, cache.agreed?.revision)
+            assertEquals(4L, cache.records["default"]?.revision)
+            assertEquals(0, cache.pendingCount)
+            assertEquals(1, panel.changes.size)
+            panel.offline = true
+            val retry = panel.client()
+            assertTrue(retry.refresh(panel.device).localOnly)
+            val before = panel.visits
+            assertFalse(retry.setReceiving(kind, false, local).categories.getValue(kind).receiving)
+            assertEquals(before, panel.visits)
+            assertTrue(panel.saved(kind).automatic)
+            retry.detach()
+            panel.offline = false
+            assertFalse(receive(5))
+            assertEquals(before, panel.visits)
+            assertEquals(1, reads)
+        }
+    }
+
+    @Test fun aLateCloudResponseCannotReplacePendingWorkOrAnotherDriversSettings() = runBlocking {
+        for (event in listOf("session", "grant", "edit", "driver", "local", "storage", "disable")) {
+            val panel = Panel()
+            val client = panel.connected()
+            val local = Layout(theme = Theme.Clean)
+            val binding = Binding(panel.account, panel.device)
+            client.upload(target, listOf(appearance()))
+            client.enableAutomatic(target)
+            panel.pull = { page(RemoteRecord("default", 3, appearance().value)) }
+            client.setReceiving(target, true, local)
+            client.detach()
+            val requested = CompletableDeferred<Unit>()
+            val finish = CompletableDeferred<Unit>()
+            panel.pull = {
+                requested.complete(Unit)
+                finish.await()
+                page(RemoteRecord("default", 5, appearance(Theme.Sport).value))
+            }
+            val task = async {
+                client.receiveSetting(panel.device, target, local, panel, 5) { transform ->
+                    when (event) {
+                        "local" -> { assertNull(transform(Layout())); false }
+                        "storage" -> throw IOException()
+                        else -> throw AssertionError("Unexpected preference write after $event")
+                    }
+                }
+            }
+            withTimeout(2_000) { requested.await() }
+            when (event) {
+                "session" -> client.detach()
+                "grant" -> panel.write(binding, target, panel.saved().copy(version = 2).encode())
+                "edit" -> withTimeout(2_000) { client.edited(panel, local, Layout(theme = Theme.Elegant)) }
+                "driver" -> panel.write(Binding(UUID.randomUUID(), panel.device), target, panel.saved().encode())
+                "disable" -> panel.client().also {
+                    it.refresh(panel.device)
+                    it.setReceiving(target, false, local)
+                }
+            }
+            val before = panel.read(binding, target)
+            finish.complete(Unit)
+            assertFalse(event, task.await())
+            assertEquals(before, panel.read(binding, target))
+            if (event == "edit") assertEquals(1, panel.saved().pendingCount)
+        }
+    }
+
+    @Test fun deletionConflictStaleOrInvalidIncomingDataAlwaysNeedsManualReview() = runBlocking {
+        val panel = Panel()
+        val client = panel.connected()
+        val local = Layout(theme = Theme.Clean)
+        client.upload(target, listOf(appearance()))
+        panel.pull = { page(RemoteRecord("default", 3, appearance().value)) }
+        client.setReceiving(target, true, local)
+        client.detach()
+        val binding = Binding(panel.account, panel.device)
+        val before = panel.read(binding, target)
+        val item = RemoteRecord("default", 4, appearance(Theme.Sport).value)
+        for (reply in listOf(
+            SyncReply(401), SyncReply(403), SyncReply(409), SyncReply(500), page(item, true),
+            page(RemoteRecord("default", 3, item.value)), page(RemoteRecord("default", 4, null)),
+            page(RemoteRecord("default", 4, item.value, listOf(null))),
+            page(RemoteRecord("default", 4, JSONObject().put("secret", true))),
+            SyncReply(200, page(item).json.put("nextCursor", 9)),
+            page(RemoteRecord("default", 5, item.value))
+        )) {
+            panel.pull = { reply }
+            assertFalse(client.receiveSetting(panel.device, target, local, panel, 4) { throw AssertionError("Unexpected write") })
+            assertEquals(before, panel.read(binding, target))
+        }
+        assertEquals(1, panel.changes.size)
+    }
+
+    @Test fun aFailedLocalStopBlocksIncomingCopiesAcrossClientsUntilRetry() = runBlocking {
+        val panel = Panel()
+        val local = Layout(theme = Theme.Clean)
+        val client = panel.connected()
+        client.upload(target, listOf(appearance()))
+        panel.pull = { page(RemoteRecord("default", 3, appearance().value)) }
+        assertTrue(client.setReceiving(target, true, local).category().receiving)
+        client.enableAutomatic(target)
+        panel.storageFail = true
+        assertNull(client.setReceiving(target, false, local).deviceId)
+        panel.storageFail = false
+        val replacement = panel.client()
+        val before = panel.visits
+        assertFalse(replacement.receiveSetting(panel.device, target, local, panel, 4) {
+            throw AssertionError("Unexpected write after stop")
+        })
+        assertEquals(before, panel.visits)
+        replacement.edited(panel, local, local.copy(theme = Theme.Sport))
+        assertFalse(panel.saved().receiving)
+        assertEquals(1, panel.saved().pendingCount)
+        replacement.refresh(panel.device)
+        replacement.setReceiving(target, false, local)
+        val saved = panel.saved()
+        assertFalse(saved.receiving)
+        assertTrue(saved.automatic)
+        assertEquals(1, saved.pendingCount)
+    }
+
+    @Test fun incomingUpdatesRequireAnActiveMatchingAccountAndGrantBeforePulling() = runBlocking {
+        val panel = Panel()
+        val client = panel.connected()
+        val local = Layout(theme = Theme.Clean)
+        client.upload(target, listOf(appearance()))
+        panel.pull = { page(RemoteRecord("default", 3, appearance().value)) }
+        assertTrue(client.setReceiving(target, true, local).category().receiving)
+        client.detach()
+        panel.pull = { throw AssertionError("Pulled without permission") }
+        for (reason in listOf("account", "grant", "stop", "pause", "revoke", "denied", "offline")) {
+            val transport = SyncTransport { id, path, body ->
+                val reply = panel.request(id, path, body)
+                val json = reply.json
+                val grant = json.getJSONObject("categories").getJSONObject(target.key)
+                when (reason) {
+                    "account" -> json.put("accountId", UUID.randomUUID().toString())
+                    "grant" -> grant.put("version", panel.version + 1)
+                    "stop" -> grant.put("enabled", false)
+                    "pause" -> json.put("paused", true)
+                    "revoke" -> return@SyncTransport SyncReply(401)
+                    "denied" -> return@SyncTransport SyncReply(403)
+                    "offline" -> throw IOException()
+                }
+                reply
+            }
+            val before = panel.visits
+            assertFalse(client.receiveSetting(panel.device, target, local, transport, 4) {
+                throw AssertionError("Applied a setting after $reason")
+            })
+            assertEquals(before + 1, panel.visits)
+        }
+    }
+
+    @Test fun reviewedButUnappliedChangesCannotBeOverwrittenByLaterIncomingChanges() = runBlocking {
+        val panel = Panel()
+        val local = Layout(theme = Theme.Clean)
+        val client = panel.connected()
+        client.upload(target, listOf(appearance()))
+        panel.pull = { page(RemoteRecord("default", 3, appearance().value)) }
+        client.setReceiving(target, true, local)
+        panel.pull = { page(RemoteRecord("default", 4, appearance(Theme.Elegant).value)) }
+        assertEquals(4L, client.pull(target).category().records.single().revision)
+        client.detach()
+        val before = panel.visits
+        assertFalse(client.receiveSetting(panel.device, target, local, panel, 5) {
+            throw AssertionError("Applied over a pending review")
+        })
+        assertEquals(before, panel.visits)
+        assertEquals(3L, panel.saved().agreed?.revision)
+    }
+
     @Test fun restoreNeedsAFreshMatchingCopyIncludingDeletedSettings() = runBlocking {
         for (value in listOf(appearance().value, null)) {
             val remote = Panel()
@@ -632,6 +836,11 @@ class BackupTest {
     @Test fun automaticPermissionIsNeverInferredForLegacyCachesOrOtherCategories() = runBlocking<Unit> {
         val original = JSONObject(Cache(version = 2, enabled = true).encode())
         original.remove("automatic")
+        original.remove("receiving")
+        assertFalse(Cache.read(target, original.toString()).receiving)
+        original.put("receiving", true)
+        assertThrows(IllegalArgumentException::class.java) { Cache.read(target, original.toString()) }
+        original.remove("receiving")
         assertFalse(Cache.read(target, original.toString()).automatic)
         original.put("automatic", true)
         for (kind in Category.entries.filterNot { it.supportsAutomatic }) {

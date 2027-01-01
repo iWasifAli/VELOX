@@ -44,12 +44,12 @@ class BackupReconnectTest {
             assertNull(body)
             SyncReply(200, JSONObject().put("controls", Long.MAX_VALUE.toString()).put("appearance", look))
         }
-        assertEquals(emptySet<Category>(), checkCopies(null))
-        assertEquals(emptySet<Category>(), checkCopies("9007199254740992"))
-        assertEquals(setOf(kind), checkCopies("9007199254740993"))
+        assertEquals(emptyMap<Category, Long>(), checkCopies(null))
+        assertEquals(emptyMap<Category, Long>(), checkCopies("9007199254740992"))
+        assertEquals(mapOf(kind to 9007199254740993L), checkCopies("9007199254740993"))
         panel.write(binding, other, Cache(enabled = true, version = 4).encode())
-        assertEquals(setOf(other), checkCopies("1"))
-        assertEquals(setOf(kind, other), checkCopies(Long.MAX_VALUE.toString()))
+        assertEquals(mapOf(other to Long.MAX_VALUE), checkCopies("1"))
+        assertEquals(mapOf(kind to Long.MAX_VALUE, other to Long.MAX_VALUE), checkCopies(Long.MAX_VALUE.toString()))
         assertEquals(saved, panel.read(binding, kind))
         assertTrue(panel.changes.isEmpty())
     }
@@ -74,7 +74,7 @@ class BackupReconnectTest {
             assertNull(client.newerSettings(panel.device) { _, _, _ -> SyncReply(status) })
         }
         assertNull(client.newerSettings(panel.device) { _, _, _ -> throw IOException() })
-        assertEquals(setOf(kind), client.newerSettings(panel.device) { _, _, _ ->
+        assertEquals(mapOf(kind to 4L), client.newerSettings(panel.device) { _, _, _ ->
             SyncReply(200, JSONObject().put("appearance", "4"))
         })
         assertEquals(saved, panel.read(binding, kind))
@@ -113,7 +113,7 @@ class BackupReconnectTest {
                 release.complete(Unit)
                 when (event) {
                     "edit" -> {
-                        assertEquals(setOf(kind), result.await())
+                        assertEquals(mapOf(kind to 3L), result.await())
                         assertEquals(1, Cache.read(kind, panel.read(binding, kind)).pendingCount)
                     }
                     "cancel" -> assertTrue(result.isCancelled)

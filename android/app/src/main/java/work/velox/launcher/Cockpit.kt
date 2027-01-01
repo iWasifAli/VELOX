@@ -731,7 +731,7 @@ class Cockpit internal constructor(
 
     private suspend fun saveLayout(update: (Layout) -> Layout) {
         val change = try {
-            preferences.save(update)
+            preferences.save { update(it) }
         } catch (_: IOException) {
             notify("Could not save. Check panel storage")
             return
@@ -779,6 +779,33 @@ class Cockpit internal constructor(
     internal fun retryAllowed() = owner != null && !drivers.busy && now.retryWindow() && canEdit()
 
     private class LayoutChanged : Exception()
+
+    // A passive update belongs only on the Settings overview. In particular, never
+    // move a driver's controls during guidance or replace a temporary scene.
+    internal fun receiveAllowed(): Boolean {
+        val trip = trips.screen.value
+        val scene = scenes.state.value
+        return now.page == Page.Settings && now.layoutLoaded && pendingLayoutSaves == 0 &&
+            !trip.pending && trip.error == null && trip.active == null && trip.journal?.interrupted == null &&
+            scene.book != null && !scene.pending && !scene.canUndo && navigation.active == null &&
+            !assistant.state.value.active && !greetingPlayer.active && appReview == null &&
+            retryAllowed() && voiceProfile() == owner
+    }
+
+    internal suspend fun applyIncoming(
+        allowed: suspend () -> Boolean, transform: (Layout) -> Layout?
+    ): Boolean {
+        return try {
+            preferences.save { local ->
+                if (!allowed()) throw LayoutChanged()
+                transform(local) ?: throw LayoutChanged()
+            }
+            // Don't call saveLayout. A received copy must never enqueue an upload.
+            true
+        } catch (_: LayoutChanged) {
+            false
+        }
+    }
 
     internal suspend fun restoreBackup(category: Category, records: List<RemoteRecord>, reviewed: Layout): String {
         require(backupsAllowed() && records.isNotEmpty() && records.none { it.alternatives.isNotEmpty() })

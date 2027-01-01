@@ -49,7 +49,7 @@ The short guides use captured screens, chapter markers and on-screen instruction
 ### Where these features run
 
 - **Parked preview** · The alpha.5 panel APK is ARM64-only. The separate x86_64 companion is for emulators. The local follow-up build also packages ARMv7 with NEON and both x86 targets. Check the exact [release](https://github.com/iWasifAli/VELOX/releases) before installing.
-- **Connected development builds** · [Cockpit settings](web/site/README.md) and [Cloud backup](android/BACKUP.md) require a linked driver and configured services. Allow each category separately. Opted-in manual changes can queue offline and upload on reconnect. Incoming settings require a fresh review and confirmation on the panel. The parked preview has no account service.
+- **Connected development builds** · [Cockpit settings](web/site/README.md) and [Cloud backup](android/BACKUP.md) require a linked driver and configured services. Allow each category separately. Opted-in manual changes can queue offline and upload on reconnect. The driver can separately [receive future changes](android/BACKUP.md#receive-future-settings) to appearance or controls while Settings is open. Conflicts and deletions require review. The parked preview has no account service.
 - **Local driving features** · Try [USB and local music](android/MEDIA.md), [voice commands](android/VOICE.md) and [drive scenes](android/SCENES.md) without an account. Use an external maps app while the approved offline catalog is empty. Check factory functions on your own hardware.
 
 <details>

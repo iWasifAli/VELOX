@@ -213,13 +213,18 @@ class PanelLink internal constructor(
     internal suspend fun sync(
         expected: UUID, path: String, body: JSONObject?, allowed: suspend () -> Boolean
     ): SyncReply {
-        if (path == "sync/revisions" && body == null) {
+        val read = when (path) {
+            "sync/revisions", "sync" -> body == null
+            "sync/pull" -> body != null
+            else -> false
+        }
+        if (read) {
             // A slow passive read must not block the registration lookup for a
             // local edit. Recheck before accepting data or clearing a rejected key.
             val saved = operation { backupCredential(expected, allowed) } ?: return SyncReply(401)
             val reply = withContext(Dispatchers.IO) {
                 if (!allowed()) fail(LinkProblem.Denied)
-                network.request("GET", path, null, saved.bearer)
+                network.request(if (body == null) "GET" else "POST", path, body, saved.bearer)
             }
             return operation {
                 val current = active()
@@ -228,9 +233,9 @@ class PanelLink internal constructor(
             }
         }
         return operation {
-            validate(path == "sync" || (body != null && path in setOf("sync/consent", "sync/pull")))
+            validate(body != null && (path == "sync" || path == "sync/consent"))
             val saved = backupCredential(expected, allowed) ?: return@operation SyncReply(401)
-            val reply = network.request(if (body == null) "GET" else "POST", path, body, saved.bearer)
+            val reply = network.request("POST", path, body, saved.bearer)
             syncResult(reply, allowed)
         }
     }

@@ -333,13 +333,40 @@ class PanelLinkTest {
         }
     }
 
+    @Test fun passiveDiscoveryAndPullReleaseTheRegistrationLockAndDiscardLateReplies() = runBlocking {
+        for (path in listOf("sync", "sync/pull")) {
+            saved = Credential(panel, bearer)
+            val start = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val link = PanelLink(site, Transport { method, endpoint, _, _ ->
+                assertEquals(path, endpoint)
+                assertEquals(if (path == "sync") "GET" else "POST", method)
+                start.complete(Unit)
+                release.await()
+                Reply(401, JSONObject())
+            }, vault, { now })
+            val reply = async { link.sync(device, path, if (path == "sync") null else JSONObject()) { true } }
+            val replacement = Credential(panel, "vpx_" + "D".repeat(43))
+            try {
+                assertNotNull(withTimeoutOrNull(5_000) { start.await() })
+                assertEquals(device, withTimeoutOrNull(3_000) { link.backupDevice { true } })
+                saved = replacement
+            } finally {
+                release.complete(Unit)
+            }
+            assertEquals(401, reply.await().code)
+            assertSame(replacement, saved)
+        }
+    }
+
     @Test fun backupChecksForRevocationAndLossOfAccessBeforeReturningData() = runBlocking {
         saved = Credential(panel, bearer)
         reply(200, "accountId" to guest)
         assertEquals(guest.toString(), client.sync(device, "sync", null) { true }.json.getString("accountId"))
         reply(200)
-        var checks = 0
-        expect(LinkProblem.Denied) { client.sync(device, "sync/pull", JSONObject()) { ++checks < 3 } }
+        expect(LinkProblem.Denied) {
+            client.sync(device, "sync/pull", JSONObject()) { calls.none { it.path == "POST sync/pull" } }
+        }
         reply(401)
         assertEquals(401, client.sync(device, "sync/consent", JSONObject()) { true }.code)
         assertNull(client.saved())

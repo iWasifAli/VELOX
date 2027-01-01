@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import { chromium } from '@playwright/test'
 
@@ -223,16 +224,50 @@ try {
     stage = 'checking the saved appearance and controls using the Kotlin backup client'
     // Keep the panel token out of command lines, browser storage and test logs.
     const restore = promisify(execFile)(java, ['-Xmx384m', '-cp', classpath, 'work.velox.launcher.sync.BrowserRestore'], {
-      encoding: 'utf8', timeout: 30_000, env: {},
+      encoding: 'utf8', timeout: 90_000, killSignal: 'SIGKILL', env: {},
     })
     const child = restore.child
-    child.stdin.on('error', () => child.kill())
-    child.stdin.end([port, registered.deviceId, device, revision, controlsRevision, ''].join('\n'))
-    const { stdout } = await restore
-    assert.ok(stdout === 'restored appearance and controls\n')
-    process.stdout.write(stdout)
+    child.stdin.on('error', () => child.kill('SIGKILL'))
+    const confirmed = 'restored appearance and controls\n'
+
+    async function save(editor, group, choice, lighting) {
+      await editor.click()
+      await dialog.getByRole('radio', { name: choice, exact: true }).click()
+      if (lighting) await dialog.getByRole('radio', { name: lighting, exact: true }).click()
+      await button(dialog, 'Review changes').click()
+      const usage = (await panel('sync', 200)).dailyWrites
+      await button(dialog, 'Save to cloud').click()
+      await settings.getByText(/Saved to cloud/).waitFor()
+      await group.getByText(choice, { exact: true }).waitFor()
+      checkOneWrite(usage, (await panel('sync', 200)).dailyWrites)
+    }
+
+    async function sendEdits() {
+      const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+      child.stdin.write([port, registered.deviceId, device, revision, controlsRevision, ''].join('\n'))
+      assert.ok((await lines.next()).value === 'ready')
+      checkOneWrite(beforeControls, (await panel('sync', 200)).dailyWrites)
+      stage = 'editing both categories while the panel accepts only appearance'
+      await save(edit, appearance, 'Modern')
+      await save(editControls, controls, 'Kilometers')
+      child.stdin.write('inspect\n')
+      assert.ok((await lines.next()).value === 'seen')
+      stage = 'superseding the advertised appearance before the panel applies it'
+      await save(edit, appearance, 'Clean', 'Day')
+      child.stdin.end('apply\n')
+    }
+
+    try {
+      const [{ stdout }] = await Promise.all([restore, sendEdits()])
+      assert.ok(stdout === 'ready\nseen\n' + confirmed)
+      process.stdout.write(confirmed)
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      await restore.catch(() => {})
+    }
+  } else {
+    checkOneWrite(beforeControls, (await panel('sync', 200)).dailyWrites)
   }
-  checkOneWrite(beforeControls, (await panel('sync', 200)).dailyWrites)
 
   stage = 'receiving a competing offline version after the browser edit'
   const conflict = await panel('sync', 200, {

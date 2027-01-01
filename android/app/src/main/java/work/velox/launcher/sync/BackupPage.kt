@@ -214,6 +214,9 @@ internal fun BackupPage(cockpit: Cockpit) {
                 } else if (data.enabled || data.pendingConsent != null) {
                     val mode = if (data.automatic) "Automatic · " else ""
                     Text("${kind.label} · " + if (data.enabled) "$mode${data.pending} pending" else "Permission pending")
+                    if (data.receiving) OutlinedButton(enabled = !busy, onClick = {
+                        transfer { client.setReceiving(kind, false, cockpit.screen.value.layout) }
+                    }) { Text("Stop automatic ${kind.label.lowercase()} updates") }
                     OutlinedButton(enabled = !busy, onClick = {
                         transfer(stop = true) { client.consent(kind, false) }
                     }) { Text("Turn off ${kind.label.lowercase()} and discard pending changes") }
@@ -237,6 +240,7 @@ internal fun BackupPage(cockpit: Cockpit) {
                     data.conflicting -> "Review versions"
                     data.blocked -> "Blocked"
                     data.pending > 0 -> "${data.pending} pending"
+                    data.receiving -> if (data.automatic) "Send and receive" else "Receive"
                     data.automatic -> "Automatic"
                     data.enabled -> "On"
                     else -> "Off"
@@ -305,6 +309,20 @@ internal fun BackupPage(cockpit: Cockpit) {
                             transfer { client.enableAutomatic(selected) }
                         }
                     }) { Text("Back up future changes automatically") }
+                }
+                if (data.receiving) {
+                    Text("New cloud settings can apply while this driver has Settings open.")
+                    OutlinedButton(enabled = !busy, onClick = {
+                        transfer { client.setReceiving(selected, false, cockpit.screen.value.layout) }
+                    }) { Text("Stop automatic updates") }
+                } else {
+                    OutlinedButton(enabled = !busy && !status.paused && data.pending == 0 && !data.conflicting, onClick = {
+                        decision = Decision("Receive future changes to ${selected.label.lowercase()} on this panel? " +
+                            selected.disclosure() + " First upload or restore a matching copy. When you open Settings, " +
+                            "new cloud changes can apply automatically. Conflicts and deletions still need review.") {
+                            transfer { client.setReceiving(selected, true, cockpit.screen.value.layout) }
+                        }
+                    }) { Text("Receive future changes automatically") }
                 }
             }
             if (data.pending > 0) {

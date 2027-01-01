@@ -45,7 +45,7 @@ export function SettingsDialog(props: Props) {
           <Dialog.Description>
             {props.resolve
               ? review ? 'Your selection' : 'Choose one of ' + props.count + ' cloud versions to keep.'
-              : 'Save to cloud, then restore on your panel.'}
+              : 'Review your changes before saving to the cloud.'}
           </Dialog.Description>
           {error && <div role="alert">{error}</div>}
           {preview}
@@ -55,7 +55,7 @@ export function SettingsDialog(props: Props) {
               <b>Other cloud copies of {title} will be removed.</b>
               <p>{props.deletion
                 ? 'This keeps the deletion. Restoring it on a panel resets this category to its defaults.'
-                : 'Panel settings stay as they are until you restore this copy on Android.'}</p>
+                : 'Panels with automatic updates enabled can apply this copy while Settings is open. Other panels require a manual restore.'}</p>
             </div>
           : <div className="settings-before">When you started{props.before}</div>}
         <div className="look-actions">

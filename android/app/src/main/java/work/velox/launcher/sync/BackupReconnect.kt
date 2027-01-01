@@ -16,9 +16,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
 import work.velox.launcher.Page
+import work.velox.launcher.Cockpit
 import work.velox.launcher.Screen
 import work.velox.launcher.link.PanelLink
 import work.velox.launcher.link.LinkFailure
+import work.velox.launcher.link.LinkProblem
 
 internal fun Screen.captureWindow() = unlocked && !audioBusy && !listening &&
     page != Page.Profiles && page != Page.Account
@@ -88,20 +90,56 @@ internal suspend fun BackupClient.watchConnections(
 // Run only while Settings is open on the same validated connection. A failure
 // clears the hint and leaves retry to the next visit or network change.
 internal suspend fun BackupClient.watchSettings(
-    link: PanelLink, allowed: () -> Boolean, show: (String?) -> Unit
+    link: PanelLink, cockpit: Cockpit, allowed: () -> Boolean, show: (String?) -> Unit
 ) {
     suspend fun authorized() = withContext(Dispatchers.Main.immediate) { allowed() }
+    suspend fun receiving() = withContext(Dispatchers.Main.immediate) { allowed() && cockpit.receiveAllowed() }
     val device = try { link.backupDevice(::authorized) } catch (_: LinkFailure) { null } ?: return
+    var denied = false
+    val transport = SyncTransport { id, path, body ->
+        val reply = try {
+            link.sync(id, path, body, ::receiving)
+        } catch (failure: LinkFailure) {
+            // A rejected credential can fail to clear before sync returns the 401.
+            if (failure.problem != LinkProblem.Offline) denied = true
+            throw failure
+        }
+        if (reply.code == 401 || reply.code == 403) denied = true
+        reply
+    }
+    suspend fun sameDevice(): Boolean {
+        val active = try { link.backupDevice(::receiving) } catch (_: LinkFailure) { null }
+        if (active != device) denied = true
+        return !denied
+    }
+    // Keep the hint, but don't repeatedly download a rejected revision on every poll.
+    val attempted = mutableMapOf<Category, Long>()
     while (allowed()) {
-        val changes = newerSettings(device) { id, path, body -> link.sync(id, path, body, ::authorized) }
+        val newer = newerSettings(device) { id, path, body -> link.sync(id, path, body, ::authorized) } ?: run {
+            show(null)
+            return
+        }
+        val changes = newer.keys.toMutableSet()
+        for ((kind, revision) in newer) {
+            if (!receiving()) break
+            if (attempted.put(kind, revision) == revision) continue
+            val layout = cockpit.screen.value.layout
+            if (receiveSetting(device, kind, layout, transport, revision) { apply ->
+                cockpit.applyIncoming(::sameDevice, apply)
+            }) changes.remove(kind)
+            if (denied) {
+                show(null)
+                return
+            }
+        }
         if (!allowed()) return
         show(when {
-            changes.isNullOrEmpty() -> null
+            newer.isEmpty() -> null
+            changes.isEmpty() -> "Settings updated"
             changes.size == 2 -> "New look and controls"
             Category.Appearance in changes -> "New appearance"
             else -> "New controls"
         })
-        if (changes == null) return
         delay(15_000)
     }
 }

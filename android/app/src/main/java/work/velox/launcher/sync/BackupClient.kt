@@ -41,6 +41,22 @@ internal fun RemoteRecord.includes(value: JSONObject?) =
 private fun RemoteRecord.matchesSetting(category: Category, layout: Layout) =
     PortableSettings.unchanged(category, layout, PortableSettings.restoreLayout(category, layout, value))
 
+private fun Cache.matchingSetting(category: Category, layout: Layout): RemoteRecord? {
+    val base = agreed ?: return null
+    val latest = records["default"] ?: return null
+    return base.takeIf {
+        enabled && !blocked && pendingConsent == null && pendingCount == 0 &&
+            base.value != null && latest.revision == base.revision && latest.alternatives.isEmpty() &&
+            equivalent(latest.value, base.value) && base.matchesSetting(category, layout)
+    }
+}
+
+private fun JSONObject.settingCopy(category: Category, revision: Long): RemoteRecord? {
+    val rows = getJSONArray("records")
+    if (rows.length() != 1 || flag("more") || count("nextCursor") != revision) return null
+    return remote(category, rows.getJSONObject(0)).takeIf { it.revision == revision }
+}
+
 private fun JSONObject.uploadsSetting() = !flag("resolve") && !isNull("value")
 
 private fun Cache.resumable() = enabled && !blocked && pendingConsent == null && pendingCount > 0 &&
@@ -58,7 +74,7 @@ private class Session(val binding: Binding, val cache: MutableMap<Category, Cach
         if (localOnly) return BackupState(deviceId = binding.device, message = message,
             categories = cache.mapValues { (_, c) ->
                 CategoryState(c.enabled, c.pendingCount, c.blocked, pendingConsent = c.pendingConsent,
-                    automatic = c.automatic)
+                    automatic = c.automatic, receiving = c.receiving)
             })
         return BackupState(binding.account, binding.device, used, limit, paused,
             cache.mapValues { it.value.view() }, message, loaded, dailyWrites)
@@ -81,6 +97,7 @@ class BackupClient internal constructor(
         // If storage went read-only, keep the local discard pending across
         // cockpit replacements. Reopen the category only after it succeeds.
         private val pendingDiscards = mutableSetOf<Pair<Binding, Category>>()
+        private val receiveStops = mutableSetOf<Pair<Binding, Category>>()
 
         suspend fun clearProfile(context: Context, owner: String): Boolean = withContext(Dispatchers.IO) {
             lock.withLock {
@@ -112,7 +129,14 @@ class BackupClient internal constructor(
             store.discard(binding, category)
             pendingDiscards.remove(key)
         }
-        return Cache.read(category, store.read(binding, category))
+        val cache = Cache.read(category, store.read(binding, category))
+        if (key !in receiveStops) return cache
+        // Persist an interrupted stop before any client can reuse this cache or
+        // rewrite the old receiving flag along with a newly queued manual edit.
+        val stopped = cache.copy(receiving = false)
+        if (cache.receiving) store.write(binding, category, stopped.encode())
+        receiveStops.remove(key)
+        return stopped
     }
 
     // A withdrawn grant must not be reused if the protected reset failed.
@@ -338,10 +362,7 @@ class BackupClient internal constructor(
             discover(s.binding.device, s)
             val current = s.cache.getValue(category)
             if (!current.enabled || current.version != cached.version) return false
-            val reply = page(s, category, 0)
-            val rows = reply.getJSONArray("records")
-            return rows.length() == 1 && !reply.flag("more") && reply.count("nextCursor") == reviewed.revision &&
-                matches(remote(category, rows.getJSONObject(0)))
+            return page(s, category, 0).settingCopy(category, reviewed.revision)?.let(::matches) == true
         }
 
         suspend fun pages(s: Session, category: Category) {
@@ -543,14 +564,14 @@ class BackupClient internal constructor(
 
     // Read just the two portable caches. Never open a journal or treat a
     // revision as approval to download, advance a cursor or replay an edit.
-    internal suspend fun newerSettings(deviceId: UUID, transport: SyncTransport): Set<Category>? {
+    internal suspend fun newerSettings(deviceId: UUID, transport: SyncTransport): Map<Category, Long>? {
         val epoch = generation.get()
         return withContext(Dispatchers.IO) {
             suspend fun snapshot() = lock.withLock {
                 if (session != null || generation.get() != epoch) return@withLock null
                 val binding = store.binding(deviceId) ?: return@withLock null
                 val enabled = Category.entries.filter { it.supportsAutomatic }
-                    .filterNot { (binding to it) in pendingDiscards }
+                    .filterNot { (binding to it) in pendingDiscards || (binding to it) in receiveStops }
                     .associateWith { read(binding, it) }.filterValues { it.enabled }
                 if (enabled.isEmpty()) null else binding to enabled
             }
@@ -571,12 +592,109 @@ class BackupClient internal constructor(
                     return@withContext null
                 after.filter { (category, cache) ->
                     (revisions[category.key] ?: 0L) > (cache.records["default"]?.revision ?: 0L)
-                }.keys
+                }.mapValues { (category, _) -> revisions.getValue(category.key) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 // A lost reply, inaccessible cache or older server leaves manual review available.
                 null
+            }
+        }
+    }
+
+    // A driver may pause incoming settings without losing pending uploads, even offline.
+    internal suspend fun setReceiving(category: Category, enabled: Boolean, layout: Layout): BackupState {
+        require(category.supportsAutomatic)
+        if (!enabled) {
+            val current = session ?: return BackupState(message = "Link this driver first.")
+            val binding = current.binding
+            return withContext(NonCancellable) {
+                lock.withLock {
+                    val key = binding to category
+                    try {
+                        val stopped = withContext(Dispatchers.IO) {
+                            read(binding, category).copy(receiving = false).also {
+                                store.write(binding, category, it.encode())
+                            }
+                        }
+                        current.cache[category] = stopped
+                        current.view("Automatic updates stopped on this panel.", null)
+                    } catch (_: Exception) {
+                        receiveStops.add(key)
+                        session = null
+                        BackupState(message = "Stop could not be saved. Check storage and retry before restarting.")
+                    }
+                }
+            }
+        }
+        return run(category) { s ->
+            if (s == null) return@run "Link this driver first."
+            val base = selected(s, category).matchingSetting(category, layout)
+            if (base == null || !stillCurrent(s, category, base) || s.paused)
+                return@run "Upload or restore the latest settings before turning on automatic updates."
+            save(s, category, selected(s, category).copy(receiving = true))
+            "Future changes can apply while Settings is open."
+        }
+    }
+
+    // No lock spans the passive network calls. Recheck the protected agreement before
+    // a conditional preferences edit, then advance the cursor only for a committed copy.
+    internal suspend fun receiveSetting(
+        deviceId: UUID, category: Category, layout: Layout, transport: SyncTransport, expectedRevision: Long,
+        apply: suspend ((Layout) -> Layout?) -> Boolean
+    ): Boolean {
+        if (!category.supportsAutomatic) return false
+        val epoch = generation.get()
+        return withContext(Dispatchers.IO) {
+            fun current() = generation.get() == epoch && session == null
+            fun snapshot(): Pair<Binding, Cache>? {
+                if (!current()) return null
+                val binding = store.binding(deviceId) ?: return null
+                if ((binding to category) in receiveStops) return null
+                val cache = read(binding, category)
+                if (!cache.receiving || cache.matchingSetting(category, layout) == null) return null
+                return binding to cache
+            }
+            try {
+                val (binding, before) = lock.withLock { snapshot() } ?: return@withContext false
+                val base = requireNotNull(before.agreed)
+                if (expectedRevision <= maxOf(before.cursor, base.revision)) return@withContext false
+                fun unchanged(): Cache? {
+                    val (owner, cache) = snapshot() ?: return null
+                    return cache.takeIf { owner == binding && it.version == before.version &&
+                        it.agreed?.revision == base.revision && it.cursor == before.cursor }
+                }
+                currentCoroutineContext().ensureActive()
+                val status = transport.request(deviceId, "sync", null)
+                if (!current() || status.code != 200 || status.json.flag("paused") ||
+                    uuid(status.json.text("accountId")) != binding.account) return@withContext false
+                val grant = status.json.getJSONObject("categories").getJSONObject(category.key)
+                if (!grant.flag("enabled") || grant.count("version") != before.version) return@withContext false
+                if (lock.withLock { unchanged() } == null) return@withContext false
+                currentCoroutineContext().ensureActive()
+                val reply = transport.request(deviceId, "sync/pull", JSONObject()
+                    .put("category", category.key).put("version", before.version).put("cursor", 0))
+                if (reply.code != 200) return@withContext false
+                val row = reply.json.settingCopy(category, expectedRevision) ?: return@withContext false
+                if (row.value == null || row.alternatives.isNotEmpty()) return@withContext false
+                lock.withLock {
+                    val cache = unchanged() ?: return@withLock false
+                    currentCoroutineContext().ensureActive()
+                    val written = apply { local ->
+                        if (current() && PortableSettings.unchanged(category, layout, local))
+                            PortableSettings.restoreLayout(category, local, row.value)
+                        else null
+                    }
+                    if (!written || !current()) return@withLock false
+                    store.write(binding, category, cache.copy(cursor = row.revision,
+                        records = mapOf(row.id to row), agreed = row).encode())
+                    true
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep the old agreement and the manual review hint.
+                false
             }
         }
     }
