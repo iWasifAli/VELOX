@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Download as Arrow, Copy, Check, ChevronDown, Clock3, Cpu, MemoryStick, Smartphone } from 'lucide-react'
 import { Panel } from './main'
 import { useRelease, type Offer } from './useRelease'
+import { useApkCheck } from './useApkCheck'
 import { parkedPreview, previewCompatibility, previewPackage, type Preview } from './parkedPreview'
 import metadata from './parked-preview.json'
 
@@ -12,8 +13,15 @@ export default function Download() {
   const { state, retry } = useRelease()
   // Keep the check through release revalidation, including when returning from Settings.
   const [panel, setPanel] = useState<PanelInfo>({ api: '', abis: '' })
-  if (state === 'pending' && preview) return <ParkedOffer offer={preview} panel={panel} onChange={setPanel} />
+  const { picker, control } = useApkCheck(typeof state === 'object' ? state :
+    state === 'checking' ? undefined : state === 'pending' ? preview : null)
+  if (state === 'pending' && preview) return <>
+    {picker}
+    <ParkedOffer offer={preview} panel={panel} onChange={setPanel} fileCheck={control} />
+  </>
   return (
+    <>
+    {picker}
     <Panel>
       <Arrow className="emblem" />
       <h1>Download VELOX</h1>
@@ -32,7 +40,7 @@ export default function Download() {
         </li>
       </ul>
       {typeof state === 'object' ? (
-        <PackageOffer key={state.sha} offer={state} />
+        <PackageOffer key={state.sha} offer={state} fileCheck={control} />
       ) : (
         <div className="notice" role="status">
           <Clock3 aria-hidden="true" />
@@ -74,11 +82,12 @@ export default function Download() {
         </details>
       </>}
     </Panel>
+    </>
   )
 }
 
-function ParkedOffer({ offer, panel, onChange }: {
-  offer: Preview, panel: PanelInfo, onChange: (panel: PanelInfo) => void
+function ParkedOffer({ offer, panel, onChange, fileCheck }: {
+  offer: Preview, panel: PanelInfo, onChange: (panel: PanelInfo) => void, fileCheck: ReactNode
 }) {
   const result = previewCompatibility(offer, panel.api, panel.abis)
   const blocked = result === 'unsupported-api' || result === 'unsupported-abi'
@@ -133,7 +142,7 @@ function ParkedOffer({ offer, panel, onChange }: {
           Keep any installed version and check for a preview that supports your panel.
         </>}
       </p>
-      <PackageOffer offer={offer} label="Download preview APK" blocked={blocked} />
+      <PackageOffer offer={offer} label="Download preview APK" blocked={blocked} fileCheck={fileCheck} />
       <p>{offer.name === '0.1.0-alpha.1'
         ? 'This older build waits for a stationary GPS fix before opening Settings. It cannot update itself.'
         : 'Apps, Settings and the garage open without GPS or a parking prompt. Android restrictions still apply.'}</p>
@@ -156,7 +165,9 @@ function ParkedOffer({ offer, panel, onChange }: {
   )
 }
 
-function PackageOffer({ offer, label, blocked }: { offer: Offer, label?: string, blocked?: boolean }) {
+function PackageOffer({ offer, label, blocked, fileCheck }: {
+  offer: Offer, label?: string, blocked?: boolean, fileCheck: ReactNode
+}) {
   const [copy, setCopy] = useState('')
   return (
     <>
@@ -168,6 +179,7 @@ function PackageOffer({ offer, label, blocked }: { offer: Offer, label?: string,
         {(offer.size / 1_048_576).toFixed(1)} MiB ·{' '}
         <a className="text-link" href={offer.notes} rel="noreferrer">Release notes</a>
       </p>
+      {fileCheck}
       <div className="checksum">
         <div>
           APK SHA-256

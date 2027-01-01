@@ -1,4 +1,5 @@
 import { expect, test as base, type Page, type Route } from '@playwright/test'
+import { createHash } from 'node:crypto'
 import { notice } from './releaseFixture'
 import metadata from '../src/parked-preview.json' with { type: 'json' }
 import { previewFor, previewNotice } from './previewFixture'
@@ -217,6 +218,49 @@ test('parked evaluation is opt-in and yields to stable or failed verification', 
   await expect(page.getByText('Release could not be verified')).toBeVisible()
   await expect(link).toHaveCount(0)
   await expect(page.getByText('How do updates work?')).toHaveCount(0)
+})
+
+test('check a saved APK locally across a file picker focus change and discard stale results', async ({ page }) => {
+  const bytes = Buffer.alloc(1_048_581, 0xab)
+  const preview = { ...previewFor('0.1.0-alpha.5'), sizeBytes: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex') }
+  await previewManifest(page, preview)
+  let response: unknown = { preview }
+  await page.route(baseURL + '/api/stable', route => route.fulfill({ json: response }))
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/download')
+  const choose = page.getByRole('button', { name: 'Check downloaded APK' })
+  const outcome = page.getByRole('status', { name: 'File check' })
+  const open = async () => {
+    const picker = page.waitForEvent('filechooser', { timeout: 5000 })
+    await choose.click({ timeout: 3000 })
+    return picker
+  }
+  const file = (buffer: Buffer) => ({ name: 'private-test.apk', mimeType: 'application/octet-stream', buffer })
+  await expect(choose).toBeVisible({ timeout: 15_000 })
+  const requests: string[] = []
+  page.on('request', r => {
+    if (['fetch', 'xhr', 'ping'].includes(r.resourceType())) requests.push(r.url())
+  })
+  await (await open()).setFiles(file(Buffer.from('<html>download error</html>')))
+  await expect(outcome).toContainText('Wrong file size')
+  await (await open()).setFiles(file(Buffer.alloc(bytes.length)))
+  await expect(outcome).toContainText('Checksum mismatch')
+  expect(requests).toEqual([])
+  const picker = await open()
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(choose).toBeVisible()
+  await picker.setFiles(file(bytes))
+  await expect(outcome).toContainText('matches v0.1.0-alpha.5')
+  await expect(page.locator('body')).not.toContainText('private-test.apk')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(requests).toEqual([baseURL + '/api/stable'])
+  response = notice
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(page.getByRole('link', { name: 'Download APK · v1.2.3' })).toBeVisible()
+  await expect(outcome).not.toContainText('matches')
+  await (await open()).setFiles(file(bytes))
+  await expect(outcome).toContainText('Wrong file size')
 })
 
 test('an optional local panel check blocks incompatible previews across rechecks and leaves stable alone', async ({ page }) => {

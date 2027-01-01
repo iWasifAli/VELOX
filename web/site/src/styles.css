@@ -1183,6 +1183,18 @@ select {
   font-size: 13px;
   color: var(--soft);
 }
+.file-check [role='status'] {
+  margin-top: 9px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--soft);
+}
+.file-check [data-kind='match'] {
+  color: #8de4c7;
+}
+.file-check [data-kind='error'] {
+  color: #ffb6b6;
+}
 .checksum {
   font-size: 13px;
   color: var(--soft);
