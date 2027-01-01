@@ -28,6 +28,25 @@ fn rejects_unsafe_ids_and_labels() {
     assert!(clean("Lahore dashboard", 64));
 }
 
+#[cfg(feature = "postgres-tests")]
+async fn wait_for_blocked_request(tx: &mut Tx<'_>) {
+    // Wait for the real PostgreSQL lock conflict instead of assuming a schedule.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted
+             AND pg_backend_pid()=ANY(pg_blocking_pids(pid)))",
+        )
+        .fetch_one(&mut **tx)
+        .await
+        .unwrap()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
 struct Reply {
     status: u16,
     body: Value,
@@ -493,21 +512,7 @@ mod postgres {
                 .await
                 .status
         });
-        // Wait for the real PostgreSQL lock conflict instead of assuming a schedule.
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while !sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted
-                 AND pg_backend_pid()=ANY(pg_blocking_pids(pid)))",
-            )
-            .fetch_one(&mut *revoke)
-            .await
-            .unwrap()
-            {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .unwrap();
+        wait_for_blocked_request(&mut revoke).await;
         sqlx::query("DELETE FROM velox.devices")
             .execute(&mut *revoke)
             .await

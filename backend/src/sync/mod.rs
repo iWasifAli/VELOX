@@ -30,15 +30,19 @@ struct Setting {
     alternatives: DbJson<Vec<Value>>,
 }
 
+fn check_settings(category: &str, value: &Value, alternatives: &[Value]) -> Result<()> {
+    for copy in std::iter::once(value).chain(alternatives) {
+        documents::validate(category, "default", copy).map_err(|_| Failure::Unavailable)?;
+    }
+    Ok(())
+}
+
 // Browser sessions may review these two portable records. Never grant a web
 // client a panel registration or read private journal data on this route.
 pub(super) async fn settings(State(app): State<App>, headers: HeaderMap) -> Result<Json<Value>> {
     let owner = app.auth.driver(&headers).await?;
     let mut tx = app.db.begin().await?;
-    sqlx::query("SELECT set_config('velox.sync_owner',$1,true)")
-        .bind(owner.to_string())
-        .execute(&mut *tx)
-        .await?;
+    set_owner(&mut tx, owner).await?;
     // Check active ownership, live grants and retained copies in one snapshot.
     // A missing record differs from a deletion, which has a revision.
     let rows = sqlx::query_as::<_, Setting>(
@@ -61,10 +65,7 @@ pub(super) async fn settings(State(app): State<App>, headers: HeaderMap) -> Resu
     }
     let mut response = json!({"accountId": owner});
     for row in rows {
-        for value in std::iter::once(&row.value).chain(row.alternatives.iter()) {
-            documents::validate(&row.category, "default", value)
-                .map_err(|_| Failure::Unavailable)?;
-        }
+        check_settings(&row.category, &row.value, &row.alternatives)?;
         response[&row.category] = json!({
             "enabledPanels": row.enabled_panels,
             "revision": row.revision.map(|revision| revision.to_string()),
@@ -74,6 +75,102 @@ pub(super) async fn settings(State(app): State<App>, headers: HeaderMap) -> Resu
     }
     tx.commit().await?;
     Ok(Json(response))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct EditSetting {
+    expected_account_id: Uuid,
+    category: String,
+    revision: String,
+    resolve: bool,
+    value: Value,
+}
+
+// Browser edits are online compare-and-set operations. Never enroll a panel,
+// mint a device receipt or reuse a session after switching drivers.
+pub(super) async fn edit_setting(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(edit): Json<EditSetting>,
+) -> Result<Json<Value>> {
+    if !headers.contains_key(header::ORIGIN) {
+        return Err(Failure::Forbidden);
+    }
+    let owner = app.auth.driver(&headers).await?;
+    if edit.expected_account_id != owner {
+        return Err(Failure::Forbidden);
+    }
+    let revision = edit.revision.parse::<i64>().map_err(|_| Failure::Invalid)?;
+    if revision <= 0
+        || revision.to_string() != edit.revision
+        || !matches!(edit.category.as_str(), "appearance" | "controls")
+        || (!edit.resolve && edit.value.is_null())
+    {
+        return Err(Failure::Invalid);
+    }
+    documents::validate(&edit.category, "default", &edit.value)?;
+
+    let mut tx = app.db.begin().await?;
+    set_owner(&mut tx, owner).await?;
+    // Match the panel lock order to serialize revocation. The browser never
+    // assumes a device identity. Consent may change while we wait.
+    let (device, version): (Uuid, i64) = sqlx::query_as(
+        "SELECT d.id, p.version FROM velox.devices d
+         JOIN velox.sync_permissions p ON p.device=d.id AND p.driver=d.driver
+         WHERE d.driver=$1 AND p.category=$2 AND p.enabled AND d.expires_at>clock_timestamp()
+         ORDER BY p.version DESC LIMIT 1 FOR SHARE OF d",
+    )
+    .bind(owner)
+    .bind(&edit.category)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Failure::Forbidden)?;
+    let mut session = Account::lock(tx, owner).await?;
+    session
+        .require_consent(device, &edit.category, version)
+        .await?;
+    let mut record = session.record(&edit.category, "default").await?;
+    if revision != record.revision
+        || (!edit.resolve && (record.value.is_null() || !record.alternatives.is_empty()))
+    {
+        return Err(Failure::Conflict);
+    }
+    check_settings(&edit.category, &record.value, &record.alternatives)?;
+    let prior = record.bytes;
+    if record.apply(revision, &edit.value, edit.resolve)? {
+        session.reserve_write().await?;
+        session
+            .save(
+                &edit.category,
+                &mut record,
+                prior,
+                edit.resolve,
+                edit.value.is_null(),
+            )
+            .await?;
+    }
+    let active: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM velox.devices d JOIN velox.accounts a ON a.id=d.driver
+            WHERE d.id=$1 AND d.driver=$2 AND d.expires_at>clock_timestamp())",
+    )
+    .bind(device)
+    .bind(owner)
+    .fetch_one(&mut *session.tx)
+    .await?;
+    if !active {
+        return Err(Failure::Forbidden);
+    }
+    session.tx.commit().await?;
+    Ok(Json(json!({"revision":record.revision.to_string()})))
+}
+
+async fn set_owner(tx: &mut Tx<'_>, owner: Uuid) -> Result<()> {
+    sqlx::query("SELECT set_config('velox.sync_owner',$1,true)")
+        .bind(owner.to_string())
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 #[derive(Serialize, sqlx::FromRow, Default)]
@@ -87,7 +184,6 @@ struct Permission {
 struct Account {
     tx: Tx<'static>,
     owner: Uuid,
-    device: Uuid,
     revision: i64,
     used: i64,
     limit: i64,
@@ -110,12 +206,13 @@ impl Account {
         .await?)
     }
 
-    async fn open(app: &App, headers: &HeaderMap) -> Result<Self> {
+    async fn open(app: &App, headers: &HeaderMap) -> Result<(Self, Uuid)> {
         let (mut tx, device, owner) = auth::device(app, headers).await?;
-        sqlx::query("SELECT set_config('velox.sync_owner',$1,true)")
-            .bind(owner.to_string())
-            .execute(&mut *tx)
-            .await?;
+        set_owner(&mut tx, owner).await?;
+        Ok((Self::lock(tx, owner).await?, device))
+    }
+
+    async fn lock(mut tx: Tx<'static>, owner: Uuid) -> Result<Self> {
         sqlx::query("SELECT revision FROM velox.policy_version FOR SHARE")
             .fetch_one(&mut *tx)
             .await?;
@@ -140,7 +237,6 @@ impl Account {
         Ok(Self {
             tx,
             owner,
-            device,
             revision,
             used,
             limit: i64::from(limit) * MIB,
@@ -148,7 +244,7 @@ impl Account {
         })
     }
 
-    async fn permission(&mut self, category: &str) -> Result<Permission> {
+    async fn permission(&mut self, device: Uuid, category: &str) -> Result<Permission> {
         if !CATEGORIES.contains(&category) {
             return Err(Failure::Invalid);
         }
@@ -159,17 +255,72 @@ impl Account {
         )
         .bind(self.owner)
         .bind(category)
-        .bind(self.device)
+        .bind(device)
         .fetch_optional(&mut *self.tx)
         .await?
         .unwrap_or_default())
     }
 
-    async fn require_consent(&mut self, category: &str, version: i64) -> Result<()> {
-        let grant = self.permission(category).await?;
+    async fn require_consent(&mut self, device: Uuid, category: &str, version: i64) -> Result<()> {
+        let grant = self.permission(device, category).await?;
         if !grant.enabled || grant.version != version {
             return Err(Failure::Forbidden);
         }
+        Ok(())
+    }
+
+    async fn reserve_write(&mut self) -> Result<()> {
+        let subject = self.write_subject();
+        match reserve(&mut self.tx, &subject, DAILY_WRITES, true).await {
+            Err(Failure::Limited) => {
+                let (_, reset) = self.write_window().await?;
+                return Err(Failure::DailyWriteLimit(reset));
+            }
+            other => other?,
+        }
+        Ok(())
+    }
+
+    async fn record(&mut self, category: &str, id: &str) -> Result<Record> {
+        Ok(sqlx::query_as::<_, Record>(
+            "SELECT * FROM velox.sync_records
+            WHERE driver=$1 AND category=$2 AND record_id=$3",
+        )
+        .bind(self.owner)
+        .bind(category)
+        .bind(id)
+        .fetch_optional(&mut *self.tx)
+        .await?
+        .unwrap_or_else(|| Record {
+            record_id: id.to_owned(),
+            revision: 0,
+            value: Value::Null,
+            alternatives: DbJson(vec![]),
+            bytes: 0,
+        }))
+    }
+
+    async fn save(
+        &mut self,
+        category: &str,
+        record: &mut Record,
+        prior: i64,
+        resolve: bool,
+        deletion: bool,
+    ) -> Result<()> {
+        let total = self.used - prior + record.bytes;
+        // Enforce exact bytes even when both sizes round up to the same MiB.
+        let recovery = (resolve && total <= self.used) || (deletion && total < self.used);
+        if (self.paused || total > self.limit) && !recovery {
+            return Err(Failure::Limited);
+        }
+        record.revision = self.advance(total).await?;
+        sqlx::query("INSERT INTO velox.sync_records(driver,category,record_id,revision,value,alternatives,bytes)
+            VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(driver,category,record_id)
+            DO UPDATE SET revision=excluded.revision,value=excluded.value,alternatives=excluded.alternatives,bytes=excluded.bytes")
+            .bind(self.owner).bind(category).bind(&record.record_id).bind(record.revision)
+            .bind(&record.value).bind(&record.alternatives).bind(record.bytes)
+            .execute(&mut *self.tx).await?;
         Ok(())
     }
 
@@ -202,10 +353,10 @@ impl Account {
 }
 
 async fn info(State(app): State<App>, headers: HeaderMap) -> Result<Json<Value>> {
-    let mut session = Account::open(&app, &headers).await?;
+    let (mut session, device) = Account::open(&app, &headers).await?;
     let mut categories = json!({});
     for category in CATEGORIES {
-        categories[category] = json!(session.permission(category).await?);
+        categories[category] = json!(session.permission(device, category).await?);
     }
     let (writes, reset) = session.write_window().await?;
     session.tx.commit().await?;
@@ -229,11 +380,11 @@ async fn consent(
     headers: HeaderMap,
     Json(input): Json<Consent>,
 ) -> Result<Json<Permission>> {
-    let mut session = Account::open(&app, &headers).await?;
+    let (mut session, device) = Account::open(&app, &headers).await?;
     if input.erase && input.enabled {
         return Err(Failure::Invalid);
     }
-    let prior = session.permission(&input.category).await?;
+    let prior = session.permission(device, &input.category).await?;
     if input.version != prior.version {
         return Err(Failure::Conflict);
     }
@@ -272,7 +423,7 @@ async fn consent(
     )
     .bind(session.owner)
     .bind(input.category)
-    .bind((!input.erase).then_some(session.device))
+    .bind((!input.erase).then_some(device))
     .bind(input.enabled)
     .bind(version)
     .execute(&mut *session.tx)
@@ -308,9 +459,9 @@ async fn pull(
     headers: HeaderMap,
     Json(input): Json<Cursor>,
 ) -> Result<Json<Value>> {
-    let mut session = Account::open(&app, &headers).await?;
+    let (mut session, device) = Account::open(&app, &headers).await?;
     session
-        .require_consent(&input.category, input.version)
+        .require_consent(device, &input.category, input.version)
         .await?;
     if input.cursor < 0 || input.cursor > session.revision {
         return Err(Failure::Invalid);
@@ -379,15 +530,15 @@ fn same_document(a: &Value, b: &Value) -> bool {
 impl Record {
     // A stale submission is retained beside the current value, including a
     // tombstone. Only an explicit choice at the latest revision clears variants.
-    fn apply(&mut self, edit: &Change) -> Result<bool> {
-        if edit.base_revision > self.revision || (self.revision == 0 && edit.value.is_null()) {
+    fn apply(&mut self, base_revision: i64, value: &Value, resolve: bool) -> Result<bool> {
+        if base_revision > self.revision || (self.revision == 0 && value.is_null()) {
             return Err(Failure::Conflict);
         }
         let known = std::iter::once(&self.value)
             .chain(self.alternatives.iter())
-            .find(|doc| same_document(doc, &edit.value));
-        if edit.resolve {
-            if edit.base_revision != self.revision || self.alternatives.is_empty() {
+            .find(|doc| same_document(doc, value));
+        if resolve {
+            if base_revision != self.revision || self.alternatives.is_empty() {
                 return Err(Failure::Conflict);
             }
             // Keep the stored representation so numeric spelling cannot change the quota.
@@ -395,13 +546,13 @@ impl Record {
             self.alternatives.clear();
         } else if known.is_some() {
             return Ok(false);
-        } else if edit.base_revision == self.revision && self.alternatives.is_empty() {
-            self.value = edit.value.clone();
+        } else if base_revision == self.revision && self.alternatives.is_empty() {
+            self.value = value.clone();
         } else {
             if self.alternatives.len() >= 4 {
                 return Err(Failure::Conflict);
             }
-            self.alternatives.push(edit.value.clone());
+            self.alternatives.push(value.clone());
         }
         self.bytes = std::iter::once(&self.value)
             .chain(self.alternatives.iter())
@@ -417,9 +568,9 @@ async fn change(
     headers: HeaderMap,
     Json(edit): Json<Change>,
 ) -> Result<Json<Value>> {
-    let mut session = Account::open(&app, &headers).await?;
+    let (mut session, device) = Account::open(&app, &headers).await?;
     session
-        .require_consent(&edit.category, edit.version)
+        .require_consent(device, &edit.category, edit.version)
         .await?;
     if edit.mutation_id.is_nil() || edit.base_revision < 0 {
         return Err(Failure::Invalid);
@@ -429,58 +580,31 @@ async fn change(
     let receipt:Option<(Vec<u8>,i64,bool,Uuid)>=sqlx::query_as(
         "SELECT fingerprint,revision,conflict,device FROM velox.sync_receipts WHERE driver=$1 AND mutation=$2")
         .bind(session.owner).bind(edit.mutation_id).fetch_optional(&mut *session.tx).await?;
-    if let Some((prior, rev, conflict, device)) = receipt {
-        if device != session.device || prior != fingerprint {
+    if let Some((prior, rev, conflict, original_device)) = receipt {
+        if original_device != device || prior != fingerprint {
             return Err(Failure::Conflict);
         }
         session.tx.commit().await?;
         return Ok(result(rev, conflict));
     }
-    let subject = session.write_subject();
-    match reserve(&mut session.tx, &subject, DAILY_WRITES, true).await {
-        Err(Failure::Limited) => {
-            let (_, reset) = session.write_window().await?;
-            return Err(Failure::DailyWriteLimit(reset));
-        }
-        other => other?,
-    }
-    let mut record = sqlx::query_as::<_, Record>(
-        "SELECT * FROM velox.sync_records
-            WHERE driver=$1 AND category=$2 AND record_id=$3",
-    )
-    .bind(session.owner)
-    .bind(&edit.category)
-    .bind(&edit.record_id)
-    .fetch_optional(&mut *session.tx)
-    .await?
-    .unwrap_or_else(|| Record {
-        record_id: edit.record_id.clone(),
-        revision: 0,
-        value: Value::Null,
-        alternatives: DbJson(vec![]),
-        bytes: 0,
-    });
+    session.reserve_write().await?;
+    let mut record = session.record(&edit.category, &edit.record_id).await?;
     let prior = record.bytes;
-    if record.apply(&edit)? {
-        let total = session.used - prior + record.bytes;
-        // Enforce exact bytes even when both sizes round up to the same MiB.
-        let recovery = (edit.resolve && total <= session.used)
-            || (edit.value.is_null() && total < session.used);
-        if (session.paused || total > session.limit) && !recovery {
-            return Err(Failure::Limited);
-        }
-        record.revision = session.advance(total).await?;
-        sqlx::query("INSERT INTO velox.sync_records(driver,category,record_id,revision,value,alternatives,bytes)
-            VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(driver,category,record_id)
-            DO UPDATE SET revision=excluded.revision,value=excluded.value,alternatives=excluded.alternatives,bytes=excluded.bytes")
-            .bind(session.owner).bind(&edit.category).bind(&record.record_id).bind(record.revision)
-            .bind(record.value).bind(&record.alternatives).bind(record.bytes)
-            .execute(&mut *session.tx).await?;
+    if record.apply(edit.base_revision, &edit.value, edit.resolve)? {
+        session
+            .save(
+                &edit.category,
+                &mut record,
+                prior,
+                edit.resolve,
+                edit.value.is_null(),
+            )
+            .await?;
     }
     let conflict = !record.alternatives.is_empty();
     sqlx::query("INSERT INTO velox.sync_receipts(driver,device,category,mutation,fingerprint,revision,conflict)
         VALUES($1,$2,$3,$4,$5,$6,$7)")
-        .bind(session.owner).bind(session.device).bind(edit.category).bind(edit.mutation_id)
+        .bind(session.owner).bind(device).bind(edit.category).bind(edit.mutation_id)
         .bind(fingerprint).bind(record.revision).bind(conflict).execute(&mut *session.tx).await?;
     session.tx.commit().await?;
     Ok(result(record.revision, conflict))

@@ -77,6 +77,243 @@ async fn pull(api: &Router, key: &str, category: &str, version: i64, cursor: i64
     .await
 }
 
+const EDIT_SETTINGS: &str = "/v1/account/settings/edit";
+
+#[sqlx::test(migrations = false)]
+async fn web_edit_serializes_retries_and_preserves_offline_alternatives(db: PgPool) {
+    let (_, driver, _) = account(&db).await;
+    let (role, pool) =
+        account_cases::role(&db, "velox_api", include_str!("../maintenance/grants.sql")).await;
+    let (api, jwt) = fixture(pool.clone(), driver).await;
+    let (id, key) = panel(&db, driver).await;
+    budget(&db).await;
+    let grant = allow(&api, &key, "appearance").await;
+    sqlx::query("UPDATE velox.sync_accounts SET revision=9007199254740992 WHERE driver=$1")
+        .bind(driver)
+        .execute(&db)
+        .await
+        .unwrap();
+    let original = write(&api, &key, appearance(grant, 0, "Elegant")).await;
+    assert_eq!(original.status, 200);
+    let mut edit = json!({"expectedAccountId":driver, "category":"appearance",
+        "revision":"9007199254740993","resolve":false,"value":{"theme":"Clean","light":"Day"}});
+    let send = |body| request(&api, "POST", EDIT_SETTINGS, &jwt, body);
+    let (a, b) = tokio::join!(send(edit.clone()), send(edit.clone()));
+    let mut results = [a.status, b.status];
+    results.sort();
+    assert_eq!(results, [200, 409]);
+    let saved = if a.status == 200 { a } else { b };
+    assert_eq!(saved.body, json!({"revision":"9007199254740994"}));
+    assert_eq!(send(edit.clone()).await.status, 409);
+    let state = info(&api, &key).await;
+    assert_eq!(state["dailyWrites"]["used"], 2);
+    assert_eq!(state["usedBytes"], edit["value"].to_string().len());
+    let backup = pull(&api, &key, "appearance", grant, 0).await;
+    assert_eq!(backup.body["records"][0]["value"], edit["value"]);
+
+    let late = write(&api, &key, appearance(grant, 0, "Sport")).await;
+    assert_eq!(late.body["status"], "conflict");
+    edit["revision"] = json!(late.body["revision"].to_string());
+    edit["value"]["theme"] = json!("Modern");
+    assert_eq!(send(edit.clone()).await.status, 409);
+    edit["resolve"] = json!(true);
+    assert_eq!(send(edit.clone()).await.status, 409);
+    edit["value"]["theme"] = json!("Sport");
+    sqlx::query("UPDATE velox.policies SET paused=true WHERE service='storage'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(send(edit.clone()).await.status, 200);
+    assert_eq!(send(edit.clone()).await.status, 409);
+    let latest = pull(&api, &key, "appearance", grant, 0).await;
+    assert_eq!(latest.body["records"][0]["value"], edit["value"]);
+    assert_eq!(latest.body["records"][0]["alternatives"], json!([]));
+    edit["revision"] = json!(latest.body["records"][0]["revision"].to_string());
+    edit["resolve"] = json!(false);
+    edit["value"]["theme"] = json!("Simple");
+    assert_eq!(send(edit.clone()).await.status, 429);
+    assert_eq!(info(&api, &key).await["dailyWrites"]["used"], 4);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM velox.sync_receipts")
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        request(
+            &api,
+            "DELETE",
+            &format!("/v1/devices/{id}"),
+            &jwt,
+            Value::Null
+        )
+        .await
+        .status,
+        204
+    );
+    assert_eq!(send(edit).await.status, 403);
+    account_cases::release(&db, role, pool).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn web_edit_requires_current_owner_permission_and_valid_portable_data(db: PgPool) {
+    let (api, driver, jwt) = account(&db).await;
+    let (id, key) = panel(&db, driver).await;
+    budget(&db).await;
+    let write_web = |body| request(&api, "POST", EDIT_SETTINGS, &jwt, body);
+    let mut edit = json!({"expectedAccountId":driver,"category":"controls","revision":"1","resolve":false,
+        "value":{"miles":false,"rightDriver":true,"order":["Home","Voice","Maps","Softer","Louder","Mute","Play","Next"]}});
+    assert_eq!(write_web(edit.clone()).await.status, 403);
+    let grant = allow(&api, &key, "controls").await;
+    assert_eq!(write_web(edit.clone()).await.status, 409);
+    let mut source = json!({"category":"controls","version":grant,"recordId":"default",
+        "baseRevision":0,"mutationId":Uuid::new_v4(),"resolve":false,"value":edit["value"]});
+    let stored = write(&api, &key, source.clone()).await;
+    assert_eq!(stored.status, 200);
+    edit["revision"] = json!(stored.body["revision"].to_string());
+    edit["value"]["miles"] = json!(true);
+    for (field, value, status) in [
+        ("expectedAccountId", json!(Uuid::new_v4()), 403),
+        ("category", json!("tracks"), 400),
+        ("revision", json!("01"), 400),
+        ("revision", json!("+2"), 400),
+        ("revision", json!("0"), 400),
+        ("revision", json!("9223372036854775808"), 400),
+        ("value", Value::Null, 400),
+        ("value", json!({"pin":"forbidden"}), 400),
+        ("resolve", json!(true), 409),
+    ] {
+        let mut invalid = edit.clone();
+        invalid[field] = value;
+        assert_eq!(write_web(invalid).await.status, status, "{field}");
+    }
+    assert_eq!(
+        request(&api, "POST", EDIT_SETTINGS, &key, edit.clone())
+            .await
+            .status,
+        403
+    );
+    assert_eq!(
+        request(&api, "POST", EDIT_SETTINGS, "", edit.clone())
+            .await
+            .status,
+        401
+    );
+    let mut private = edit.clone();
+    private["value"]["navigator"] = json!("local");
+    assert_eq!(write_web(private).await.status, 400);
+    let mut selector = edit.clone();
+    selector["device"] = json!(id);
+    assert_eq!(write_web(selector).await.status, 422);
+    let saved = write_web(edit.clone()).await;
+    assert_eq!(saved.status, 200);
+    let revision = saved.body["revision"]
+        .as_str()
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
+    edit["revision"] = saved.body["revision"].clone();
+    let unchanged = write_web(edit.clone()).await;
+    assert_eq!(unchanged.status, 200);
+    assert_eq!(unchanged.body, saved.body);
+    edit["value"]["miles"] = json!(false);
+    assert_eq!(info(&api, &key).await["dailyWrites"]["used"], 2);
+    sqlx::query("UPDATE velox.counters SET used=6000 WHERE subject=$1")
+        .bind(hash(&format!("sync:{driver}")))
+        .execute(&db)
+        .await
+        .unwrap();
+    let limit = write_web(edit.clone()).await;
+    assert_eq!(limit.status, 429);
+    assert!(limit.headers.contains_key(header::RETRY_AFTER));
+    sqlx::query("UPDATE velox.counters SET used=2 WHERE subject=$1")
+        .bind(hash(&format!("sync:{driver}")))
+        .execute(&db)
+        .await
+        .unwrap();
+    source["value"] = Value::Null;
+    source["baseRevision"] = json!(revision);
+    source["mutationId"] = json!(Uuid::new_v4());
+    let deleted = write(&api, &key, source.clone()).await;
+    assert_eq!(deleted.status, 200);
+    edit["revision"] = json!(deleted.body["revision"].to_string());
+    assert_eq!(write_web(edit.clone()).await.status, 409);
+    // A competing offline copy cannot revive a deletion without a decision.
+    source["value"] = edit["value"].clone();
+    source["mutationId"] = json!(Uuid::new_v4());
+    let late = write(&api, &key, source).await;
+    assert_eq!(late.body["status"], "conflict");
+    edit["revision"] = json!(late.body["revision"].to_string());
+    edit["resolve"] = json!(true);
+    edit["value"] = Value::Null;
+    let mut missing = edit.clone();
+    missing.as_object_mut().unwrap().remove("value");
+    assert_eq!(write_web(missing).await.status, 422);
+    let kept = write_web(edit.clone()).await;
+    assert_eq!(kept.status, 200);
+    assert_ne!(kept.body["revision"], edit["revision"]);
+    let state = info(&api, &key).await;
+    assert_eq!(state["usedBytes"], 0);
+    assert_eq!(state["dailyWrites"]["used"], 5);
+    let retained = pull(&api, &key, "controls", grant, 0).await;
+    let record = &retained.body["records"][0];
+    assert_eq!(record["value"], Value::Null);
+    assert_eq!(record["alternatives"], json!([]));
+    assert_eq!(kept.body["revision"], record["revision"].to_string());
+    sqlx::query("UPDATE velox.devices SET expires_at=now() WHERE id=$1")
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(write_web(edit).await.status, 403);
+}
+
+#[sqlx::test(migrations = false)]
+async fn web_edit_rechecks_permissions_after_waiting_for_a_panel_change(db: PgPool) {
+    let (api, driver, jwt) = account(&db).await;
+    let (id, key) = panel(&db, driver).await;
+    budget(&db).await;
+    let grant = allow(&api, &key, "appearance").await;
+    let initial = write(&api, &key, appearance(grant, 0, "Modern")).await;
+    let edit = json!({"expectedAccountId":driver,"category":"appearance",
+        "revision":initial.body["revision"].to_string(),"resolve":false,
+        "value":{"theme":"Clean","light":"Day"}});
+    for revoke in [false, true] {
+        let mut tx = db.begin().await.unwrap();
+        // First change the grant version under the account lock, then revoke
+        // under the device lock. The browser starts before either commit.
+        if revoke {
+            sqlx::query("DELETE FROM velox.devices WHERE id=$1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        } else {
+            let version:i64=sqlx::query_scalar("UPDATE velox.sync_accounts SET revision=revision+2 WHERE driver=$1 RETURNING revision")
+                .bind(driver).fetch_one(&mut *tx).await.unwrap();
+            sqlx::query("UPDATE velox.sync_permissions SET version=$1 WHERE device=$2")
+                .bind(version)
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        let (client, token, body) = (api.clone(), jwt.clone(), edit.clone());
+        let pending = tokio::spawn(async move {
+            request(&client, "POST", EDIT_SETTINGS, &token, body)
+                .await
+                .status
+        });
+        wait_for_blocked_request(&mut tx).await;
+        tx.commit().await.unwrap();
+        assert_eq!(pending.await.unwrap(), 403);
+        let current = request(&api, "GET", "/v1/account/settings", &jwt, Value::Null).await;
+        assert_eq!(current.body["appearance"]["revision"], edit["revision"]);
+        assert_eq!(current.body["appearance"]["value"]["theme"], "Modern");
+    }
+}
+
 #[sqlx::test(migrations = false)]
 async fn explicit_per_panel_consent_blocks_stale_transfers_and_cross_account_reads(db: PgPool) {
     let (api, owner, a, b) = setup(&db).await;

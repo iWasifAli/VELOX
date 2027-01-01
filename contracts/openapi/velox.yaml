@@ -3,7 +3,7 @@ info:
   title: VELOX website and panel handoff
   version: 1.0.0-draft
   description: >
-    v1 HTTP contract for the signed-in cockpit settings view and the four
+    v1 HTTP contract for signed-in cockpit settings and the four
     website requests that inspect and confirm a scan.
     A successful guest request does not grant access to a catalog.
 servers:
@@ -32,6 +32,52 @@ paths:
                 $ref: '#/components/schemas/CockpitSettings'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Failure'
+  /v1/account/settings/edit:
+    post:
+      operationId: editCockpitSetting
+      summary: Edit one existing backup or select a competing version
+      description: >
+        Requires the configured website Origin, an active driver and an
+        unexpired panel grant for this category. Supply the exact positive
+        signed 64-bit revision previously reviewed by the driver. Ordinary
+        edits cannot delete, create, revive or resolve a copy. With resolve
+        true, value must be one of the competing choices, including the
+        current value or a recorded deletion. On a stale revision or lost
+        reply read the latest cloud state before any further action.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingEdit'
+      responses:
+        '200':
+          description: >
+            Exact revision of the stored setting. Only an ordinary edit with
+            an identical value keeps the revision. Resolving a conflict
+            advances it even when the current value is selected.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [revision]
+                properties:
+                  revision:
+                    $ref: '#/components/schemas/Revision'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Failure'
+        '409':
+          $ref: '#/components/responses/Failure'
+        '429':
+          $ref: '#/components/responses/Failure'
         default:
           $ref: '#/components/responses/Failure'
   /v1/auth/pairing/{token}:
@@ -162,6 +208,46 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    Revision:
+      description: >
+        Decimal string between 1 and 9223372036854775807 inclusive. The
+        pattern checks decimal syntax and length. Clients must check the
+        signed 64-bit maximum separately. The service enforces this limit.
+      type: string
+      pattern: '^[1-9][0-9]{0,18}$'
+    SettingEdit:
+      type: object
+      additionalProperties: false
+      required: [expectedAccountId, category, revision, resolve, value]
+      properties:
+        expectedAccountId:
+          description: Must match the verified driver. Never selects the account.
+          type: string
+          format: uuid
+        category:
+          enum: [appearance, controls]
+        revision:
+          $ref: '#/components/schemas/Revision'
+        resolve: {type: boolean}
+        value: {type: [object, 'null']}
+      allOf:
+        - if:
+            properties:
+              category: {const: appearance}
+          then:
+            properties:
+              value:
+                $ref: '#/components/schemas/Appearance'
+          else:
+            properties:
+              value:
+                $ref: '#/components/schemas/DrivingControls'
+        - if:
+            properties:
+              resolve: {const: false}
+          then:
+            properties:
+              value: {type: object}
     CockpitSettings:
       type: object
       additionalProperties: false
@@ -198,9 +284,10 @@ components:
           type: integer
           minimum: 0
         revision:
-          description: Positive signed 64-bit decimal as text, or null when no copy exists.
-          type: [string, 'null']
-          pattern: '^[1-9][0-9]{0,18}$'
+          description: Null when no copy exists.
+          oneOf:
+            - $ref: '#/components/schemas/Revision'
+            - type: 'null'
         value:
           description: A null value with a revision represents a deletion.
           type: [object, 'null']

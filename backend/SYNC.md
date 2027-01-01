@@ -14,9 +14,31 @@ This implements the panel store for [driver sync](../specs/011-profiles-cloud-sy
 
 Each category includes the number of unexpired panel registrations with permission, the latest cloud revision, its value and up to four alternatives. A grant allows backup. It does not imply an active connection or automatic upload. Withdrawal and revocation leave existing cloud copies intact. A missing revision means no copy exists. A revision with a null value is a deletion. The website receives revisions as decimal strings to preserve all 64 bits. Keep this response out of persistent browser storage and discard it on session changes.
 
-Reading settings cannot register a panel, grant permission, send commands, resolve a conflict or restore a layout. Browser sessions cannot call the native sync routes. The following endpoints use only the panel credential.
+Reading settings cannot register a panel, grant permission, send commands, resolve a conflict or restore a layout. Browser sessions cannot call the native sync routes.
+
+### Edit a saved setting
+
+The API accepts an explicit online `POST /v1/account/settings/edit` from the configured website origin with the driver's verified session. The browser UI still offers review only. Use the driver's last reviewed account ID and revision as preconditions. The service chooses the owner from authentication and requires an unexpired panel with permission for the category.
+
+```json
+{
+  "expectedAccountId": "1b2194ac-2413-41c4-a389-45b7b12e2394",
+  "category": "appearance",
+  "revision": "11",
+  "resolve": false,
+  "value": { "theme": "Elegant", "light": "Night", "brightness": 85 }
+}
+```
+
+- An ordinary edit replaces an existing, unambiguous `appearance` or `controls` value. It cannot create a record, delete one or revive a deletion. The record ID is always `default`.
+- To settle a conflict, show all choices for that revision. After separate confirmation, send `resolve: true` and exactly the selected stored value. A recorded deletion requires an explicit `value: null`. Never infer a choice from a missing field.
+- A successful response contains the resulting revision as decimal text, for example `{"revision":"12"}`. An ordinary edit with an identical value keeps the revision without consuming a write. A resolution clears alternatives, advances the revision and consumes one write even when the driver keeps the current value or deletion. Changed copies share the account storage and daily write limits with Android. No panel receipt, permission or command is created. A panel must still review and restore the result.
+- For a stale revision or an unavailable choice (409), keep the same driver's draft in memory and refresh. After an uncertain reply, compare the latest copy before asking for a new decision. Never silently rebase or resubmit a draft. Replaying a committed change against the old revision cannot charge twice.
+- Stop on 401 or 403. Discard the draft if the session ends or the driver changes. Respect 429 and any supplied retry time. Recheck the panel's consent and storage status before retrying.
 
 ## Panel contract
+
+The following endpoints use only the panel credential.
 
 All success responses are HTTP 200 JSON with caching disabled. Send JSON POST bodies and use no query string. All version, revision, cursor and timestamp fields are non-negative 64-bit integers. Clients should keep operation state by account, registration and category. Never follow an authentication failure by replaying old changes under another account.
 
@@ -24,7 +46,7 @@ All success responses are HTTP 200 JSON with caching disabled. Send JSON POST bo
 
 `GET /v1/sync` returns `accountId` (opaque UUID), `categories`, `usedBytes`, `limitBytes`, `paused` and `dailyWrites`. Every category maps to `{"enabled":false,"version":0}` on a fresh account. A new panel must request its own consent even if another panel has already shared a record.
 
-`dailyWrites` reports `used`, `limit` and `resetAtMs` for the linked account across all its panels. The 6,000 daily write limit resets at midnight UTC. The reset is a Unix timestamp in milliseconds. Clients can omit the meter for older servers that lack this field. Only new committed mutation IDs consume this allowance. A retry of a recorded mutation returns its receipt even when the allowance is exhausted. Consent changes and reads remain available.
+`dailyWrites` reports `used`, `limit` and `resetAtMs` for the linked account across all its panels and website edits. The 6,000 daily write limit resets at midnight UTC. The reset is a Unix timestamp in milliseconds. Clients can omit the meter for older servers that lack this field. New committed panel mutation IDs and committed changes to website settings consume this allowance. A retry of a recorded mutation returns its receipt even when the allowance is exhausted. Consent changes and reads remain available.
 
 `POST /v1/sync/consent` takes the category's latest version.
 
