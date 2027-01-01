@@ -205,7 +205,7 @@ class MainActivity : ComponentActivity() {
         if (!hasFocus) {
             focusEpoch++
             openingAt = -1L
-            cockpit.pause()
+            drivers.pause()
         } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) activate()
     }
 
@@ -226,7 +226,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         focusEpoch++
         openingAt = -1L
-        cockpit.pause()
+        drivers.pause()
         super.onPause()
     }
 }

@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import work.velox.launcher.Cockpit
+import work.velox.launcher.Page
 import work.velox.launcher.garage.Catalog
 import work.velox.launcher.greeting.StartupGreeting
 
@@ -61,20 +62,50 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
     internal fun takeGreeting(active: Cockpit) =
         !busy && active === cockpit && active.owner != null && startup.take(SystemClock.elapsedRealtime())
 
-    private val screenOff = object : BroadcastReceiver() {
+    // Some panels deliver only SCREEN_ON or expose the lock through KeyguardManager.
+    // Invalidate an in-flight selection, including one that started from Guest.
+    internal fun resetForLockOrWake(active: Cockpit, clearGuest: Boolean = active.screen.value.unlocked): Boolean {
+        if (active !== cockpit) return true
+        if (busy && roster != null) epoch++
+        // A Guest can have a PIN editor open. Drop its Compose subtree once,
+        // without recreating the new, still-locked Guest on every poll.
+        val editing = active.screen.value.page == Page.Profiles
+        val expireGuest = active.driver == null && roster != null && (clearGuest || editing)
+        if (!active.requiresSelection && !expireGuest) {
+            // Even a single driver without a PIN might be entering one.
+            if (editing) active.drive()
+            return false
+        }
+        replace(null)
+        return true
+    }
+
+    fun pause() {
+        val active = cockpit
+        if (active.unlocked() || !resetForLockOrWake(active)) active.pause()
+    }
+
+    private val screenEvents = object : BroadcastReceiver() {
+        private var asleep = false
+
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_ON) startup.screenOn(SystemClock.elapsedRealtime())
+            if (intent.action == Intent.ACTION_SCREEN_ON) {
+                startup.screenOn(SystemClock.elapsedRealtime())
+                resetForLockOrWake(cockpit, clearGuest = !asleep)
+                asleep = false
+            }
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                asleep = true
                 startup.screenOff(SystemClock.elapsedRealtime())
                 cockpit.greetingPlayer.stop()
                 epoch++
-                if (cockpit.driver?.protected == true || choices.size > 1) replace(null)
+                resetForLockOrWake(cockpit, clearGuest = true)
             }
         }
     }
 
     init {
-        ContextCompat.registerReceiver(app, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+        ContextCompat.registerReceiver(app, screenEvents, IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
             addAction(Intent.ACTION_SCREEN_ON)
         },
             ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -109,7 +140,7 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
 
     override fun onCleared() {
         work.velox.launcher.diagnostics.DiagnosticStorage.setActiveOwner(null)
-        app.unregisterReceiver(screenOff)
+        app.unregisterReceiver(screenEvents)
         release(cockpit)
         super.onCleared()
     }

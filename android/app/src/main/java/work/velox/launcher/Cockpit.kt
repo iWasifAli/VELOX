@@ -107,6 +107,7 @@ class Cockpit internal constructor(
 ) : AndroidViewModel(app) {
     private val startup = InitialPage(initialPage?.takeIf { driver?.protected == false })
     internal val owner = driver?.id
+    internal val requiresSelection get() = driver != null && (driver.protected || drivers.choices.size != 1)
     internal val backupLink = PanelLink.create(app, owner)
     internal val backups = backupLink?.let { link ->
         BackupClient(app, requireNotNull(owner)) { device, path, body ->
@@ -309,6 +310,8 @@ class Cockpit internal constructor(
     }
 
     private fun tick() {
+        val accessible = unlocked()
+        if (!accessible && drivers.resetForLockOrWake(this)) return
         if (!panel.locationGranted) {
             window.reset()
             trips.fix(nowMs(), null, nowMs())
@@ -324,7 +327,6 @@ class Cockpit internal constructor(
                 navigation.pause()
             } else navigation.tick(nowMs())
         }
-        val accessible = unlocked()
         if (!accessible && (now.unlocked || now.page != Page.Drive || diagnosticReport != null || diagnosticDestination != null)) {
             cancelDiagnostics(clearDestination = true)
             drive()

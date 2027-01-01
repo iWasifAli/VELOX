@@ -79,7 +79,7 @@ internal fun Dashboard(
     val backupHint = cloudHint(s, cockpit)
     val scheme = s.layout.appearance.scheme()
     val window = androidx.activity.compose.LocalActivity.current?.window
-    if (window != null && (cockpit.appReview != null || s.page == Page.Settings)) {
+    if (window != null && (cockpit.requiresSelection || cockpit.appReview != null || s.page == Page.Settings)) {
         DisposableEffect(window) {
             val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
             val already = window.attributes.flags and flag != 0
