@@ -777,13 +777,24 @@ class Cockpit internal constructor(
 
     internal fun retryAllowed() = owner != null && !drivers.busy && now.retryWindow() && canEdit()
 
-    internal suspend fun restoreBackup(category: Category, records: List<RemoteRecord>): String {
+    private class LayoutChanged : Exception()
+
+    internal suspend fun restoreBackup(category: Category, records: List<RemoteRecord>, reviewed: Layout): String {
         require(backupsAllowed() && records.isNotEmpty() && records.none { it.alternatives.isNotEmpty() })
         return when (category) {
             Category.Appearance, Category.Controls -> {
                 val record = records.single()
                 require(record.id == "default")
-                scenes.manual(preferences.save { PortableSettings.restoreLayout(category, it, record.value) })
+                if (pendingLayoutSaves != 0) return "Wait for this panel to finish saving, then review the copy again."
+                val change = try {
+                    preferences.save { current ->
+                        if (!PortableSettings.unchanged(category, reviewed, current)) throw LayoutChanged()
+                        PortableSettings.restoreLayout(category, current, record.value)
+                    }
+                } catch (_: LayoutChanged) {
+                    return "Settings changed on this panel. Review the copy again before restoring."
+                }
+                scenes.manual(change)
                 "Settings restored on this panel."
             }
             Category.Scenes -> {

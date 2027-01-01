@@ -88,6 +88,8 @@ To remove an existing record send explicit `value:null`. A tombstone keeps its I
 
 `POST /v1/sync/pull` accepts `{"category":"appearance","version":1,"cursor":0}`. Start at zero on first restore. Only the requested authorized category is returned.
 
+When a driver confirms a reviewed appearance or controls restore, the Android client repeats discovery and requests the full category with cursor zero. It requires the same permission version, exactly one matching default record, no alternatives and no further pages. A different revision, deletion or value needs another review. A deletion the driver already reviewed can reset that category. The local write checks for intervening edits separately. This is a point-in-time check. It does not lock the server while the panel writes its preferences.
+
 ```json
 {
   "records":[{"recordId":"default","revision":2,"value":{"theme":"Modern","light":"System"},"alternatives":[]}],

@@ -115,11 +115,9 @@ class BackupClient internal constructor(
     internal suspend fun capture(change: LayoutChange, registration: suspend () -> UUID?) {
         val epoch = generation.get()
         val changes = buildMap {
-            if (change.before.theme != change.after.theme || change.before.light != change.after.light ||
-                change.before.brightness != change.after.brightness)
+            if (!PortableSettings.unchanged(Category.Appearance, change.before, change.after))
                 put(Category.Appearance, PortableSettings.appearance(change.after))
-            if (change.before.miles != change.after.miles || change.before.order != change.after.order ||
-                change.before.rightDriver != change.after.rightDriver)
+            if (!PortableSettings.unchanged(Category.Controls, change.before, change.after))
                 put(Category.Controls, PortableSettings.controls(change.after))
         }
         if (changes.isEmpty()) return
@@ -301,11 +299,34 @@ class BackupClient internal constructor(
             }
         }
 
+        private suspend fun page(s: Session, category: Category, cursor: Long) =
+            request(s.binding.device, "sync/pull", JSONObject()
+                .put("category", category.key).put("version", selected(s, category).version).put("cursor", cursor))
+
+        // A successful incremental pull can be empty. A restore needs positive
+        // confirmation of the exact copy the driver saw, including a deletion.
+        suspend fun stillCurrent(s: Session, category: Category, reviewed: RemoteRecord): Boolean {
+            require(category.supportsAutomatic)
+            fun matches(row: RemoteRecord) = row.id == "default" && row.id == reviewed.id &&
+                row.revision == reviewed.revision && row.alternatives.isEmpty() &&
+                reviewed.alternatives.isEmpty() && equivalent(row.value, reviewed.value)
+
+            val cached = selected(s, category)
+            if (cached.pendingCount != 0 || cached.pendingConsent != null ||
+                cached.records["default"]?.let(::matches) != true) return false
+            discover(s.binding.device, s)
+            val current = s.cache.getValue(category)
+            if (!current.enabled || current.version != cached.version) return false
+            val reply = page(s, category, 0)
+            val rows = reply.getJSONArray("records")
+            return rows.length() == 1 && !reply.flag("more") && reply.count("nextCursor") == reviewed.revision &&
+                matches(remote(category, rows.getJSONObject(0)))
+        }
+
         suspend fun pages(s: Session, category: Category) {
             do {
                 val cache = selected(s, category)
-                val reply = request(s.binding.device, "sync/pull", JSONObject()
-                    .put("category", category.key).put("version", cache.version).put("cursor", cache.cursor))
+                val reply = page(s, category, cache.cursor)
                 val rows = reply.getJSONArray("records")
                 require(rows.length() <= 16)
                 val records = cache.records.toMutableMap()
@@ -661,6 +682,14 @@ class BackupClient internal constructor(
         pages(s, category)
         loaded = category
         "Cloud copies ready for review."
+    }
+
+    internal suspend fun verifySetting(category: Category, reviewed: RemoteRecord) = run(category) { s ->
+        if (s == null) return@run "Link this driver first."
+        if (!stillCurrent(s, category, reviewed))
+            return@run "Cloud settings changed. Review the latest copy before restoring."
+        loaded = category
+        "Cloud copy verified."
     }
 
     suspend fun resolve(

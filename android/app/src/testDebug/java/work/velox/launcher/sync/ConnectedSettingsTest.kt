@@ -29,12 +29,25 @@ import work.velox.launcher.MainActivity
 import work.velox.launcher.Theme
 import work.velox.launcher.link.*
 import work.velox.launcher.profile.DriverHost
+import work.velox.launcher.profile.driverPreferences
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29, 35], qualifiers = "w1024dp-h600dp-land-mdpi")
 class ConnectedSettingsTest {
     @get:Rule(order = 0) internal val receiver = GrantReceiver()
-    @get:Rule(order = 1) val panel = createAndroidComposeRule<MainActivity>()
+    // DriverStore caches DataStores by owner for the life of the process.
+    // Keep real persistence across driver switches, but isolate each journey.
+    @get:Rule(order = 1) val driverData = object : org.junit.rules.ExternalResource() {
+        private fun reset() {
+            val app = org.robolectric.RuntimeEnvironment.getApplication()
+            kotlinx.coroutines.runBlocking {
+                app.driverPreferences("local").updateData { androidx.datastore.preferences.core.emptyPreferences() }
+            }
+        }
+        override fun before() = reset()
+        override fun after() = reset()
+    }
+    @get:Rule(order = 2) val panel = createAndroidComposeRule<MainActivity>()
 
     private val host by lazy { panel.runOnIdle { ViewModelProvider(panel.activity)[DriverHost::class.java] } }
     private val cockpit get() = host.cockpit
@@ -301,5 +314,64 @@ class ConnectedSettingsTest {
         assertEquals(0, stored.pendingCount)
         assertEquals(1L, client.queuedEdits.value)
         assertEquals(1, remote.changes.size)
+    }
+
+    @Test(timeout = 90_000) fun aNewerCloudCopyNeedsReviewAgainBeforeApplyingSettings() {
+        val kind = Category.Appearance
+        val remote = Panel(kind)
+        connect(remote, kind)
+        settings("Cloud backup")
+        awaitPanel { visible("Appearance · Off") }
+        tap("Appearance · Off")
+        tap("Allow appearance backup")
+        awaitPanel { visible("Back up future changes automatically") }
+        val previous = layout
+        val version = java.util.concurrent.atomic.AtomicLong(6L)
+        remote.pull = { body ->
+            val revision = version.get()
+            val rows = JSONArray()
+            if (body.getLong("cursor") < revision) {
+                val theme = if (revision == 6L) Theme.Sport else Theme.Elegant
+                val value = PortableSettings.appearance(Layout(theme = theme)).value
+                rows.put(RemoteRecord("default", revision, value).encode())
+            }
+            SyncReply(200, JSONObject().put("records", rows).put("nextCursor", revision).put("more", false))
+        }
+        tap("Review cloud copies")
+        awaitPanel { stored.cursor == 6L && visible("Review cloud copies") }
+        tap("Restore on this panel")
+        version.set(7L)
+        tap("Confirm")
+        awaitPanel { visible("Cloud settings changed. Review the latest copy before restoring.") }
+        assertEquals(previous, layout)
+        assertFalse(visible("Restore on this panel"))
+        assertEquals(6L, stored.cursor)
+
+        // A second writer can commit a local edit while the final cloud read is in flight.
+        tap("Review cloud copies")
+        awaitPanel { stored.cursor == 7L && visible("Review cloud copies") }
+        val prefs = work.velox.launcher.Preferences(panel.activity, cockpit.owner)
+        val server = remote.pull
+        remote.pull = { request ->
+            prefs.save { it.copy(theme = Theme.Clean) }
+            server(request)
+        }
+        tap("Restore on this panel")
+        tap("Confirm")
+        awaitPanel { visible("Settings changed on this panel. Review the copy again before restoring.") }
+        awaitPanel { layout.theme == Theme.Clean }
+        assertFalse(visible("Restore on this panel"))
+
+        // Review again. An empty incremental response is valid for review.
+        // Confirm must read the full record again, from cursor zero.
+        remote.pull = server
+        tap("Review cloud copies")
+        awaitPanel { visible("Review cloud copies") }
+        tap("Restore on this panel")
+        tap("Confirm")
+        awaitPanel { layout.theme == Theme.Elegant && visible("Settings restored on this panel.") }
+        assertFalse(visible("Restore on this panel"))
+        assertEquals(0, stored.pendingCount)
+        assertTrue(remote.changes.isEmpty())
     }
 }

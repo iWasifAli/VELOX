@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import work.velox.launcher.Cockpit
+import work.velox.launcher.Layout
 import work.velox.launcher.Page
 import work.velox.launcher.link.LinkFailure
 
@@ -106,6 +107,7 @@ internal fun BackupPage(cockpit: Cockpit) {
     var operation by remember { mutableStateOf<Job?>(null) }
     var generation by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf(BackupState()) }
+    var reviewedLayout by remember(status) { mutableStateOf<Layout?>(cockpit.screen.value.layout) }
     var category by remember { mutableStateOf<Category?>(null) }
     var draft by remember { mutableStateOf<List<Portable>>(emptyList()) }
     var decision by remember { mutableStateOf<Decision?>(null) }
@@ -245,6 +247,7 @@ internal fun BackupPage(cockpit: Cockpit) {
             return@LazyColumn
         }
         val data = status.categories.getValue(selected)
+        val baseline = reviewedLayout
         val review = status.loaded == selected && draft.isEmpty()
         val localReady = when (selected) {
             Category.Scenes -> scenes.book != null && !scenes.pending
@@ -331,7 +334,7 @@ internal fun BackupPage(cockpit: Cockpit) {
                     transfer { client.upload(selected, snapshot) }
                 }) { Text("Upload these ${draft.size} items") }
             }
-        } else if (review) {
+        } else if (review && baseline != null) {
             items(data.records) { row ->
                 Text("Revision ${row.revision} · " + selected.preview(row.value))
                 if (row.alternatives.isNotEmpty()) {
@@ -365,7 +368,19 @@ internal fun BackupPage(cockpit: Cockpit) {
                 else if (!data.conflicting && data.pending == 0) {
                     Button(enabled = localReady, onClick = {
                         decision = Decision("Apply ${data.records.size} reviewed cloud items? Matching local values will be replaced. Deleted items will be removed or reset.") {
-                            runTask { note = cockpit.restoreBackup(selected, data.records) }
+                            runTask {
+                                if (selected.supportsAutomatic) {
+                                    reviewedLayout = null
+                                    val id = generation
+                                    val fresh = client.verifySetting(selected, data.records.single())
+                                    if (id != generation || !cockpit.backupsAllowed()) return@runTask
+                                    if (fresh.loaded != selected) {
+                                        status = fresh
+                                        return@runTask
+                                    }
+                                }
+                                note = cockpit.restoreBackup(selected, data.records, baseline)
+                            }
                         }
                     }) { Text("Restore on this panel") }
                 }

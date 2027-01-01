@@ -152,6 +152,7 @@ object BrowserRestore {
             rightDriver = true, miles = true, reducedMotion = true,
             pins = listOf("local.music"), navigator = "local.maps"
         )
+        check(panel.client.verifySetting(category, copy).loaded == category)
         val applied = PortableSettings.restoreLayout(category, local, checkNotNull(copy.value))
         check(applied == local.copy(theme = Theme.Clean, light = LightMode.Night, brightness = 85))
 
@@ -159,6 +160,7 @@ object BrowserRestore {
         val controls = panel.reviewNew(Category.Controls)
         check(controls.id == "default" && controls.revision == controlsRevision && controls.alternatives.isEmpty())
         val left = applied.copy(miles = false, rightDriver = false)
+        check(panel.client.verifySetting(Category.Controls, controls).loaded == Category.Controls)
         val restored = PortableSettings.restoreLayout(Category.Controls, left, checkNotNull(controls.value))
         val order = listOf(Dock.Home, Dock.Voice, Dock.Maps, Dock.Softer, Dock.Louder, Dock.Mute, Dock.Play, Dock.Next)
         check(restored == left.copy(miles = true, rightDriver = true, order = order))
@@ -167,7 +169,7 @@ object BrowserRestore {
             Dock.Softer, Dock.Maps, Dock.Voice, Dock.Home, Dock.Next, Dock.Play, Dock.Mute, Dock.Louder
         ))
         panel.checkNewer(emptySet())
-        check(panel.uploads == 0 && panel.pulls == 2)
+        check(panel.uploads == 0 && panel.pulls == 4)
         println("restored appearance and controls")
     }
 }
@@ -204,13 +206,18 @@ fun main() = runBlocking {
     second.restartOnline()
     second.checkNewer(emptySet())
     check(second.client.refresh(second.device).categories.getValue(category).pending == 0)
-    check(second.uploads == 1 && second.review().value!!.getString("theme") == "Simple")
+    val beforeConflict = second.review()
+    check(second.uploads == 1 && beforeConflict.value!!.getString("theme") == "Simple")
     val pulls = first.pulls
     first.restartOnline()
     check(first.pulls == pulls)
     first.checkNewer(setOf(category))
     val blocked = first.client.refresh(first.device).categories.getValue(category)
     check(blocked.pending == 1 && blocked.blocked)
+    // The second panel is still looking at its initial review.
+    val secondPulls = second.pulls
+    check(second.client.verifySetting(category, beforeConflict).loaded == null)
+    check(second.pulls == secondPulls + 1)
     val conflict = first.review()
     val versions = listOf(conflict.value, conflict.alternatives.single())
     check(versions.map { it!!.getString("theme") }.toSet() == setOf("Sport", "Simple"))
@@ -218,6 +225,7 @@ fun main() = runBlocking {
     check(resolved.categories.getValue(category).pending == 0)
     val winner = second.reviewNew()
     check(winner.alternatives.isEmpty())
+    check(second.client.verifySetting(category, winner).loaded == category)
     check(winner.value!!.getString("theme") == versions[1]!!.getString("theme"))
 
     first.editOffline(Theme.valueOf(requireNotNull(winner.value).getString("theme")), Theme.Clean)

@@ -118,6 +118,91 @@ internal class Panel(private val target: Category = Category.Appearance) : Backu
 }
 
 class BackupTest {
+    @Test fun restoreNeedsAFreshMatchingCopyIncludingDeletedSettings() = runBlocking {
+        for (value in listOf(appearance().value, null)) {
+            val remote = Panel()
+            val client = remote.connected()
+            val row = RemoteRecord("default", 7, value)
+            remote.pull = { page(row) }
+            val seen = client.pull(target).category().records.single()
+            val binding = Binding(remote.account, remote.device)
+            val before = remote.read(binding, target)
+            val other = appearance(Theme.Sport).value
+            val empty = SyncReply(200, JSONObject().put("records", JSONArray()).put("nextCursor", 0L).put("more", false))
+            for (answer in listOf(
+                page(RemoteRecord("default", 8, value)),
+                page(RemoteRecord("default", 7, other)),
+                page(RemoteRecord("default", 7, value, listOf(other))),
+                page(row, more = true), empty
+            )) {
+                remote.pull = { request ->
+                    assertEquals(0L, request.getLong("cursor"))
+                    answer
+                }
+                assertNull(client.verifySetting(target, seen).loaded)
+                assertEquals(before, remote.read(binding, target))
+            }
+            remote.pull = { request ->
+                assertEquals(0L, request.getLong("cursor"))
+                page(row)
+            }
+            assertEquals(target, client.verifySetting(target, seen).loaded)
+            assertEquals(before, remote.read(binding, target))
+            assertTrue(remote.changes.isEmpty())
+        }
+    }
+
+    @Test fun restoreRejectsAnOfflinePanelExpiredAccountOldGrantOrPendingEdit() = runBlocking {
+        for (event in listOf("offline", "revoke", "account", "grant", "pending", "denied", "detach")) {
+            val remote = Panel()
+            val client = remote.connected()
+            val row = RemoteRecord("default", 7, appearance().value)
+            remote.pull = { page(row) }
+            val seen = client.pull(target).category().records.single()
+            remote.pull = { fail("Unexpected restore pull for $event"); page(row) }
+            when (event) {
+                "offline" -> remote.offline = true
+                "revoke" -> remote.revoked = true
+                "account" -> remote.account = UUID.randomUUID()
+                "grant" -> remote.version++
+                "pending" -> {
+                    remote.offline = true
+                    assertEquals(1, client.upload(target, listOf(appearance(Theme.Sport))).category().pending)
+                    remote.offline = false
+                }
+                "denied" -> remote.pull = { SyncReply(403) }
+                "detach" -> {
+                    val started = CompletableDeferred<Unit>()
+                    remote.pull = { started.complete(Unit); awaitCancellation() }
+                    val verifying = async { client.verifySetting(target, seen) }
+                    withTimeout(3000) {
+                        started.await()
+                        client.detach()
+                        assertNull(verifying.await().loaded)
+                    }
+                    continue
+                }
+            }
+            val result = client.verifySetting(target, seen)
+            assertNull(event, result.loaded)
+            if (event == "pending") assertEquals(1, result.category().pending)
+            assertTrue(remote.changes.isEmpty())
+        }
+    }
+
+    @Test fun settingsRestorationOnlyComparesTheLocalFieldsItWillReplace() {
+        val original = Layout()
+        val appearance = Category.Appearance
+        val controls = Category.Controls
+        val local = original.copy(reducedMotion = true, pins = listOf("test.app/.Music"))
+        val unitChange = local.copy(miles = true)
+        val lightChange = local.copy(brightness = 85)
+        assertTrue(PortableSettings.unchanged(appearance, original, unitChange))
+        assertTrue(PortableSettings.unchanged(controls, original, lightChange))
+        assertFalse(PortableSettings.unchanged(appearance, original, lightChange))
+        assertFalse(PortableSettings.unchanged(controls, original, unitChange))
+    }
+
     @Test fun rapidOfflineSavesReachDiskWhileRegistrationIsBusyAndOnlyTheLastThemeUploads() = runBlocking {
         val folder = TemporaryFolder().apply { create() }
         val file = folder.root.resolve("panel.preferences_pb")

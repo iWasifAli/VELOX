@@ -156,6 +156,14 @@ object PortableSettings {
         checked(Category.Tracks, chunk.id, JSONObject().put("points", JSONArray(chunk.points.map { it.json() })))
     }
 
+    internal fun unchanged(category: Category, reviewed: Layout, current: Layout) = when (category) {
+        Category.Appearance -> reviewed.theme == current.theme && reviewed.light == current.light &&
+            reviewed.brightness == current.brightness
+        Category.Controls -> reviewed.miles == current.miles && reviewed.rightDriver == current.rightDriver &&
+            reviewed.order == current.order
+        else -> false
+    }
+
     fun restoreLayout(category: Category, current: Layout, value: JSONObject?): Layout {
         validate(category, "default", value)
         return when (category) {
