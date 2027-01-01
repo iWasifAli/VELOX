@@ -88,8 +88,8 @@ const themes = [
 const faq = [
   [
     'Which Android panels will VELOX support?',
-    (preview ? 'The parked preview requires Android 10+ on ARM64. ' : '') +
-      'The target is an aftermarket Android 9 or newer head unit with a 64-bit ARM system, at least 2 GB of RAM and compatible graphics. All six themes and 3D are planned for 2 GB devices. Exact compatibility will be listed after hardware testing.',
+    (preview ? 'The parked preview requires Android 10+. Check your panel’s supported ABIs on the Download page. ' : '') +
+      'The stable release targets Android 9 or newer panels with ARM64, ARMv7 with NEON, x86 or x86_64, at least 2 GB of RAM and compatible graphics. All six themes and 3D are planned for 2 GB devices. Exact compatibility will be listed after hardware testing.',
   ],
   [
     'Is VELOX free?',

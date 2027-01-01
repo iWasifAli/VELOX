@@ -1176,6 +1176,13 @@ select {
   font-size: 15px;
   min-height: 50px;
 }
+.panel details code {
+  display: block;
+  user-select: all;
+  margin: 6px 0 14px;
+  font-size: 13px;
+  color: var(--soft);
+}
 .checksum {
   font-size: 13px;
   color: var(--soft);

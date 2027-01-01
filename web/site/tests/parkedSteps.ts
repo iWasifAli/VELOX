@@ -27,7 +27,10 @@ export async function parkedSteps(page: Page, preview: NonNullable<typeof publis
     await expect(page.getByText('PRE-RELEASE', { exact: true })).toBeVisible()
     await expect(page.getByText('Parked use only')).toBeVisible()
     await expect(page.getByText('Android 10+')).toBeVisible()
-    await expect(page.getByText('ARM64')).toBeVisible()
+    await expect(page.getByText(preview.universal ? 'ARM or x86' : 'ARM64', { exact: true })).toBeVisible()
+    const compatibility = page.getByRole('status', { name: 'Panel compatibility' })
+    await expect(compatibility).toContainText('Compatibility unknown')
+    await expect(compatibility).toContainText(preview.universal ? 'armeabi-v7a (requires NEON)' : 'ARMv7 only')
     await expect(page.getByText(preview.name === '0.1.0-alpha.1'
       ? /waits for a stationary GPS fix/
       : /garage open without GPS or a parking prompt/)).toBeVisible()

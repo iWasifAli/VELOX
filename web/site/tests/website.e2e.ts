@@ -1,7 +1,7 @@
 import { expect, test as base, type Page, type Route } from '@playwright/test'
 import { notice } from './releaseFixture'
 import metadata from '../src/parked-preview.json' with { type: 'json' }
-import { previewNotice } from './previewFixture'
+import { previewFor, previewNotice } from './previewFixture'
 import { parkedSteps, publishedPreview } from './parkedSteps'
 import { parkedPreview } from '../src/parkedPreview'
 import { limits } from './usageFixture'
@@ -217,6 +217,74 @@ test('parked evaluation is opt-in and yields to stable or failed verification', 
   await expect(page.getByText('Release could not be verified')).toBeVisible()
   await expect(link).toHaveCount(0)
   await expect(page.getByText('How do updates work?')).toHaveCount(0)
+})
+
+test('an optional local panel check blocks incompatible previews across rechecks and leaves stable alone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  const preview = previewFor('0.1.0-alpha.5')
+  await previewManifest(page, preview)
+  let response: unknown = { preview }
+  await page.route(baseURL + '/api/stable', route => route.fulfill({ json: response }))
+  await page.goto('/download')
+  const link = page.locator('a[download]')
+  const status = page.getByRole('status', { name: 'Panel compatibility' })
+  await expect(status).toContainText('Compatibility unknown')
+  await expect(link).toHaveAttribute('href', preview.url)
+  const requests: string[] = []
+  page.on('request', request => {
+    if (['fetch', 'xhr', 'ping'].includes(request.resourceType())) requests.push(request.url())
+  })
+  await page.locator('summary').press('Enter')
+  await page.keyboard.press('Tab')
+  const api = page.getByLabel('Android API level')
+  await expect(api).toBeFocused()
+  await api.fill('29')
+  await api.press('Tab')
+  const abis = page.getByLabel('Supported ABIs')
+  await expect(abis).toBeFocused()
+  await abis.fill('ABI_SENTINEL_TS7')
+  await expect(status).toContainText('Compatibility unknown')
+  expect(await page.evaluate(() => JSON.stringify([location.href, localStorage, sessionStorage])))
+    .not.toContain('ABI_SENTINEL_TS7')
+  await abis.fill('armeabi-v7a,armeabi')
+  await expect(status).toContainText('Incompatible with this APK')
+  await expect(status).toContainText('ARMv7 only')
+  await expect(link).toHaveCount(0)
+  await expect(page.getByText(/before uninstalling/)).toHaveCount(0)
+  await expect(page.getByText(preview.sha256, { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(requests).toEqual([])
+
+  await page.context().setOffline(true)
+  await expect(page.getByText('You’re offline')).toBeVisible()
+  await page.context().setOffline(false)
+  await expect(status).toContainText('Incompatible with this APK')
+  await expect(link).toHaveCount(0)
+  await page.locator('summary').press('Enter')
+  await abis.fill('arm64-v8a, armeabi-v7a')
+  await expect(status).toContainText('API and ABI match')
+  await expect(link).toHaveAttribute('href', preview.url)
+  await api.fill('28')
+  await expect(status).toContainText('API 29')
+  await expect(link).toHaveCount(0)
+  response = notice
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(link).toHaveAttribute('href', notice.apkUrl)
+  await expect(status).toHaveCount(0)
+})
+
+test('a multi-ABI preview warns ARMv7 panels about NEON without claiming hardware support', async ({ page }) => {
+  const preview = previewFor('0.1.0-alpha.6')
+  await previewManifest(page, preview)
+  await page.route(baseURL + '/api/stable', route => route.fulfill({ json: { preview } }))
+  await page.goto('/download')
+  await expect(page.getByText('ARM or x86', { exact: true })).toBeVisible()
+  await page.locator('summary').click()
+  await page.getByLabel('Android API level').fill('29')
+  await page.getByLabel('Supported ABIs').fill('armeabi-v7a,armeabi')
+  await expect(page.getByRole('status', { name: 'Panel compatibility' })).toContainText('Check NEON support')
+  await expect(page.locator('a[download]')).toHaveAttribute('href', preview.url)
+  await expect(page.getByText(/New signing certificate from alpha.2/)).toBeVisible()
 })
 
 test('stable release excludes unavailable offers and rechecks on connectivity changes', async ({ page }) => {

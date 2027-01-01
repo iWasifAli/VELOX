@@ -1,15 +1,18 @@
 import { useState } from 'react'
-import { Download as Arrow, Copy, Check, Clock3, Cpu, MemoryStick, Smartphone } from 'lucide-react'
+import { Download as Arrow, Copy, Check, ChevronDown, Clock3, Cpu, MemoryStick, Smartphone } from 'lucide-react'
 import { Panel } from './main'
 import { useRelease, type Offer } from './useRelease'
-import { parkedPreview, previewPackage } from './parkedPreview'
+import { parkedPreview, previewCompatibility, previewPackage, type Preview } from './parkedPreview'
 import metadata from './parked-preview.json'
 
 const preview = parkedPreview(metadata)
+type PanelInfo = { api: string, abis: string }
 
 export default function Download() {
   const { state, retry } = useRelease()
-  if (state === 'pending' && preview) return <ParkedOffer offer={preview} />
+  // Keep the check through release revalidation, including when returning from Settings.
+  const [panel, setPanel] = useState<PanelInfo>({ api: '', abis: '' })
+  if (state === 'pending' && preview) return <ParkedOffer offer={preview} panel={panel} onChange={setPanel} />
   return (
     <Panel>
       <Arrow className="emblem" />
@@ -22,7 +25,7 @@ export default function Download() {
         </li>
         <li>
           <Cpu />
-          ARM64
+          ARM or x86
         </li>
         <li>
           <MemoryStick />2 GB+ RAM
@@ -74,7 +77,14 @@ export default function Download() {
   )
 }
 
-function ParkedOffer({ offer }: { offer: Offer }) {
+function ParkedOffer({ offer, panel, onChange }: {
+  offer: Preview, panel: PanelInfo, onChange: (panel: PanelInfo) => void
+}) {
+  const result = previewCompatibility(offer, panel.api, panel.abis)
+  const blocked = result === 'unsupported-api' || result === 'unsupported-abi'
+  const requirements = offer.universal
+    ? 'Requires API 29+ and one of arm64-v8a, armeabi-v7a (requires NEON), x86 or x86_64.'
+    : 'Requires API 29+ and arm64-v8a. A 32-bit Android system (ARMv7 only) can’t install this APK, even on a 64-bit processor.'
   return (
     <Panel>
       <div className="eyebrow"><span />PRE-RELEASE</div>
@@ -82,7 +92,7 @@ function ParkedOffer({ offer }: { offer: Offer }) {
       <p>Signed evaluation APK · v{offer.name}<br />No account required.</p>
       <ul className="reqs">
         <li><Smartphone aria-hidden="true" />Android 10+</li>
-        <li><Cpu aria-hidden="true" />ARM64</li>
+        <li><Cpu aria-hidden="true" />{offer.universal ? 'ARM or x86' : 'ARM64'}</li>
         <li><MemoryStick aria-hidden="true" />2 GB+ RAM</li>
       </ul>
       <div className="notice">
@@ -94,35 +104,66 @@ function ParkedOffer({ offer }: { offer: Offer }) {
           your Home launcher and does not receive stable updates.
         </div>
       </div>
-      <PackageOffer offer={offer} label="Download preview APK" />
+      <details>
+        <summary>Check panel compatibility (optional)<ChevronDown aria-hidden="true" /></summary>
+        <p>Use the target panel’s Android values. They stay on this page.
+          With authorized ADB access, run these commands on your computer.</p>
+        <label htmlFor="api">Android API level</label>
+        <input id="api" inputMode="numeric" autoComplete="off" placeholder="29 for Android 10"
+          aria-describedby="api-command" value={panel.api} onChange={e => onChange({ ...panel, api: e.target.value })} />
+        <code id="api-command">adb shell getprop ro.build.version.sdk</code>
+        <label htmlFor="abis">Supported ABIs (comma-separated)</label>
+        <input id="abis" autoComplete="off" autoCapitalize="none" spellCheck={false}
+          aria-describedby="abi-command" placeholder="arm64-v8a,armeabi-v7a" value={panel.abis}
+          onChange={e => onChange({ ...panel, abis: e.target.value })} />
+        <code id="abi-command">adb shell getprop ro.product.cpu.abilist</code>
+      </details>
+      <p role="status" aria-label="Panel compatibility">
+        {result === 'unknown' && <><b>Compatibility unknown.</b> {requirements}</>}
+        {result === 'match' && <>
+          <b>API and ABI match this APK.</b> Installation and panel hardware remain unverified.
+        </>}
+        {result === 'check-neon' && <>
+          <b>Check NEON support before installing.</b> The API and ARMv7 ABI match, but the ABI
+          list can’t confirm NEON. Ask your panel maker if you’re unsure.
+        </>}
+        {blocked && <>
+          <b>Incompatible with this APK.</b>{' '}
+          {result === 'unsupported-api' ? 'It requires Android 10 (API 29) or newer.' : requirements}{' '}
+          Keep any installed version and check for a preview that supports your panel.
+        </>}
+      </p>
+      <PackageOffer offer={offer} label="Download preview APK" blocked={blocked} />
       <p>{offer.name === '0.1.0-alpha.1'
-        ? 'This older build waits for a stationary GPS fix before opening Settings.'
+        ? 'This older build waits for a stationary GPS fix before opening Settings. It cannot update itself.'
         : 'Apps, Settings and the garage open without GPS or a parking prompt. Android restrictions still apply.'}</p>
-      {offer.name !== '0.1.0-alpha.1' && <p>
+      {!blocked && offer.name !== '0.1.0-alpha.1' && <p>
         New signing certificate from alpha.2. If you have alpha.1 or a build signed with the old key,
         save any data you need before uninstalling it. Uninstalling erases local profiles and settings.
         Later previews download automatically by default. Approve the restart in Settings → App updates
         and follow any Android prompts.
       </p>}
-      <h2>Install the preview</h2>
-      <ol className="guide">
-        <li>Compare the file checksum and signing certificate with the values above.</li>
-        <li>Open the APK on your parked panel and follow the Android installation prompts.</li>
-        <li>Launch the preview from your apps list. Remove it in Android Settings after testing.</li>
-      </ol>
+      {!blocked && <>
+        <h2>Install the preview</h2>
+        <ol className="guide">
+          <li>Compare the file checksum and signing certificate with the values above.</li>
+          <li>Open the APK on your parked panel and follow the Android installation prompts.</li>
+          <li>Launch the preview from your apps list. Remove it in Android Settings after testing.</li>
+        </ol>
+      </>}
       <p>Preview package · <code>{previewPackage}</code></p>
     </Panel>
   )
 }
 
-function PackageOffer({ offer, label }: { offer: Offer, label?: string }) {
+function PackageOffer({ offer, label, blocked }: { offer: Offer, label?: string, blocked?: boolean }) {
   const [copy, setCopy] = useState('')
   return (
     <>
-      <a className="button full" href={offer.url} download rel="noreferrer">
+      {!blocked && <a className="button full" href={offer.url} download rel="noreferrer">
         <Arrow aria-hidden="true" />
         {label ?? 'Download APK · v' + offer.name}
-      </a>
+      </a>}
       <p>
         {(offer.size / 1_048_576).toFixed(1)} MiB ·{' '}
         <a className="text-link" href={offer.notes} rel="noreferrer">Release notes</a>
