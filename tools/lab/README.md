@@ -48,7 +48,16 @@ Previews through code 5 use the x86_64 companion in this lab. Newer clean instal
 
 The smoke test checks the guest event buffer for Android crashes and unresponsive processes before installation and after launch. It also rejects a focused Android hang dialog. On an interactive guest you can inspect the issue and select **Wait** to diagnose recovery. Record any manual intervention separately. Repeat the check on a fresh accelerated guest before release.
 
-[Preview CI](../../.github/workflows/preview.yml) checks KVM and SDK availability before signing. A separate step after signing runs `gate.py` on the ephemeral Linux runner. It launches API 29 then 35, installs the exact preview on each empty profile, checks foreground, process and frame state, and waits for shutdown. A missing guest, failed check or stuck shutdown blocks automatic tag reservation and publication. The runner prints JSON evidence. It does not upload AVD disks, emulator logs or unpublished signed packages. The emulator has network access. Signing variables are restricted to the signing step. The stable workflow has no equivalent automated boot check yet.
+[Preview CI](../../.github/workflows/preview.yml) checks KVM, SDK availability and the latest public prerelease before signing. The [release verifier](../release/preview.py) checks all six public files and keeps a separate baseline directory. The previous release must have a signed notice and a lower version code. A legacy or missing baseline blocks publication.
+
+After signing, the ephemeral Linux runner starts API 29 then 35 for clean installs of the candidate. It repeats both boots on fresh disks for the upgrade path. On each upgrade guest it installs and launches the baseline, then replaces it with the candidate on the same disk. Each launch must pass the foreground, process, frame and guest health checks. A failed check or stuck shutdown blocks automatic tag reservation and publication. The runner prints JSON results. It does not upload AVD disks, emulator logs or unpublished signed packages. Guests have network access. Signing variables are restricted to the signing step. The stable workflow has no equivalent automated boot check yet.
+
+To run the full preview gate locally on a KVM host, use two verified release folders. This example uses the published x86_64 companions. Each run leaves its guest disks in fresh temporary directories.
+
+```sh
+python3 -B tools/lab/gate.py --folder "$ALPHA5" --tag v0.1.0-alpha.5 \
+  --baseline "$ALPHA4" --previous v0.1.0-alpha.4
+```
 
 For each candidate, exercise both clean installation and upgrade on API 29 and 35. Separately test the in-app installer, denial and recovery, retained profiles, setup, voice permission, local audio, navigation, calls and interrupted journeys using the [journeys](../../docs/product/user-journeys.md) and [release criteria](../../docs/quality/release-criteria.md). The smoke command covers package replacement and launch only. An ADB upgrade does not test consent or retained user data. Keep manual checks marked unrun until exercised.
 

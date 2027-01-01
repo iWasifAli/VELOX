@@ -169,6 +169,13 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -help-id
           python3 -B tools/lab/device.py doctor --api 29
           python3 -B tools/lab/device.py doctor --api 35
+      - name: Verify the latest public preview for the upgrade test
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(python3 tools/release/preview.py baseline "$TAG")
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
       - name: Sign only with the pinned preview identity
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -177,8 +184,12 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           PREVIEW_UPDATE_PRIVATE_KEY_B64: ${{ secrets.PREVIEW_UPDATE_PRIVATE_KEY_B64 }}
         run: python3 tools/release/preview.py sign "$TAG"
-      - name: Install and launch this signed preview on both 2 GB guests
-        run: python3 -B tools/lab/gate.py --folder "$RUNNER_TEMP/signed" --tag "$TAG"
+      - name: Check signed clean installs and in-place upgrades on Android 10 and 15
+        env:
+          PREVIOUS: ${{ steps.baseline.outputs.previous }}
+        run: |
+          python3 -B tools/lab/gate.py --folder "$RUNNER_TEMP/signed" --tag "$TAG" \
+            --baseline "$RUNNER_TEMP/baseline" --previous "$PREVIOUS"
       - name: Reserve the verified version at this exact main commit
         if: github.ref == 'refs/heads/main'
         env:

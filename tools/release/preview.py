@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import re
+import shutil
 from pathlib import Path
 import sys
 import tempfile
@@ -158,7 +159,7 @@ def site(pinned):
     return verified
 
 
-def metadata(tag):
+def metadata(tag, *, keep=None):
     name, _ = preview_version(tag)
     base = f"https://github.com/{REPO}/releases"
     expected = {}
@@ -189,6 +190,8 @@ def metadata(tag):
         # Keep file downloads anonymous. Avoid GitHub's shared-IP metadata limit on CI runners.
         row = json.loads(command("gh", "api", f"repos/{REPO}/releases/tags/{tag}"))
         check_public(row, tag, expected)
+        if keep is not None:
+            shutil.copytree(root, keep)
         arm_size, arm_sha = expected[APKS["arm64-v8a"]]
         arm = dict(version=name, packageName=preview_apk.PREVIEW_PACKAGE,
                     url=f"{base}/download/{tag}/{APKS['arm64-v8a']}",
@@ -231,6 +234,12 @@ def main(task, tag=None):
         release.guard(tag, REPO, preview=True)
         return
     root = Path(required("RUNNER_TEMP"))
+    if task == "baseline":
+        previous = latest()
+        require(1 < preview_version(previous)[1] < code, "Expected an older preview with a signed notice")
+        metadata(previous, keep=root / "baseline")
+        print(previous)
+        return
     out = root / "signed"
     if task == "sign":
         out.mkdir(mode=0o700)

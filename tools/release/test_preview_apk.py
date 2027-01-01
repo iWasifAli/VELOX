@@ -127,7 +127,7 @@ class PreviewTests(unittest.TestCase):
         return files, dict(tag_name=tag, html_url=f"{base}/tag/{tag}", published_at="2026-12-30",
                            draft=False, prerelease=True, assets=assets)
 
-    def read_public(self, files, row, tag=TAG, signer=None):
+    def read_public(self, files, row, tag=TAG, signer=None, keep=None):
         def command(*args):
             if args[0] == "apksigner":
                 return f"Signer #1 certificate SHA-256 digest: {signer or preview.certificate(tag)}"
@@ -139,9 +139,36 @@ class PreviewTests(unittest.TestCase):
             return json.dumps(row)
 
         with patch("preview_apk.inspect") as inspect, patch("preview.command", side_effect=command):
-            result = preview.metadata(tag)
+            result = preview.metadata(tag, keep=keep)
             self.assertEqual([c.args[-1] for c in inspect.call_args_list], list(preview.preview_abis(tag)))
             return result
+
+    def test_upgrade_fixture_only_retains_a_verified_public_release(self):
+        files, row = self.public_fixture()
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "baseline"
+            with self.assertRaises(ValueError):
+                self.read_public(files, dict(row, draft=True), keep=target)
+            self.assertFalse(target.exists())
+            self.read_public(files, row, keep=target)
+            self.assertEqual({p.name: p.read_bytes() for p in target.iterdir()}, files)
+            with self.assertRaises(FileExistsError):
+                self.read_public(files, row, keep=target)
+
+    @patch.dict("os.environ", {"GITHUB_REPOSITORY": preview.REPO, "RUNNER_TEMP": "/runner"})
+    @patch("preview.metadata")
+    @patch("preview.latest")
+    def test_upgrade_baseline_requires_an_older_nonlegacy_release(self, latest, metadata):
+        for previous in (preview.ALPHA1, TAG, "v0.1.0-alpha.3"):
+            latest.return_value = previous
+            with self.assertRaises(ValueError):
+                preview.main("baseline", TAG)
+        metadata.assert_not_called()
+        latest.return_value = TAG
+        with patch("builtins.print") as output:
+            preview.main("baseline", "v0.1.0-alpha.3")
+        metadata.assert_called_once_with(TAG, keep=Path("/runner/baseline"))
+        output.assert_called_once_with(TAG)
 
     def test_verified_abi_set_and_site_metadata(self):
         for tag, count in [(preview.ALPHA1, 2), (TAG, 6), ("v0.1.1-alpha.1", 6)]:

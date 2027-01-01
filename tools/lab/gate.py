@@ -1,4 +1,4 @@
-"""Run the protected preview's clean install check on two disposable 2 GiB guests."""
+"""Check clean installs and in-place upgrades on separate disposable 2 GiB guests."""
 
 import argparse
 import json
@@ -23,7 +23,13 @@ def wait_for_exit(serial):
     raise RuntimeError(f"Lab emulator {serial} is still attached")
 
 
-def check(folder, tag):
+def check(folder, tag, baseline, previous):
+    candidate = ["--folder", folder, "--tag", tag]
+    profiles([candidate])
+    profiles([["--folder", baseline, "--tag", previous], candidate + ["--upgrade"]])
+
+
+def profiles(steps):
     # Keep the profile if shutdown fails. Never remove a live guest's disk.
     os.environ["VELOX_AVD_HOME"] = tempfile.mkdtemp(prefix="velox-avd-")
     for api, port in (("29", "5580"), ("35", "5582")):
@@ -31,8 +37,9 @@ def check(folder, tag):
         device.run(["create", *options])
         guest = device.run(["start", "--timeout", "600", *options])
         try:
-            result = smoke.run(["--folder", folder, "--tag", tag, *options])
-            print(json.dumps(result, sort_keys=True), flush=True)
+            for step in steps:
+                result = smoke.run([*step, *options])
+                print(json.dumps(result, sort_keys=True), flush=True)
         finally:
             device.run(["stop", *options])
             wait_for_exit(guest["serial"])
@@ -42,5 +49,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--folder", required=True)
     parser.add_argument("--tag", required=True)
+    parser.add_argument("--baseline", required=True)
+    parser.add_argument("--previous", required=True)
     args = parser.parse_args()
-    check(args.folder, args.tag)
+    check(args.folder, args.tag, args.baseline, args.previous)
