@@ -493,6 +493,46 @@ class BackupClient internal constructor(
         }
     }
 
+    // Read just the two portable caches. Never open a journal or treat a
+    // revision as approval to download, advance a cursor or replay an edit.
+    internal suspend fun newerSettings(deviceId: UUID, transport: SyncTransport): Set<Category>? {
+        val epoch = generation.get()
+        return withContext(Dispatchers.IO) {
+            suspend fun snapshot() = lock.withLock {
+                if (session != null || generation.get() != epoch) return@withLock null
+                val binding = store.binding(deviceId) ?: return@withLock null
+                val enabled = Category.entries.filter { it.supportsAutomatic }
+                    .filterNot { (binding to it) in pendingDiscards }
+                    .associateWith { read(binding, it) }.filterValues { it.enabled }
+                if (enabled.isEmpty()) null else binding to enabled
+            }
+            try {
+                val (binding, before) = snapshot() ?: return@withContext null
+                // Release the storage lock before waiting for the server.
+                currentCoroutineContext().ensureActive()
+                if (generation.get() != epoch) return@withContext null
+                val reply = transport.request(deviceId, "sync/revisions", null)
+                if (reply.code != 200) return@withContext null
+                val revisions = reply.json.keys().asSequence().associateWith { key ->
+                    require(key == Category.Appearance.key || key == Category.Controls.key)
+                    val text = reply.json.text(key)
+                    text.toLong().also { require(it > 0 && it.toString() == text) }
+                }
+                val (current, after) = snapshot() ?: return@withContext null
+                if (current != binding || before.mapValues { it.value.version } != after.mapValues { it.value.version })
+                    return@withContext null
+                after.filter { (category, cache) ->
+                    (revisions[category.key] ?: 0L) > (cache.records["default"]?.revision ?: 0L)
+                }.keys
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A lost reply, inaccessible cache or older server leaves manual review available.
+                null
+            }
+        }
+    }
+
     // Only send durable approved items. Never read new preferences, resolve
     // conflicts or repeat a permission change in the background.
     internal suspend fun reconnect(deviceId: UUID, transport: SyncTransport): Long? {

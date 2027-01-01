@@ -8,6 +8,9 @@ import java.util.concurrent.TimeUnit
 import javax.crypto.AEADBadTagException
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -18,6 +21,13 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import work.velox.launcher.navigation.ConditionService
+import work.velox.launcher.Layout
+import work.velox.launcher.Theme
+import work.velox.launcher.scenes.LayoutChange
+import work.velox.launcher.sync.Panel
+import work.velox.launcher.sync.Binding
+import work.velox.launcher.sync.Cache
+import work.velox.launcher.sync.Category
 import work.velox.launcher.navigation.CatalogEntry
 
 class PanelLinkTest {
@@ -255,6 +265,72 @@ class PanelLinkTest {
         var checks = 0
         expect(LinkProblem.Denied) { client.sync(device, "sync", null) { ++checks == 1 } }
         assertTrue(calls.isEmpty())
+    }
+
+    @Test fun portableRevisionsRequireABodylessGetAndTheSameActiveRegistration() = runBlocking {
+        saved = Credential(panel, bearer)
+        val path = "sync/revisions"
+        expect(LinkProblem.Invalid) { client.sync(device, path, JSONObject()) { true } }
+        expect(LinkProblem.Invalid) { client.sync(device, "$path?other", null) { true } }
+        assertEquals(401, client.sync(UUID.randomUUID(), path, null) { true }.code)
+        expect(LinkProblem.Denied) { client.sync(device, path, null) { false } }
+        assertTrue(calls.isEmpty())
+        reply(200, "controls" to "9007199254740993")
+        assertEquals("9007199254740993", client.sync(device, path, null) { true }.json.getString("controls"))
+        assertEquals("GET $path", calls.single().path)
+        assertNull(calls.single().body)
+        assertEquals(bearer, calls.single().auth)
+        reply(401)
+        assertEquals(401, client.sync(device, path, null) { true }.code)
+        assertNull(saved)
+    }
+
+    @Test fun revisionCheckRechecksAuthorizationBeforeDispatchAndAfterExpiry() = runBlocking {
+        saved = Credential(panel, bearer)
+        var checks = 0
+        expect(LinkProblem.Denied) { client.sync(device, "sync/revisions", null) { ++checks < 3 } }
+        assertTrue(calls.isEmpty())
+        reply(200, "appearance" to "9")
+        duringRequest = { now = panel.expiresAt }
+        assertEquals(401, client.sync(device, "sync/revisions", null) { true }.code)
+        assertNull(saved)
+    }
+
+    @Test fun stalledRevisionChecksCannotBlockAnEditOrAffectAReplacementRegistration() = runBlocking {
+        val remote = Panel()
+        val initial = LinkedPanel(remote.device, panel.expiresAt)
+        val binding = Binding(remote.account, remote.device)
+        val kind = Category.Appearance
+        val backup = remote.client()
+        for (code in listOf(200, 401)) {
+            remote.write(binding, kind, Cache(version = 1, enabled = true, automatic = true).encode())
+            saved = Credential(initial, bearer)
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val link = PanelLink(site, Transport { _, path, _, _ ->
+                assertEquals("sync/revisions", path)
+                started.complete(Unit)
+                release.await()
+                Reply(code, JSONObject().put("appearance", "5"))
+            }, vault, { now })
+            val checking = async {
+                backup.newerSettings(remote.device) { id, path, body -> link.sync(id, path, body) { true } }
+            }
+            assertNotNull(withTimeoutOrNull(5_000) { started.await() })
+            val layout = Layout()
+            val captured = withTimeoutOrNull(3_000) {
+                backup.capture(LayoutChange(layout, layout.copy(theme = Theme.Elegant))) {
+                    link.backupDevice { true }
+                }
+                Cache.read(kind, remote.read(binding, kind)).pendingCount
+            }
+            val replacement = Credential(initial, "vpx_" + "D".repeat(43))
+            saved = replacement
+            release.complete(Unit)
+            assertEquals("Record the edit before the GET returns", 1, captured)
+            assertNull(checking.await())
+            assertSame(replacement, saved)
+        }
     }
 
     @Test fun backupChecksForRevocationAndLossOfAccessBeforeReturningData() = runBlocking {

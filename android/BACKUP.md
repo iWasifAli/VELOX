@@ -31,6 +31,14 @@ Each manual change queues the latest portable values in the selected category. P
 
 Edits save locally first. The separate protected queue needs an active, unlocked registration and writable private storage. If a lock, app interruption or storage failure prevents capture, review the saved layout and use the manual preview. Other panels still require **Review cloud copies** and an explicit restore. The parked preview has no connected service.
 
+## Check for changes from another device
+
+On a connected build, open **Settings** with the same driver unlocked. The **Cloud backup** tile can show **New appearance**, **New controls** or **New look and controls**. Open the named category and choose **Review cloud copies** to compare the versions. A newer copy can include a conflict or a deletion. Applying it still requires **Restore on this panel** and confirmation.
+
+The panel checks on a validated connection while Settings is open, then 15 seconds after each successful check. It compares [revision numbers](../backend/SYNC.md#check-for-newer-settings) for appearance and controls that the driver has already enabled on this panel. Manual backup permission is sufficient. The lookup reads no cloud values, consumes no backup writes and leaves unsent local edits intact. The comparison uses the newest copy known to the panel, so a review can clear the hint even if you decide against restoring the copy.
+
+Closing Settings, losing focus or losing the network removes the hint. If the service is unavailable or too old, use the existing manual review. A missing hint does not guarantee the local layout matches the cloud. A parked preview without a connected service cannot check for account changes.
+
 ## When an upload resumes
 
 The dashboard watches Android’s validated default network while this driver is active and the app has focus. A connected network can trigger a retry on entry, after unlock, after a call or voice session, or when leaving the profile, account or backup page. Saving an eligible edit can also trigger an attempt on an already connected network. Changing Wi-Fi or mobile networks cancels the old attempt. If the Android credential has expired, unlock again before retrying. System restrictions on connection monitoring leave manual retry available.
@@ -48,8 +56,9 @@ From `android/`, run the [Compose journey](app/src/testDebug/java/work/velox/lau
   --tests '*ConnectedSettingsTest'
 ```
 
-The two scenarios run on simulated Android 10 and 15 at 1024 × 600. Each uses the activity, driver switcher, local preferences, backup screen and Android network callback. The test supplies a temporary registration, an in-memory backup store and a simulated server. No real account or API origin is needed.
+The three scenarios run on simulated Android 10 and 15 at 1024 × 600. They exercise the activity, driver switcher, local preferences, backup screen and Android network callback. The test supplies a temporary registration, an in-memory backup store and a simulated server. No real account or API origin is needed.
 
+- Allow manual appearance backup. Check that the hint waits for network validation, disappears after connection or window focus loss and returns on reconnection. Verify the saved layout and backup cache stay unchanged.
 - Allow appearance only, cancel automatic backup once, then confirm. Save distance units and a theme offline. Switch to Guest, choose another theme and reopen the original driver. A validated connection should upload the driver's appearance exactly once. The units and guest theme stay local.
 - Allow controls only. Interrupt access to the registration after saving the units, then return to the app. The local change survives. Saving a shortcut alone cannot trigger backup. A later driver-side change uploads the current controls without shortcuts. Reviewing and restoring another cloud copy leaves the shortcut intact and sends no new edit.
 
@@ -59,11 +68,11 @@ Reopening a driver creates a new cockpit and backup client in the same test proc
 
 From the repository root, run `tools/test-connected --backup`. Prepare the [Android build tools](README.md) with `JAVA_HOME` pointing to JDK 17, install Node and use the [isolated PostgreSQL test setup](../backend/README.md#check-the-connected-phone-and-passenger-journey). The database must be disposable and listen on 127.0.0.1. The test creates its own registrations and needs no real account.
 
-The test runs two Kotlin backup clients against the Rust API. The first client loses a successful receipt, restarts and retries. The test checks that both clients see one revision and the account pays for one write. Both clients then opt in, edit their themes offline, restart and reconnect in sequence. The test checks that the latest edits compete, the driver can review the conflict and both clients agree on the winner. Finally the owner revokes the first panel with a change pending and the test checks for a denied discovery before any upload.
+The test runs two Kotlin backup clients against the Rust API. The first client loses a successful receipt, restarts and retries. The test checks that both clients see one revision and the account pays for one write. Both clients then opt in, edit their themes offline, restart and reconnect in sequence. The test checks that the latest edits compete, the driver can review the conflict and both clients agree on the winner. Revision checks detect the initial upload, the competing edit and the winner without modifying either queue. Finally the owner revokes the first panel with a change pending and the test checks for a denied discovery before any upload.
 
 The JVM clients use in-memory storage and a loopback HTTP adapter. Android Keystore, production HTTPS, network callbacks, touchscreen operation and physical panels need separate checks. The helper and its credentials stay outside the app.
 
-For a browser-to-panel check, also prepare the [browser clients and Chromium](../backend/README.md#check-the-connected-phone-and-passenger-journey) and run `tools/test-connected --cockpit` from the repository root. After a driver confirms both edits in Chromium, the harness passes a disposable panel registration, loopback port and two exact revisions over stdin to [BrowserRestore](app/src/testDebug/java/work/velox/launcher/sync/BackupJourney.kt) on the host JVM. The client enables each category, pulls one copy per category and applies each restore to an in-memory layout. It checks Clean, Night and 85% brightness before restoring miles, a right-hand driver and Home first in the saved order. It verifies one-row and two-row mirroring, keeps local pins, navigator and reduced motion, and uploads no records. The browser and SQLx test require explicit confirmation of both restores. This test runs without installing an APK or operating an Android screen.
+For a browser-to-panel check, also prepare the [browser clients and Chromium](../backend/README.md#check-the-connected-phone-and-passenger-journey) and run `tools/test-connected --cockpit` from the repository root. After a driver confirms both edits in Chromium, the harness passes a disposable panel registration, loopback port and two exact revisions over stdin to [BrowserRestore](app/src/testDebug/java/work/velox/launcher/sync/BackupJourney.kt) on the host JVM. The client checks that it sends no revision request before local consent. It enables each category, detects the new version, pulls one copy and applies the restore to an in-memory layout. After both reviews, another lookup finds no newer versions. It checks Clean, Night and 85% brightness before restoring miles, a right-hand driver and Home first in the saved order. It verifies one-row and two-row mirroring, keeps local pins, navigator and reduced motion, and uploads no records. The browser and SQLx test require explicit confirmation of both restores. This test runs without installing an APK or operating an Android screen.
 
 ## Access controls and transport
 

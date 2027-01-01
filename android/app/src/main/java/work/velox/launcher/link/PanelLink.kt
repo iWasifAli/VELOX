@@ -18,6 +18,7 @@ import org.json.JSONObject
 import work.velox.launcher.BuildConfig
 import work.velox.launcher.navigation.CatalogEntry
 import work.velox.launcher.navigation.ConditionService
+import work.velox.launcher.sync.SyncReply
 
 private val tokenFormat = Regex("[A-Za-z0-9_-]{43}")
 private val trackFormat = Regex("[A-Za-z0-9_-]{1,64}")
@@ -190,25 +191,48 @@ class PanelLink internal constructor(
         reply.requireCode(200)
     }
 
-    // The backup queue cannot choose a different HTTP operation, account or credential.
-    internal suspend fun sync(
-        expected: UUID, path: String, body: JSONObject?, allowed: suspend () -> Boolean
-    ): work.velox.launcher.sync.SyncReply = operation {
-        validate(path == "sync" || (body != null && path in setOf("sync/consent", "sync/pull")))
+    private suspend fun backupCredential(expected: UUID, allowed: suspend () -> Boolean): Credential? {
         if (!allowed()) fail(LinkProblem.Denied)
-        val saved = active()
-        if (saved == null || saved.panel.deviceId != expected)
-            return@operation work.velox.launcher.sync.SyncReply(401)
+        val saved = active()?.takeIf { it.panel.deviceId == expected } ?: return null
         if (!allowed()) fail(LinkProblem.Denied)
         currentCoroutineContext().ensureActive()
-        val reply = network.request(if (body == null) "GET" else "POST", path, body, saved.bearer)
+        return saved
+    }
+
+    private suspend fun syncResult(reply: Reply, allowed: suspend () -> Boolean): SyncReply {
         if (reply.code == 401) {
             tripAccess = null
             vault.clear()
         }
         currentCoroutineContext().ensureActive()
         if (!allowed()) fail(LinkProblem.Denied)
-        work.velox.launcher.sync.SyncReply(reply.code, reply.json, reply.retryAfterMs)
+        return SyncReply(reply.code, reply.json, reply.retryAfterMs)
+    }
+
+    // The backup queue cannot choose a different HTTP operation, account or credential.
+    internal suspend fun sync(
+        expected: UUID, path: String, body: JSONObject?, allowed: suspend () -> Boolean
+    ): SyncReply {
+        if (path == "sync/revisions" && body == null) {
+            // A slow passive read must not block the registration lookup for a
+            // local edit. Recheck before accepting data or clearing a rejected key.
+            val saved = operation { backupCredential(expected, allowed) } ?: return SyncReply(401)
+            val reply = withContext(Dispatchers.IO) {
+                if (!allowed()) fail(LinkProblem.Denied)
+                network.request("GET", path, null, saved.bearer)
+            }
+            return operation {
+                val current = active()
+                if (current?.panel != saved.panel || current.bearer != saved.bearer) return@operation SyncReply(401)
+                syncResult(reply, allowed)
+            }
+        }
+        return operation {
+            validate(path == "sync" || (body != null && path in setOf("sync/consent", "sync/pull")))
+            val saved = backupCredential(expected, allowed) ?: return@operation SyncReply(401)
+            val reply = network.request(if (body == null) "GET" else "POST", path, body, saved.bearer)
+            syncResult(reply, allowed)
+        }
     }
 
     suspend fun begin(panelName: String): Pairing = operation {

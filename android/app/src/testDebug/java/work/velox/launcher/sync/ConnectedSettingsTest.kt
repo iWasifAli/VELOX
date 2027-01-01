@@ -148,6 +148,59 @@ class ConnectedSettingsTest {
         awaitPanel { stored.pendingCount == 0 && stored.records.isNotEmpty() }
     }
 
+    @Test(timeout = 90_000) fun aNewCloudCopyShowsOnlyInOnlineSettingsAndNeverChangesTheLayout() {
+        val kind = Category.Appearance
+        val remote = Panel(kind)
+        connect(remote, kind)
+        // Manual permission is enough for a revision check, never for an upload.
+        settings("Cloud backup")
+        awaitPanel { visible("Appearance · Off") }
+        existing = network.networkCallbacks.toSet()
+        tap("Appearance · Off")
+        tap("Allow appearance backup")
+        awaitPanel { visible("Back up future changes automatically") }
+        assertFalse(stored.automatic)
+        val before = stored.encode()
+        val previous = layout
+        val hint = "New appearance"
+        val checks = java.util.concurrent.atomic.AtomicInteger()
+        remote.revisions = {
+            checks.incrementAndGet()
+            SyncReply(200, JSONObject().put("appearance", "9007199254740993"))
+        }
+        tap("Done")
+        awaitPanel { (network.networkCallbacks - existing).size == 1 }
+        val callback = (network.networkCallbacks - existing).single()
+        val wifi = ShadowNetwork.newInstance(44)
+        val caps = ShadowNetworkCapabilities.newInstance()
+        callback.onAvailable(wifi)
+        callback.onCapabilitiesChanged(wifi, caps)
+        tap("Settings")
+        assertFalse(visible(hint))
+        assertEquals(0, checks.get())
+        shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        callback.onCapabilitiesChanged(wifi, caps)
+        awaitPanel { visible(hint) }
+        // A successful later check can clear an outdated hint without a network switch.
+        val newer = remote.revisions
+        remote.revisions = { SyncReply(200) }
+        panel.mainClock.advanceTimeBy(15_100L)
+        awaitPanel { !visible(hint) }
+        remote.revisions = newer
+        panel.mainClock.advanceTimeBy(15_100L)
+        awaitPanel { visible(hint) }
+        callback.onLost(wifi)
+        awaitPanel { !visible(hint) }
+        callback.onAvailable(wifi)
+        callback.onCapabilitiesChanged(wifi, caps)
+        awaitPanel { visible(hint) }
+        panel.runOnUiThread { panel.activity.onWindowFocusChanged(false) }
+        awaitPanel { !visible(hint) && (network.networkCallbacks - existing).isEmpty() }
+        assertEquals(previous, layout)
+        assertEquals(before, stored.encode())
+        assertTrue(remote.changes.isEmpty())
+    }
+
     @Test(timeout = 90_000) fun offlineThemeSurvivesGuestAndReturnsOnlyToItsDriver() {
         val kind = Category.Appearance
         val remote = Panel(kind)

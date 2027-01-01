@@ -51,7 +51,7 @@ private fun Choice(title: String, action: () -> Unit) {
 private data class Tool(val title: String, val icon: Symbol, val page: Page, val hint: String? = null)
 
 @Composable
-private fun ToolGrid(s: Screen, cockpit: Cockpit) {
+private fun ToolGrid(s: Screen, cockpit: Cockpit, backupHint: String?) {
     val owner = cockpit.owner != null
     val tools = buildList {
         add(Tool("My garage", Symbol.Garage, Page.Garage, s.garage.main?.title ?: "Choose your car"))
@@ -73,7 +73,7 @@ private fun ToolGrid(s: Screen, cockpit: Cockpit) {
             if (s.layout.navigator == null) "Android default" else "Unavailable"))
         if (owner) {
             add(Tool("Link driver account", Symbol.Driver, Page.Account))
-            add(Tool("Cloud backup", Symbol.Theme, Page.Backups))
+            add(Tool("Cloud backup", Symbol.Theme, Page.Backups, backupHint))
             add(Tool("Passenger requests", Symbol.Music, Page.Passengers))
             add(Tool("Welcome and setup", Symbol.Driver, Page.Welcome))
         }
@@ -170,7 +170,7 @@ private fun DiagnosticControls(cockpit: Cockpit, pickExport: () -> Unit) {
 @Composable
 fun PanelTools(
     s: Screen, cockpit: Cockpit, requestVoice: () -> Unit, pickSpeech: () -> Unit,
-    pickDiagnosticExport: () -> Unit = {}
+    pickDiagnosticExport: () -> Unit = {}, backupHint: String? = null
 ) {
     if (s.page == Page.Appearance) return AppearanceEditor(s, cockpit)
     val layout = s.layout
@@ -200,7 +200,7 @@ fun PanelTools(
                         TextButton(onClick = cockpit::dismissSetup) { Text("Dismiss") }
                     }
                 }
-                item { ToolGrid(s, cockpit) }
+                item { ToolGrid(s, cockpit, backupHint) }
                 if (!BuildConfig.PARKED_PREVIEW) item { Choice("Android Home selection") { cockpit.homeSettings() } }
                 item { Text("Panel preferences", style = MaterialTheme.typography.titleLarge) }
                 item {

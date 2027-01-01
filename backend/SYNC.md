@@ -48,7 +48,7 @@ All success responses are HTTP 200 JSON with caching disabled. Send JSON POST bo
 
 - The service checks enabled permissions for this registration and returns the current revision of each stored default record. A conflict and a recorded deletion also carry revisions. An erased category, a missing copy or a category without permission is omitted. An empty object is valid.
 - Treat a newer revision only as a reason to offer review. Before pulling, check the active driver, local consent and the current registration and permission version. A response can become stale. An absent key, a lost reply or an old server without this route cannot justify clearing queued edits, advancing a cursor or applying defaults.
-- Stop checking on authentication failure. Keep the existing manual restore and offline queue available under their normal safeguards. The current Android client still uses discovery and explicit review.
+- Stop checking on authentication failure. Keep the existing manual restore and offline queue available under their normal safeguards. The [Android Settings screen](../android/BACKUP.md#check-for-changes-from-another-device) checks again 15 seconds after each successful response on a validated connection. A restore still requires discovery and explicit review.
 
 ### Discover and consent
 

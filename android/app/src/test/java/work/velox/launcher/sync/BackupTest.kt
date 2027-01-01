@@ -56,6 +56,7 @@ internal class Panel(private val target: Category = Category.Appearance) : Backu
     var discardFail = false
     var dailyWrites: JSONObject? = null
     var visits = 0
+    @Volatile var revisions: suspend () -> SyncReply = { SyncReply(200) }
     var changes = mutableListOf<JSONObject>()
     val consents = mutableListOf<JSONObject>()
     var pull: suspend (JSONObject) -> SyncReply = { error("Unexpected pull") }
@@ -76,6 +77,10 @@ internal class Panel(private val target: Category = Category.Appearance) : Backu
         visits++
         if (offline) throw IOException()
         if (revoked) return SyncReply(401)
+        if (path == "sync/revisions") {
+            assertNull(body)
+            return revisions()
+        }
         if (body == null) {
             assertEquals("sync", path)
             val categories = JSONObject()

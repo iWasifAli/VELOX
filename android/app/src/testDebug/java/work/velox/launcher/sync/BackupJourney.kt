@@ -54,6 +54,8 @@ private class TestPanel(private val api: TestApi) : BackupStore, SyncTransport {
     var uploads = 0
     var pulls = 0
     var rejections = 0
+    private var requests = 0
+    private var revisionChecks = 0
 
     override fun binding(device: UUID) = disk.keys.map { it.first }.distinct().singleOrNull { it.device == device }
     override fun read(binding: Binding, category: Category) = disk[binding to category]
@@ -61,12 +63,18 @@ private class TestPanel(private val api: TestApi) : BackupStore, SyncTransport {
     override fun discard(binding: Binding, category: Category) { disk.remove(binding to category) }
 
     override suspend fun request(deviceId: UUID, path: String, body: JSONObject?): SyncReply {
+        requests++
         check(deviceId == device)
         if (offline) throw IOException()
+        val method = if (body == null) "GET" else "POST"
+        if (path == "sync/revisions") {
+            check(method == "GET")
+            revisionChecks++
+        }
         val write = path == "sync" && body != null
         if (write) uploads++
         if (path == "sync/pull") pulls++
-        val result = api.call(if (body == null) "GET" else "POST", path, token, body)
+        val result = api.call(method, path, token, body)
         if (result.code == 401) rejections++
         if (write && loseNextReceipt && result.code == 200) {
             loseNextReceipt = false
@@ -78,6 +86,23 @@ private class TestPanel(private val api: TestApi) : BackupStore, SyncTransport {
     suspend fun enable(kind: Category = category) {
         check(client.refresh(device).deviceId == device)
         check(client.consent(kind, true).categories.getValue(kind).enabled)
+    }
+
+    suspend fun checkNewer(expected: Set<Category>?, calls: Int = 1) {
+        client.detach()
+        val before = requests
+        val checks = revisionChecks
+        val saved = disk.toMap()
+        check(client.newerSettings(device, this) == expected)
+        // A passive check cannot discover, pull, upload, change consent or advance local state.
+        check(requests - before == calls && revisionChecks - checks == calls)
+        check(disk == saved)
+    }
+
+    suspend fun reviewNew(kind: Category = category): RemoteRecord {
+        checkNewer(setOf(kind))
+        check(client.refresh(device).deviceId == device)
+        return review(kind)
     }
 
     suspend fun send(theme: Theme): CategoryState {
@@ -117,8 +142,10 @@ object BrowserRestore {
         val panel = TestPanel(TestApi(readln().toInt()))
         val revision = readln().toLong()
         val controlsRevision = readln().toLong()
+        // The simulated panel already has both server grants, but this client has no local approval.
+        panel.checkNewer(null, calls = 0)
         panel.enable()
-        val copy = panel.review()
+        val copy = panel.reviewNew()
         check(copy.id == "default" && copy.revision == revision && copy.alternatives.isEmpty())
         val local = Layout(
             theme = Theme.Sport, light = LightMode.Day, brightness = 50,
@@ -129,7 +156,7 @@ object BrowserRestore {
         check(applied == local.copy(theme = Theme.Clean, light = LightMode.Night, brightness = 85))
 
         panel.enable(Category.Controls)
-        val controls = panel.review(Category.Controls)
+        val controls = panel.reviewNew(Category.Controls)
         check(controls.id == "default" && controls.revision == controlsRevision && controls.alternatives.isEmpty())
         val left = applied.copy(miles = false, rightDriver = false)
         val restored = PortableSettings.restoreLayout(Category.Controls, left, checkNotNull(controls.value))
@@ -139,6 +166,7 @@ object BrowserRestore {
         check(restored.displayedDock(rows = 2) == listOf(
             Dock.Softer, Dock.Maps, Dock.Voice, Dock.Home, Dock.Next, Dock.Play, Dock.Mute, Dock.Louder
         ))
+        panel.checkNewer(emptySet())
         check(panel.uploads == 0 && panel.pulls == 2)
         println("restored appearance and controls")
     }
@@ -156,7 +184,7 @@ fun main() = runBlocking {
     val initial = checkNotNull(first.client.refresh(first.device).dailyWrites)
     first.loseNextReceipt = true
     check(first.send(Theme.Elegant).pending == 1 && !first.loseNextReceipt)
-    val original = second.review()
+    val original = second.reviewNew()
     val charged = checkNotNull(second.client.refresh(second.device).dailyWrites)
     // The account window can roll over at midnight UTC during either transfer.
     check(charged.used == 1L || charged.resetAtMs > initial.resetAtMs && charged.used == 0L)
@@ -174,11 +202,13 @@ fun main() = runBlocking {
     first.editOffline(Theme.Clean, Theme.Sport)
     second.editOffline(Theme.Elegant, Theme.Simple)
     second.restartOnline()
+    second.checkNewer(emptySet())
     check(second.client.refresh(second.device).categories.getValue(category).pending == 0)
     check(second.uploads == 1 && second.review().value!!.getString("theme") == "Simple")
     val pulls = first.pulls
     first.restartOnline()
     check(first.pulls == pulls)
+    first.checkNewer(setOf(category))
     val blocked = first.client.refresh(first.device).categories.getValue(category)
     check(blocked.pending == 1 && blocked.blocked)
     val conflict = first.review()
@@ -186,7 +216,7 @@ fun main() = runBlocking {
     check(versions.map { it!!.getString("theme") }.toSet() == setOf("Sport", "Simple"))
     val resolved = first.client.resolve(category, "default", 1, conflict.revision)
     check(resolved.categories.getValue(category).pending == 0)
-    val winner = second.review()
+    val winner = second.reviewNew()
     check(winner.alternatives.isEmpty())
     check(winner.value!!.getString("theme") == versions[1]!!.getString("theme"))
 

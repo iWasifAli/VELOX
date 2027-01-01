@@ -41,7 +41,29 @@ import work.velox.launcher.voice.LiquidMetal
 import work.velox.launcher.voice.OrbFrame
 import work.velox.launcher.sync.retryWindow
 import work.velox.launcher.sync.watchConnections
+import work.velox.launcher.sync.watchSettings
 import work.velox.launcher.voice.rememberVoiceOrb
+
+@Composable
+private fun cloudHint(s: Screen, cockpit: Cockpit): String? {
+    val client = cockpit.backups ?: return null
+    val link = cockpit.backupLink ?: return null
+    if (!s.retryWindow() || cockpit.drivers.busy) return null
+    var network by remember(client) { mutableStateOf<android.net.Network?>(null) }
+    LaunchedEffect(client) {
+        client.watchConnections(cockpit.getApplication(), link, cockpit::retryAllowed) { network = it }
+    }
+    val validated = network ?: return null
+    if (s.page != Page.Settings || cockpit.greetingPlayer.active) return null
+    var hint by remember(client, validated) { mutableStateOf<String?>(null) }
+    LaunchedEffect(client, validated) {
+        client.watchSettings(link, {
+            network == validated && cockpit.screen.value.page == Page.Settings &&
+                !cockpit.greetingPlayer.active && cockpit.retryAllowed()
+        }) { hint = it }
+    }
+    return hint
+}
 
 @Composable
 fun Dashboard(
@@ -53,13 +75,7 @@ fun Dashboard(
     pickDiagnosticExport: () -> Unit = {}
 ) {
     val pickSpeech = work.velox.launcher.voice.rememberSpeechPicker(cockpit)
-    val client = cockpit.backups
-    val link = cockpit.backupLink
-    if (client != null && link != null && s.retryWindow() && !cockpit.drivers.busy) {
-        LaunchedEffect(cockpit) {
-            client.watchConnections(cockpit.getApplication(), link, cockpit::retryAllowed)
-        }
-    }
+    val backupHint = cloudHint(s, cockpit)
     val scheme = s.layout.appearance.scheme()
     val window = androidx.activity.compose.LocalActivity.current?.window
     if (window != null && (cockpit.appReview != null || s.page == Page.Settings)) {
@@ -135,7 +151,7 @@ fun Dashboard(
                             "Precise location powers speed, navigation and optional trip tracking. You can use the rest of VELOX without it.",
                             "Allow GPS", true, requestLocation, cockpit::drive
                         )
-                        else -> PanelTools(s, cockpit, requestVoice, pickSpeech, pickDiagnosticExport)
+                        else -> PanelTools(s, cockpit, requestVoice, pickSpeech, pickDiagnosticExport, backupHint)
                     }
                 }
             }
