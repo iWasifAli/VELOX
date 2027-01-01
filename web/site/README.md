@@ -73,9 +73,18 @@ The scanner decodes frames or PNG, JPEG and WebP uploads locally. A pasted link 
 1. On the linked panel, allow **Appearance** in **Cloud backup** and upload a copy. On a trusted browser, sign in with the same account and open **Cockpit settings → Edit appearance**. Editing requires a saved appearance, an active permission and no competing versions.
 2. Select a theme, lighting and brightness. **Panel** leaves brightness to the device. The sample dial illustrates the theme. Its speed is fixed and **System** uses the browser's light preference for the preview.
 3. Choose **Review changes** to compare with the current backup. **Back** returns to the draft. **Cancel** discards it. **Save to cloud** sends the reviewed version once. A successful change counts against the shared write limit. Allow authenticated JSON POSTs to [the edit endpoint](../../backend/SYNC.md#edit-a-saved-setting).
-4. On Android, review the new copy and select **Restore on this panel** to apply it. The website cannot remotely change a running cockpit. Driving controls are read-only here. Resolve competing copies on Android.
+4. On Android, review the new copy and select **Restore on this panel** to apply it. The website cannot remotely change a running cockpit. Resolve competing copies on Android.
 
 The browser keeps unsaved choices in memory and drops them when the section closes, the tab is hidden or the session ends. A stalled reply can mean the server already saved your change. Cancel and refresh the cloud copy before deciding whether to edit again. An offline browser never queues a save. A change on another device invalidates the reviewed revision.
+
+### Edit driving controls
+
+1. On the linked Android panel, allow **Driving controls** in **Cloud backup** and upload a copy. In the same driver’s web account, open **Cockpit settings → Edit driving controls**. Each category needs its own active permission and saved copy. Resolve competing versions on Android before editing that category.
+2. Choose **Kilometers** or **Miles** and the **Left** or **Right** driver side. The illustration shows two rows. Each starts at the driver’s edge. The panel may fit a different number of buttons per row.
+3. Select a button, then choose **Earlier** to move it toward the start of the order or **Later** to move it toward the end. The selected button stays selected when it crosses rows. Use Tab to reach the buttons and Enter or Space to activate them. All eight actions stay in the dock.
+4. Choose **Review changes** to compare both layouts. **Back** preserves the draft. **Cancel** discards it. **Save to cloud** sends only the reviewed controls. Select **Restore on this panel** after reviewing the cloud copy in Android. This leaves the theme, pinned apps, navigation provider and reduced-motion preference alone.
+
+The same session and connection rules apply to both editors. After a lost reply, refresh and check the saved version before trying again. A change to the theme alone leaves a driving controls draft valid.
 
 ## Offer the parked evaluation
 

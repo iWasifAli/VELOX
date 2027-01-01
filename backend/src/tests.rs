@@ -319,7 +319,7 @@ mod postgres {
         assert!(result.status.success(), "connected journey failed");
         if android {
             assert!(
-                result.stdout == b"restored\n",
+                result.stdout == b"restored appearance and controls\n",
                 "Kotlin restore was not verified"
             );
         }

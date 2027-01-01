@@ -35,4 +35,5 @@ export const cockpitSettings = z.strictObject({
 
 export type CockpitSettings = z.infer<typeof cockpitSettings>
 export type Appearance = z.infer<typeof appearance>
+export type Controls = z.infer<typeof controls>
 export const editReceipt = z.strictObject({ revision })

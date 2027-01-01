@@ -806,6 +806,7 @@ test('account deletion needs exact confirmation and clears the tab only after ac
 })
 
 const settingsUrl = account + '/settings'
+const dockLabels = ['Home', 'Voice', 'Maps', 'Quieter', 'Louder', 'Mute', 'Play', 'Next']
 async function openSettings(page: Page) {
   await page.goto('/account')
   const toggle = page.getByRole('button', { name: 'Cockpit settings' })
@@ -834,9 +835,10 @@ test('cockpit settings show retained copies, permissions, conflicts and dock ord
     await expect(appearance).toContainText(text)
   for (const text of ['2 panels enabled', 'Miles', 'Right-hand drive'])
     await expect(controls).toContainText(text)
-  await expect(controls.getByRole('listitem')).toHaveText(settings.controls.value.order)
+  await expect(controls.getByRole('listitem')).toHaveText(dockLabels)
   await expect(area).toContainText('Restore on this panel')
-  await expect(area.getByRole('button')).toHaveCount(2)
+  await expect(appearance.getByRole('button')).toHaveCount(0)
+  await expect(controls.getByRole('button', { name: 'Edit driving controls' })).toBeEnabled()
   for (const size of [{ width: 320, height: 568 }, { width: 640, height: 320 }]) {
     await page.setViewportSize(size)
     await expect(area.getByRole('button', { name: 'Refresh settings' })).toBeEnabled()
@@ -928,9 +930,9 @@ const savedLook = { ...settings.appearance, enabledPanels: 1, revision: '9007199
 const nextLook = { theme: 'Futuristic', light: 'Day' }
 const nextRevision = '9007199254740994'
 
-async function openAppearance(page: Page) {
+async function openEditor(page: Page, name: string) {
   const area = await openSettings(page)
-  const edit = area.getByRole('button', { name: 'Edit appearance' })
+  const edit = area.getByRole('button', { name })
   await expect(edit).toBeEnabled()
   await edit.click()
   const dialog = page.getByRole('dialog')
@@ -939,6 +941,140 @@ async function openAppearance(page: Page) {
   const save = dialog.getByRole('button', { name: 'Save to cloud' })
   return { area, edit, dialog, radio, review, save }
 }
+
+const openAppearance = (page: Page) => openEditor(page, 'Edit appearance')
+const openControls = (page: Page) => openEditor(page, 'Edit driving controls')
+
+test('driving controls editor saves exact units, side and a reordered eight-button dock', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const writes: unknown[] = []
+  const order = ['Voice', 'Home', ...settings.controls.value.order.slice(2)]
+  const next = { miles: false, rightDriver: false, order }
+  const controls = { ...settings.controls, revision: savedLook.revision }
+  await page.route(settingsUrl, route => route.fulfill({ headers, json: {
+    ...settings, controls: writes.length ? { ...controls, revision: nextRevision, value: next } : controls,
+  } }))
+  await page.route(editUrl, route => {
+    expect(route.request().headers().authorization).toBe('Bearer ' + accessToken)
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({ headers, json: { revision: nextRevision } })
+  })
+  const { area, dialog, radio, review, save } = await openControls(page)
+  const select = (name: string) => dialog.getByRole('button', { name: 'Select ' + name })
+  for (const name of ['Miles', 'Right']) await expect(radio(name)).toBeChecked()
+  await expect(review).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: /^Select / })).toHaveCount(8)
+  const x = (name: string) => select(name).evaluate(el => el.getBoundingClientRect().x)
+  expect(await x('Home')).toBeGreaterThan(await x('Voice'))
+  await radio('Kilometers').click()
+  await radio('Left').click()
+  expect(await x('Home')).toBeLessThan(await x('Voice'))
+  await select('Voice').click()
+  await dialog.getByRole('button', { name: 'Move Voice earlier' }).click()
+  expect(await x('Voice')).toBeLessThan(await x('Home'))
+  await expect(dialog.getByRole('button', { name: 'Move Voice earlier' })).toBeDisabled()
+  const fits = () => dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)
+  expect(await fits()).toBe(true)
+  await review.click()
+  expect(await fits()).toBe(true)
+  await expect(dialog.getByRole('list', { name: 'Proposed dock order' }).getByRole('listitem'))
+    .toHaveText(['Voice', 'Home', ...dockLabels.slice(2)])
+  await expect(dialog.getByRole('list', { name: 'Original dock order' }).getByRole('listitem'))
+    .toHaveText(dockLabels)
+  await dialog.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(radio('Left')).toBeChecked()
+  await review.click()
+  expect(writes).toHaveLength(0)
+  await save.click()
+  await expect(area).toContainText('Saved to cloud')
+  await expect(area.getByRole('group', { name: 'Driving controls' })).toContainText('Revision ' + nextRevision)
+  expect(writes).toEqual([{
+    expectedAccountId: settings.accountId, category: 'controls', revision: controls.revision,
+    resolve: false, value: next,
+  }])
+})
+
+test('driving controls editor supports keyboard changes across rows and cancel on a short panel', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 320 })
+  await page.route(settingsUrl, route => route.fulfill({ headers, json: { ...settings, appearance: savedLook } }))
+  const { dialog, edit, radio, review } = await openControls(page)
+  const button = (name: string) => dialog.getByRole('button', { name })
+  await expect(dialog.getByRole('heading')).toBeFocused()
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true)
+  await button('Select Quieter').press('Enter')
+  const later = button('Move Quieter later')
+  for (let i = 0; i < 4; i++) await later.press('Space')
+  await expect(later).toBeFocused()
+  await expect(later).toBeDisabled()
+  await expect(dialog).toContainText('Quieter · 8 of 8')
+  await later.press('Enter')
+  await expect(dialog).toContainText('Quieter · 8 of 8')
+  for (let i = 0; i < 4; i++) await button('Move Quieter earlier').press('Space')
+  await expect(review).toBeDisabled()
+  await radio('Right').press('ArrowLeft')
+  await expect(radio('Left')).toBeChecked()
+  await review.press('Enter')
+  await expect(dialog.getByRole('heading')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(edit).toBeFocused()
+  await edit.press('Enter')
+  await expect(radio('Right')).toBeChecked()
+  await expect(review).toBeDisabled()
+})
+
+for (const reason of ['stale', 'withdrawn', 'conflict', 'reply lost'] as const) {
+  test('driving controls editor preserves a reviewed draft without retrying after ' + reason, async ({ page }) => {
+    await page.clock.install()
+    const { controls } = settings
+    let reads = 0
+    let writes = 0
+    const changed = {
+      ...controls,
+      ...(reason === 'withdrawn' ? { enabledPanels: 0 }
+        : reason === 'conflict' ? { alternatives: [null] } : { revision: '13' }),
+    }
+    await page.route(settingsUrl, route => route.fulfill({ headers, json: {
+      ...settings, appearance: { ...savedLook, revision: String(++reads) }, controls: reads > 2 ? changed : controls,
+    } }))
+    await page.route(editUrl, route => { writes++; return route.abort() })
+    const { dialog, radio, review, save, area } = await openControls(page)
+    await radio('Kilometers').click()
+    await review.click()
+    await page.clock.fastForward(15_100)
+    await expect(page.getByText('Latest copy · Revision 2', { exact: true })).toBeAttached()
+    await expect(save).toBeEnabled()
+    if (reason === 'reply lost') await save.click()
+    else await page.clock.fastForward(15_100)
+    await expect(dialog.getByRole('alert')).toContainText(reason === 'reply lost' ? /confirm/i : /changed/i)
+    await page.clock.fastForward(31_000)
+    await expect(dialog).toContainText('Kilometers')
+    await expect(save).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(area).not.toContainText('Saved to cloud')
+    expect(writes).toBe(reason === 'reply lost' ? 1 : 0)
+  })
+}
+
+test('driving controls editor needs its own current copy and permission even when appearance is editable', async ({ page }) => {
+  const controls = settings.controls
+  const copies = [
+    { ...controls, enabledPanels: 0 },
+    { ...controls, alternatives: [null] },
+    { ...controls, value: null },
+    { ...controls, revision: null, value: null },
+  ]
+  await page.route(settingsUrl, route => route.fulfill({ headers, json: {
+    ...settings, appearance: savedLook, controls: copies.shift(),
+  } }))
+  const area = await openSettings(page)
+  for (const label of ['No panels enabled', 'Competing version', 'Deleted', 'No cloud copy yet']) {
+    const group = area.getByRole('group', { name: 'Driving controls' })
+    await expect(group).toContainText(label)
+    await expect(group.getByRole('button', { name: 'Edit driving controls' })).toHaveCount(0)
+    await expect(area.getByRole('button', { name: 'Edit appearance' })).toBeEnabled()
+    if (copies.length) await area.getByRole('button', { name: 'Refresh settings' }).click()
+  }
+})
 
 test('appearance editor reviews one exact cloud change on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 })

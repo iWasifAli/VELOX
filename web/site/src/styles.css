@@ -1838,6 +1838,8 @@ select {
   margin-top: 16px;
 }
 .settings-dock li {
+  display: flex;
+  align-items: center;
   flex-direction: column;
   gap: 4px;
   margin: 0;
@@ -1849,18 +1851,94 @@ select {
 .settings-dock svg {
   color: var(--accent);
 }
-.appearance-editor {
+.settings-editor {
   width: min(510px, 94%);
   padding: clamp(16px, 4vw, 26px);
   font-size: 14px;
   scroll-padding: 16px;
 }
-.appearance-editor h2 {
+.settings-editor h2 {
   font-size: 24px;
   margin: 0;
 }
-.appearance-editor p {
-  margin: 8px 0 14px;
+.settings-editor p {
+  margin: 6px 0 10px;
+  line-height: 1.4;
+}
+.settings-before {
+  color: var(--soft);
+}
+.settings-before > b {
+  display: block;
+}
+.settings-editor .settings-dock li {
+  min-width: 0;
+  font-size: 12px;
+}
+.settings-editor .controls-summary {
+  padding: 12px;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.look-summary .controls-summary {
+  border-color: #78acff66;
+  background: #78acff0c;
+}
+.settings-editor .control-options fieldset div {
+  grid-template-columns: 1fr 1fr;
+}
+.dock-editor {
+  margin-top: 18px;
+}
+.dock-position {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.dock-position span {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.settings-editor .dock-editor p {
+  margin: 4px 0 10px;
+  line-height: 1.45;
+  font-size: 13px;
+}
+.dock-keys, .dock-moves {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.dock-moves {
+  margin-top: 10px;
+  grid-template-columns: 1fr 1fr;
+}
+.dock-editor button {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #ffffff05;
+  min-height: 44px;
+}
+.dock-editor button:focus-visible {
+  outline-offset: 1px;
+}
+.dock-keys button {
+  flex-direction: column;
+  min-height: 62px;
+  gap: 4px;
+  font-size: 13px;
+}
+.dock-keys button[aria-pressed='true'] {
+  color: #bcd8ff;
+  border-color: var(--accent);
+  background: #396dca45;
+}
+.dock-moves button[aria-disabled='true'] {
+  color: var(--soft);
+  background: transparent;
+  opacity: 0.65;
+  cursor: default;
 }
 .look-preview.display {
   display: flex;
@@ -1873,13 +1951,13 @@ select {
   gap: 8%;
   margin-block: 14px;
 }
-.appearance-editor .look-preview .meter {
+.settings-editor .look-preview .meter {
   position: relative;
   inset: auto;
   flex: 0 0 clamp(80px, 30cqw, 108px);
   font-size: 10px;
 }
-.appearance-editor .look-preview .meter b {
+.settings-editor .look-preview .meter b {
   font-size: clamp(25px, 9cqw, 34px);
 }
 .look-preview [aria-live] b {
@@ -1892,23 +1970,23 @@ select {
   align-items: center;
   font-size: 13px;
 }
-.appearance-editor legend {
+.settings-editor legend {
   color: var(--soft);
   font-weight: 650;
   margin-bottom: 6px;
 }
-.appearance-editor fieldset + fieldset {
+.settings-editor fieldset + fieldset {
   margin-top: 14px;
 }
-.appearance-editor fieldset div {
+.settings-editor fieldset div {
   display: grid;
   gap: 6px;
   grid-template-columns: repeat(3, 1fr);
 }
-.appearance-editor fieldset .look-levels {
+.settings-editor fieldset .look-levels {
   grid-template-columns: repeat(5, 1fr);
 }
-.appearance-editor label {
+.settings-editor label {
   display: flex;
   gap: 6px;
   align-items: center;
@@ -1922,7 +2000,7 @@ select {
   font-size: 13px;
   --swatch: var(--accent);
 }
-.appearance-editor input[type='radio'] {
+.settings-editor input[type='radio'] {
   appearance: none;
   width: 15px;
   height: 15px;
@@ -1932,20 +2010,20 @@ select {
   min-height: 0;
   cursor: pointer;
 }
-.appearance-editor input:checked {
+.settings-editor input:checked {
   background: var(--swatch);
   box-shadow: inset 0 0 0 2px var(--base);
 }
 @media (forced-colors: active) {
-  .appearance-editor input[type='radio'] {
+  .settings-editor input[type='radio'] {
     appearance: auto;
   }
 }
-.appearance-editor label:has(:checked) {
+.settings-editor label:has(:checked) {
   border-color: var(--swatch);
   background: color-mix(in srgb, var(--swatch) 13%, transparent);
 }
-.appearance-editor label:focus-within {
+.settings-editor label:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -1963,7 +2041,7 @@ select {
   font-size: 14px;
 }
 @media (min-width: 600px) and (max-height: 540px) {
-  .appearance-editor {
+  .settings-editor {
     width: min(890px, 96vw);
     max-height: 96dvh;
     padding: 14px;
@@ -1972,23 +2050,29 @@ select {
     column-gap: 18px;
     align-items: center;
   }
-  .appearance-editor .look-summary {
+  .settings-editor .look-summary {
     grid-row: 1 / 3;
   }
-  .appearance-editor .look-summary:has(+ .look-options) {
+  .settings-editor .look-summary:has(+ .look-options) {
     grid-row: auto;
   }
-  .appearance-editor .look-options {
+  .settings-editor .look-options {
     grid-column: 2;
     grid-row: 1 / 3;
   }
-  .appearance-editor fieldset + fieldset {
+  .dock-editor {
+    margin-top: 0;
+  }
+  .dock-keys button {
+    min-height: 56px;
+  }
+  .settings-editor fieldset + fieldset {
     margin-top: 4px;
   }
-  .appearance-editor legend {
+  .settings-editor legend {
     margin-bottom: 2px;
   }
-  .appearance-editor label {
+  .settings-editor label {
     gap: 4px;
     min-height: 44px;
   }
@@ -2005,10 +2089,40 @@ select {
   }
 }
 @media (max-width: 452px) {
-  .appearance-editor fieldset .look-levels {
+  .settings-editor {
+    max-height: 96dvh;
+    padding: 12px;
+  }
+  .settings-editor h2 {
+    font-size: 22px;
+  }
+  .settings-editor p {
+    font-size: 13px;
+    margin-bottom: 6px;
+  }
+  .settings-editor fieldset + fieldset, .dock-moves, .settings-before {
+    margin-top: 6px;
+  }
+  .settings-editor legend {
+    margin-bottom: 3px;
+  }
+  .settings-editor label {
+    min-height: 44px;
+  }
+  .dock-editor, .look-actions {
+    margin-top: 10px;
+  }
+  .dock-keys button {
+    min-height: 54px;
+  }
+  .settings-editor .controls-summary {
+    padding: 8px;
+    margin-top: 4px;
+  }
+  .settings-editor fieldset .look-levels {
     grid-template-columns: repeat(3, 1fr);
   }
-  .appearance-editor fieldset:first-of-type div {
+  .settings-editor fieldset:first-of-type div {
     grid-template-columns: repeat(2, 1fr);
   }
   .look-actions .button {

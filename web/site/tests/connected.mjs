@@ -75,6 +75,13 @@ async function panel(path, status, body) {
   assert.equal(response.status, status)
   return status === 204 ? null : response.json()
 }
+
+function checkOneWrite(before, after) {
+  // Midnight UTC can fall on either side of the browser write.
+  if (after.resetAtMs === before.resetAtMs) assert.equal(after.used, before.used + 1)
+  else assert.ok(after.resetAtMs > before.resetAtMs && (after.used === 0 || after.used === 1))
+}
+
 const button = (page, name) => page.getByRole('button', { name })
 let stage = 'loading the browser'
 try {
@@ -166,32 +173,74 @@ try {
   assert.deepEqual(updated.records, [{
     recordId: change.recordId, revision, value: { ...change.value, theme: 'Clean' }, alternatives: [],
   }])
+  checkOneWrite(before, (await panel('sync', 200)).dailyWrites)
+
+  stage = 'authorizing and uploading driving controls on the panel'
+  const controlsGrant = await panel('sync/consent', 200, {
+    category: 'controls', version: 0, enabled: true, erase: false,
+  })
+  const order = ['Voice', 'Home', 'Maps', 'Softer', 'Louder', 'Mute', 'Play', 'Next']
+  const original = await panel('sync', 200, {
+    category: 'controls', recordId: 'default', version: controlsGrant.version,
+    baseRevision: 0, mutationId: crypto.randomUUID(), resolve: false,
+    value: { miles: false, rightDriver: false, order },
+  })
+  assert.equal(original.status, 'complete')
+  await button(settings, 'Refresh settings').click()
+  await controls.getByText('1 panel enabled').waitFor()
+  await controls.getByText('Kilometers', { exact: true }).waitFor()
+  assert.ok((await controls.innerText()).includes('Left-hand drive'))
+
+  stage = 'reviewing and saving driving controls in the signed-in browser'
+  const editControls = button(settings, 'Edit driving controls')
+  await editControls.click()
+  await dialog.getByRole('radio', { name: 'Miles', exact: true }).click()
+  await dialog.getByRole('radio', { name: 'Right', exact: true }).click()
+  await button(dialog, 'Select Home').click()
+  await button(dialog, 'Move Home earlier').click()
+  await button(dialog, 'Review changes').click()
+  const beforeControls = (await panel('sync', 200)).dailyWrites
+  await button(dialog, 'Save to cloud').click()
+  await controls.getByText('Miles', { exact: true }).waitFor()
+  await settings.getByText(/Saved to cloud/).waitFor()
+  const controlsRevision = original.revision + 1
+  const summary = await controls.innerText()
+  assert.ok(summary.includes('Right-hand drive') && summary.includes('Revision ' + controlsRevision))
+
+  stage = 'retrieving the saved units, driver side and dock order on the panel'
+  const result = await panel('sync/pull', 200, {
+    category: 'controls', version: controlsGrant.version, cursor: original.revision,
+  })
+  assert.deepEqual(result.records, [{
+    recordId: 'default', revision: controlsRevision, alternatives: [],
+    value: { miles: true, rightDriver: true, order: ['Home', 'Voice', ...order.slice(2)] },
+  }])
   if (java) {
-    stage = 'checking the saved appearance using the Kotlin backup client'
+    stage = 'checking the saved appearance and controls using the Kotlin backup client'
     // Keep the panel token out of command lines, browser storage and test logs.
     const restore = promisify(execFile)(java, ['-Xmx384m', '-cp', classpath, 'work.velox.launcher.sync.BrowserRestore'], {
       encoding: 'utf8', timeout: 30_000, env: {},
     })
     const child = restore.child
     child.stdin.on('error', () => child.kill())
-    child.stdin.end([port, registered.deviceId, device, revision, ''].join('\n'))
+    child.stdin.end([port, registered.deviceId, device, revision, controlsRevision, ''].join('\n'))
     const { stdout } = await restore
-    assert.ok(stdout === 'restored\n')
-    process.stdout.write('restored\n')
+    assert.ok(stdout === 'restored appearance and controls\n')
+    process.stdout.write(stdout)
   }
-  const after = (await panel('sync', 200)).dailyWrites
-  // Midnight UTC can fall on either side of the browser write.
-  if (after.resetAtMs === before.resetAtMs) assert.equal(after.used, before.used + 1)
-  else assert.ok(after.resetAtMs > before.resetAtMs && (after.used === 0 || after.used === 1))
+  checkOneWrite(beforeControls, (await panel('sync', 200)).dailyWrites)
 
   stage = 'receiving a competing offline version after the browser edit'
   const conflict = await panel('sync', 200, {
     ...change, baseRevision: saved.revision, mutationId: crypto.randomUUID(), value: { theme: 'Sport', light: 'Day' },
   })
   assert.equal(conflict.status, 'conflict')
+  assert.deepEqual((await panel('sync', 200)).categories.controls, controlsGrant)
   await appearance.getByText('Sport').waitFor()
   await appearance.getByText('Clean', { exact: true }).waitFor()
   assert.equal(await edit.count(), 0)
+  await controls.getByText('1 panel enabled').waitFor()
+  await editControls.waitFor()
 
   stage = 'revoking the panel and closing guest access'
   await button(driver, 'Linked panels').click()
@@ -206,6 +255,9 @@ try {
   await appearance.getByText('Clean', { exact: true }).waitFor()
   await appearance.getByText('Sport').waitFor()
   assert.equal(await edit.count(), 0)
+  await controls.getByText('No panels enabled').waitFor()
+  await controls.getByText('Miles', { exact: true }).waitFor()
+  assert.equal(await editControls.count(), 0)
   stage = 'checking that a guest loses access'
   await passenger.getByText('Session closed').waitFor()
   assert.equal(await passenger.getByText('First title').count(), 0)

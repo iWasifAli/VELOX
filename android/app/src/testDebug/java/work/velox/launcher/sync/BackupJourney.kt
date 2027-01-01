@@ -7,6 +7,7 @@ import java.net.URL
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import work.velox.launcher.Dock
 import work.velox.launcher.Layout
 import work.velox.launcher.LightMode
 import work.velox.launcher.Theme
@@ -74,9 +75,9 @@ private class TestPanel(private val api: TestApi) : BackupStore, SyncTransport {
         return result
     }
 
-    suspend fun enable() {
+    suspend fun enable(kind: Category = category) {
         check(client.refresh(device).deviceId == device)
-        check(client.consent(category, true).categories.getValue(category).enabled)
+        check(client.consent(kind, true).categories.getValue(kind).enabled)
     }
 
     suspend fun send(theme: Theme): CategoryState {
@@ -93,10 +94,10 @@ private class TestPanel(private val api: TestApi) : BackupStore, SyncTransport {
         check(saved.localOnly && saved.categories.getValue(category).pending == 1)
     }
 
-    suspend fun review(): RemoteRecord {
-        val view = client.pull(category)
-        check(view.loaded == category)
-        return view.categories.getValue(category).records.single()
+    suspend fun review(kind: Category = category): RemoteRecord {
+        val view = client.pull(kind)
+        check(view.loaded == kind)
+        return view.categories.getValue(kind).records.single()
     }
 
     suspend fun restartOnline() {
@@ -115,6 +116,7 @@ object BrowserRestore {
     fun main(args: Array<String>) = runBlocking {
         val panel = TestPanel(TestApi(readln().toInt()))
         val revision = readln().toLong()
+        val controlsRevision = readln().toLong()
         panel.enable()
         val copy = panel.review()
         check(copy.id == "default" && copy.revision == revision && copy.alternatives.isEmpty())
@@ -125,8 +127,20 @@ object BrowserRestore {
         )
         val applied = PortableSettings.restoreLayout(category, local, checkNotNull(copy.value))
         check(applied == local.copy(theme = Theme.Clean, light = LightMode.Night, brightness = 85))
-        check(panel.uploads == 0 && panel.pulls == 1)
-        println("restored")
+
+        panel.enable(Category.Controls)
+        val controls = panel.review(Category.Controls)
+        check(controls.id == "default" && controls.revision == controlsRevision && controls.alternatives.isEmpty())
+        val left = applied.copy(miles = false, rightDriver = false)
+        val restored = PortableSettings.restoreLayout(Category.Controls, left, checkNotNull(controls.value))
+        val order = listOf(Dock.Home, Dock.Voice, Dock.Maps, Dock.Softer, Dock.Louder, Dock.Mute, Dock.Play, Dock.Next)
+        check(restored == left.copy(miles = true, rightDriver = true, order = order))
+        check(restored.displayedDock() == order.reversed())
+        check(restored.displayedDock(rows = 2) == listOf(
+            Dock.Softer, Dock.Maps, Dock.Voice, Dock.Home, Dock.Next, Dock.Play, Dock.Mute, Dock.Louder
+        ))
+        check(panel.uploads == 0 && panel.pulls == 2)
+        println("restored appearance and controls")
     }
 }
 
