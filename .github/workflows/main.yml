@@ -31,17 +31,17 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Test and build both web apps
+      - name: Test and build the site, passenger client and admin console
         run: |
-          for app in site passenger; do
+          for app in site passenger admin; do
             npm --prefix "web/$app" ci
             npm --prefix "web/$app" test
             npm --prefix "web/$app" run build
           done
-      - name: Exercise the site and passenger journeys in Chromium
+      - name: Exercise public, passenger and admin journeys in Chromium
         run: |
           web/site/node_modules/.bin/playwright install --with-deps chromium
-          for app in site passenger; do
+          for app in site passenger admin; do
             npm --prefix "web/$app" run test:e2e -- --workers=1
           done
           npm --prefix web/site run build:pages
