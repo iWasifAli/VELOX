@@ -58,7 +58,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Test, lint and compile Android without signing
+      - name: Run debug simulations and release checks without signing
         working-directory: android
         env:
           NDK_VERSION: '27.0.12077973'
@@ -68,7 +68,7 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
           fi
           ./gradlew --no-daemon --dependency-verification strict \
-            :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+            :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
 
       - name: Verify public preview files without deployment or signing access
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

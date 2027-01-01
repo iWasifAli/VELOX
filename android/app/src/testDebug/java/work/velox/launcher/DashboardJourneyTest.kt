@@ -19,7 +19,8 @@ class DashboardJourneyTest {
     @get:Rule(order = 0) internal val receiver = GrantReceiver()
     @get:Rule(order = 1) val panel = createAndroidComposeRule<MainActivity>()
 
-    @Test fun firstLaunchKeepsTheDockAndOpensSettingsAndAppsWithoutGps() {
+    // Bound Espresso's interruptible idle wait on each Robolectric SDK main thread.
+    @Test(timeout = 60_000) fun firstLaunchKeepsTheDockAndOpensSettingsAndAppsWithoutGps() {
         panel.onNodeWithText("Settings").assertIsDisplayed()
         panel.onNodeWithTag("idle-voice-orb", useUnmergedTree = true).assertIsDisplayed()
         panel.onNodeWithContentDescription("Voice command")
@@ -42,7 +43,7 @@ class DashboardJourneyTest {
         panel.onNodeWithText("Apps").assertIsDisplayed()
     }
 
-    @Test fun lockTransitionClosesSettingsAndBlocksNewEditors() {
+    @Test(timeout = 60_000) fun lockTransitionClosesSettingsAndBlocksNewEditors() {
         val keyguard = panel.activity.getSystemService(KeyguardManager::class.java)!!
         val shadow = shadowOf(keyguard)
         panel.onNodeWithText("Settings").performClick()
