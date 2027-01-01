@@ -36,11 +36,12 @@ class PanelLinkTest {
     private val panel = LinkedPanel(device, clock.plusSeconds(3000))
     private var saved: Credential? = null
     private var blocked: LinkProblem? = null
+    private var preparations = 0
     private var failedWrite = false
     private var afterWrite: () -> Unit = {}
     private val vault = object : Vault {
-        override fun prepare() { blocked?.let { fail(it) } }
-        override fun read(): Credential? { prepare(); return saved }
+        override fun prepare() { preparations++; blocked?.let { fail(it) } }
+        override fun read(): Credential? { blocked?.let { fail(it) }; return saved }
         override fun write(credential: Credential) {
             if (failedWrite) fail(LinkProblem.Storage)
             saved = credential
@@ -67,6 +68,22 @@ class PanelLinkTest {
 
     private fun reply(status: Int, vararg data: Pair<String, Any>) {
         responses.add(Reply(status, JSONObject(data.toMap())))
+    }
+
+    @Test fun reconnectCannotPrepareCredentialsOrSelectAnExpiredOrLockedPanel() = runBlocking {
+        assertNull(client.backupDevice { true })
+        saved = Credential(panel, bearer)
+        assertEquals(device, client.backupDevice { true })
+        var checks = 0
+        assertNull(client.backupDevice { ++checks == 1 })
+        blocked = LinkProblem.Denied
+        assertNull(client.backupDevice { false })
+        blocked = null
+        now = panel.expiresAt
+        assertNull(client.backupDevice { true })
+        assertEquals(0, preparations)
+        assertNull(saved)
+        assertTrue(calls.isEmpty())
     }
 
     @Test fun onlyTheActivePanelReceivesTheBackupRetryDate() = runBlocking {

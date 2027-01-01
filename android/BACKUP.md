@@ -8,13 +8,21 @@ Backup is optional and scoped to one unlocked driver, one verified cloud account
 
 1. Unlock the panel and open **Settings → Link driver account**. A temporary guest cannot use personal backup. A build without the service origins continues to work locally.
 2. Open **Settings → Cloud backup**. Review the last storage check. Choose **Appearance**, **Driving controls**, **Drive scenes**, **Trip summaries**, **Saved places** or **Exact tracks** and read which values can leave the panel. Allow each category separately.
-3. Choose **Preview local backup**, review the items, then upload them. Trip summaries omit exact locations. Names of custom scenes can still reveal private details. An interruption leaves a pending change that can be retried from the same category.
+3. Choose **Preview local backup**, review the items, then upload them. Trip summaries omit exact locations. Names of custom scenes can still reveal private details. Interrupted uploads stay queued. VELOX can retry these approved items while the same driver is unlocked and online. You can also retry from this page.
 4. On a replacement panel, link the same account and allow the desired category. Use **Review cloud copies** and resolve competing versions before choosing **Restore on this panel**. Review deletions too. A deleted setting resets that category to defaults. A deleted scene, summary, saved place or segment removes only the matching local record. Unrelated local items stay in place.
 5. Choose **Turn off and discard pending changes** to stop a category on this panel. The server can receive an already dispatched request. Return to finish any pending withdrawal. Use **Erase cloud copies** with separate confirmation to remove the entire category from the account and disable its synchronization on all panels. This leaves local source data on each panel.
 
 Transfers require the unlocked driver’s explicit choice. Finish active or interrupted trips before previewing local journal data or restoring it. Local recording and cloud backup have separate permissions. [Saved destinations](TRIPS.md) include names, coordinates and save times. Exact tracks expose timestamped positions, which can identify home or work even without labels. Review the exact samples before approving an upload. Restoring a track never enables recording. New segments from other panels remain independent of local drives. Restoring a deleted summary leaves its local GPS segments available separately.
 
 Local deletion leaves cloud copies and already queued backups in place. Turn the category off to discard pending changes. Review and remove the cloud copies separately.
+
+## When an upload resumes
+
+The dashboard watches Android’s validated default network while this driver is active and the app has focus. A connected network can trigger a retry on entry, after unlock, after a call or voice session, or when leaving the profile, account or backup page. Changing Wi-Fi or mobile networks cancels the old attempt. If the Android credential has expired, unlock again before retrying. System restrictions on connection monitoring leave manual retry available.
+
+An automatic attempt can send only the original reviewed upload. It never exports new edits, restores data, selects a conflict winner, submits a deletion, or changes a permission. The client rechecks the current registration, account, server pause and category consent before sending. A conflict stops the upload. Open **Review cloud copies** to fetch the versions. Review any permission changes or blocked categories on this page.
+
+Turning off a category queues the local withdrawal before waiting for network access. Leaving the screen cannot cancel this local discard. If private storage cannot save it, VELOX tries to remove the discarded category’s local transfer cache. If even deletion fails, all clients in the running app must finish that local discard before reopening the queue. A full process restart loses this in-memory safeguard. Keep the panel offline, restore writable storage and verify the category is off before reconnecting. Revoke the panel from another device if necessary. Cloud erasure always needs its own confirmation.
 
 ## Access controls and transport
 
@@ -28,7 +36,7 @@ Local deletion leaves cloud copies and already queued backups in place. Turn the
 
 ## Recovery and storage
 
-The client persists each complete mutation before dispatch. A retry uses the original operation ID and body. A successful page is saved with its cursor. A failed page cannot become a completed restore. After a connectivity failure, retry from the backup page at or after `retryAt` in Unix milliseconds. Ordinary backoff grows from one second to 128 seconds. Check consent and quotas again before resuming. A remote reset invalidates the old queue. The driver must separately choose any later upload.
+The client persists each complete mutation before dispatch. A retry uses the original operation ID and body. A successful page is saved with its cursor. A failed page cannot become a completed restore. The next ordinary retry is due at `retryAt` in Unix milliseconds. Backoff grows from one second to 128 seconds. After connecting early, the client waits once for the longest valid delay across pending categories. Further failures wait for another connection, eligible session or manual retry. Check consent and quotas again before resuming. A remote reset invalidates the old queue. The driver must separately choose any later upload.
 
 The last check shows used and free storage and, on newer servers, the account’s daily write count and midnight UTC reset. The panel extends backoff for a refused write only when the server’s `Retry-After` date matches the discovered reset within the next day. Reopening the panel or repeating the queued upload preserves the retry ID. A full meter by itself cannot block replay of a lost receipt. Withdrawal remains available. A pause or byte limit has no scheduled reset. Review cloud copies before removing unneeded items.
 

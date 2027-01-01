@@ -18,8 +18,21 @@ import javax.crypto.spec.GCMParameterSpec
 internal data class Binding(val account: UUID, val device: UUID)
 
 internal interface BackupStore {
+    fun binding(device: UUID): Binding?
+    fun discard(binding: Binding, category: Category)
     fun read(binding: Binding, category: Category): String?
     fun write(binding: Binding, category: Category, value: String)
+}
+
+// File names locate a potential queue only. The encrypted binding and current
+// server registration must both agree before any mutation can be submitted.
+internal fun savedBinding(device: UUID, names: List<String>): Binding? {
+    val accounts = names.mapNotNull { name ->
+        val parts = name.removeSuffix(".bak").split('.')
+        if (parts.size == 3 && parts[1] == device.toString() && Category.entries.any { it.key == parts[2] })
+            parts[0] else null
+    }.distinct()
+    return accounts.singleOrNull()?.let { Binding(uuid(it), device) }
 }
 
 private const val KEYSTORE = "AndroidKeyStore"
@@ -76,6 +89,16 @@ internal class AndroidBackupStore(context: Context, owner: String) : BackupStore
         val info = SecretKeyFactory.getInstance(key.algorithm, KEYSTORE).getKeySpec(key, KeyInfo::class.java) as KeyInfo
         check(info.isInsideSecureHardware)
         return key
+    }
+
+    override fun binding(device: UUID) = synchronized(lock) {
+        savedBinding(device, root.list().orEmpty().toList())
+    }
+
+    override fun discard(binding: Binding, category: Category) = synchronized(lock) {
+        val data = file(binding, category)
+        data.delete()
+        check(!data.baseFile.exists() && !File(data.baseFile.path + ".bak").exists())
     }
 
     override fun read(binding: Binding, category: Category): String? = synchronized(lock) {

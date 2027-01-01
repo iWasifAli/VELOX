@@ -49,7 +49,10 @@ import work.velox.launcher.voice.VoiceButton
 import work.velox.launcher.voice.VoiceKeyAction
 import work.velox.launcher.voice.WakePhrase
 import work.velox.launcher.voice.wakeAllowed
+import work.velox.launcher.link.PanelLink
+import work.velox.launcher.sync.BackupClient
 import work.velox.launcher.sync.Category
+import work.velox.launcher.sync.retryWindow
 import work.velox.launcher.sync.PortableSettings
 import work.velox.launcher.sync.RemoteRecord
 import work.velox.launcher.voice.Target
@@ -101,6 +104,14 @@ class Cockpit internal constructor(
 ) : AndroidViewModel(app) {
     private val startup = InitialPage(initialPage?.takeIf { driver?.protected == false })
     internal val owner = driver?.id
+    internal val backupLink = PanelLink.create(app, owner)
+    internal val backups = backupLink?.let { link ->
+        BackupClient(app, requireNotNull(owner)) { device, path, body ->
+            link.sync(device, path, body) {
+                withContext(Dispatchers.Main.immediate) { backupsAllowed() }
+            }
+        }
+    }
     private val panel = Panel(app)
     private val calls = PhoneBridge(app)
     val music = Music.get(app, owner)
@@ -280,6 +291,7 @@ class Cockpit internal constructor(
 
     fun pause() {
         foreground = false
+        backups?.detach()
         cancelDiagnostics(clearDestination = true)
         music.cancelResume()
         launch = null
@@ -735,6 +747,8 @@ class Cockpit internal constructor(
 
     internal fun backupsAllowed() = owner != null && drivers.cockpit === this &&
         unlocked() && journalAccess(Page.Backups)
+
+    internal fun retryAllowed() = owner != null && !drivers.busy && now.retryWindow() && canEdit()
 
     internal suspend fun restoreBackup(category: Category, records: List<RemoteRecord>): String {
         require(backupsAllowed() && records.isNotEmpty() && records.none { it.alternatives.isNotEmpty() })

@@ -128,6 +128,11 @@ class PanelLink internal constructor(
         return null
     }
 
+    internal suspend fun backupDevice(allowed: suspend () -> Boolean): UUID? = operation {
+        if (!allowed()) return@operation null
+        active()?.panel?.deviceId?.takeIf { allowed() }
+    }
+
     suspend fun saved(): LinkedPanel? = operation {
         vault.prepare()
         active()?.panel

@@ -21,7 +21,6 @@ import org.json.JSONObject
 import work.velox.launcher.Cockpit
 import work.velox.launcher.Page
 import work.velox.launcher.link.LinkFailure
-import work.velox.launcher.link.PanelLink
 
 private val Category.usesJournal get() = this == Category.Summaries || this == Category.Places || this == Category.Tracks
 
@@ -90,21 +89,13 @@ private class Decision(val text: String, val action: () -> Unit)
 @Composable
 internal fun BackupPage(cockpit: Cockpit) {
     val activity = LocalActivity.current ?: return
-    val owner = cockpit.owner ?: return
-    val app = activity.application
-    val link = remember(cockpit) { PanelLink.create(app, owner) }
-    if (link == null) {
+    val link = cockpit.backupLink
+    val client = cockpit.backups
+    if (link == null || client == null) {
         Text("Backup service unavailable on this build. Your changes stay on this panel.")
         return
     }
     if (!cockpit.backupsAllowed()) return
-    val client = remember(cockpit) {
-        BackupClient(app, owner) { device, path, body ->
-            link.sync(device, path, body) {
-                withContext(Dispatchers.Main.immediate) { cockpit.backupsAllowed() }
-            }
-        }
-    }
     val scope = rememberCoroutineScope()
     var operation by remember { mutableStateOf<Job?>(null) }
     var generation by remember { mutableIntStateOf(0) }
@@ -125,7 +116,7 @@ internal fun BackupPage(cockpit: Cockpit) {
         decision = null
         if (stop) operation?.cancel()
         // Set the job before starting it, even for an immediately completed local action.
-        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+        val job = scope.launch(Dispatchers.Main.immediate, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 action()
             } catch (e: CancellationException) {
@@ -161,6 +152,7 @@ internal fun BackupPage(cockpit: Cockpit) {
     }
 
     DisposableEffect(activity, client) {
+        client.detach()
         val secure = WindowManager.LayoutParams.FLAG_SECURE
         val alreadySecure = activity.window.attributes.flags and secure != 0
         activity.window.addFlags(secure)
@@ -178,7 +170,8 @@ internal fun BackupPage(cockpit: Cockpit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text(selected?.label ?: "Cloud backup", style = MaterialTheme.typography.headlineSmall)
-            Text("Only share what you choose. A backup cannot start a trip or change permissions.")
+            Text("Approved uploads may retry outside Cloud backup while this driver is unlocked and online. " +
+                "Permission changes, deletions and conflicts need your review.")
             if (status.accountId != null) {
                 Text("Last storage check · ${status.usedBytes} of ${status.limitBytes} bytes used · ${status.freeBytes} free" +
                     if (status.paused) " · Uploads paused" else "")

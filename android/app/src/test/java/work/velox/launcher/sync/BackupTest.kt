@@ -4,6 +4,9 @@ import java.io.IOException
 import java.util.UUID
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
@@ -36,8 +39,10 @@ private class Panel(private val target: Category = Category.Appearance) : Backup
     var version = 0L
     var enabled = false
     var offline = false
+    var paused = false
     var revoked = false
     var storageFail = false
+    var discardFail = false
     var dailyWrites: JSONObject? = null
     var visits = 0
     var changes = mutableListOf<JSONObject>()
@@ -45,6 +50,11 @@ private class Panel(private val target: Category = Category.Appearance) : Backup
     var pull: suspend (JSONObject) -> SyncReply = { error("Unexpected pull") }
     var mutation: suspend (JSONObject) -> SyncReply = { ack(3) }
 
+    override fun binding(device: UUID) = disk.keys.map { it.first }.filter { it.device == device }.distinct().singleOrNull()
+    override fun discard(binding: Binding, category: Category) {
+        if (discardFail) throw IOException()
+        disk.remove(binding to category)
+    }
     override fun read(binding: Binding, category: Category) = disk[binding to category]
     override fun write(binding: Binding, category: Category, value: String) {
         if (storageFail) throw IOException()
@@ -61,7 +71,7 @@ private class Panel(private val target: Category = Category.Appearance) : Backup
             for (cat in Category.entries) categories.put(cat.key, JSONObject()
                 .put("enabled", enabled && cat == target).put("version", if (cat == target) version else 0L))
             return SyncReply(200, JSONObject().put("accountId", account.toString()).put("categories", categories)
-                .put("paused", false).put("usedBytes", 10L).put("limitBytes", 100L)
+                .put("paused", paused).put("usedBytes", 10L).put("limitBytes", 100L)
                 .put("dailyWrites", dailyWrites))
         }
         assertEquals(version, body.getLong("version"))
@@ -92,6 +102,278 @@ private class Panel(private val target: Category = Category.Appearance) : Backup
 }
 
 class BackupTest {
+    @Test fun leavingDuringWithdrawalDiscardsTheQueueButDoesNotSendConsentOffScreen() = runBlocking {
+        val remote = Panel()
+        remote.pending()
+        remote.clock += 1_000
+        val client = remote.client()
+        client.refresh(remote.device)
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        remote.pull = {
+            started.complete(Unit)
+            try { awaitCancellation() } finally { withContext(NonCancellable) { release.await() } }
+        }
+        val busy = async { client.pull(target) }
+        withTimeout(5_000) {
+            started.await()
+            val stop = async(start = CoroutineStart.UNDISPATCHED) { client.consent(target, false) }
+            stop.cancel()
+            client.detach()
+            val replacement = async(start = CoroutineStart.UNDISPATCHED) {
+                remote.client().reconnect(remote.device, remote)
+            }
+            release.complete(Unit)
+            stop.join()
+            busy.join()
+            replacement.await()
+        }
+        val restart = remote.client()
+        restart.reconnect(remote.device, remote)
+        assertEquals(1, remote.changes.size)
+        assertEquals(1, remote.consents.size)
+        val local = restart.refresh(remote.device).category()
+        assertFalse(local.enabled)
+        assertEquals(ConsentChange(false, false), local.pendingConsent)
+    }
+
+    @Test fun failingToSaveWithdrawalCannotLeaveAnOldQueueReadyToReplay() = runBlocking {
+        val remote = Panel()
+        remote.pending()
+        val client = remote.client()
+        client.refresh(remote.device)
+        remote.storageFail = true
+        assertNull(client.consent(target, false).accountId)
+        client.detach()
+        remote.storageFail = false
+        remote.clock += 1_000
+        val restart = remote.client()
+        restart.reconnect(remote.device, remote)
+        assertEquals(1, remote.changes.size)
+        assertFalse(restart.refresh(remote.device).category().enabled)
+    }
+
+    @Test fun readOnlyStorageDefersTheDiscardAcrossCockpitReplacements() = runBlocking {
+        val remote = Panel()
+        remote.pending()
+        val client = remote.client()
+        client.refresh(remote.device)
+        remote.storageFail = true
+        remote.discardFail = true
+        assertNull(client.consent(target, false).accountId)
+        client.detach()
+        remote.clock += 1_000
+        val before = remote.visits
+        val failed = runCatching { remote.client().reconnect(remote.device, remote) }
+        assertTrue(failed.exceptionOrNull() is IOException)
+        remote.storageFail = false
+        remote.discardFail = false
+        remote.client().reconnect(remote.device, remote)
+        assertEquals(before, remote.visits)
+        assertEquals(1, remote.changes.size)
+        assertFalse(remote.client().refresh(remote.device).category().enabled)
+    }
+
+    @Test fun automaticConflictsBlockUntilReviewWithoutFetchingOtherPrivateRecords() = runBlocking {
+        for (response in listOf(SyncReply(409), ack(7, "conflict"))) {
+            val remote = Panel()
+            val body = remote.pending()
+            remote.clock += 1_000
+            remote.mutation = { response }
+            remote.pull = { throw AssertionError("No automatic pull") }
+            val client = remote.client()
+            client.reconnect(remote.device, remote)
+            val calls = remote.visits
+            client.reconnect(remote.device, remote)
+            assertEquals(calls, remote.visits)
+            assertEquals(listOf(body, body), remote.changes.map { it.toString() })
+            val state = client.refresh(remote.device).category()
+            assertEquals(1, state.pending)
+            assertTrue(state.blocked)
+            remote.offline = true
+            assertTrue(client.pull(target).category().blocked)
+            remote.offline = false
+            client.detach()
+            remote.clock += 5_000
+            client.reconnect(remote.device, remote)
+            assertEquals(2, remote.changes.size)
+        }
+    }
+
+    @Test fun clockRollbackInOneCategoryCannotShortenAnotherCategoryBackoff() = runBlocking {
+        val remote = Panel()
+        remote.pending()
+        val binding = Binding(remote.account, remote.device)
+        val cache = Cache.read(target, remote.read(binding, target))
+        val other = Category.Controls
+        val item = cache.mutations.single().snapshot().put("category", other.key)
+            .put("value", PortableSettings.controls(Layout()).value)
+        remote.write(binding, target, cache.copy(retryAt = remote.clock + 5_000).encode())
+        remote.write(binding, other, cache.copy(mutations = listOf(item), retryAt = remote.clock + 300_000).encode())
+        val calls = remote.visits
+        assertEquals(5_000L, remote.client().reconnect(remote.device, remote))
+        assertEquals(calls, remote.visits)
+    }
+
+    @Test fun aNewOfflineUploadInvalidatesTheSameClientsEmptyQueueHint() = runBlocking {
+        val remote = Panel()
+        val client = remote.connected()
+        client.detach()
+        client.reconnect(remote.device, remote)
+        client.refresh(remote.device)
+        remote.offline = true
+        client.upload(target, listOf(appearance()))
+        remote.offline = false
+        client.detach()
+        remote.clock += 1_000
+        client.reconnect(remote.device, remote)
+        assertEquals(1, remote.changes.size)
+    }
+
+    @Test fun durableQueueLookupRejectsAmbiguousAccountsAndStrayFiles() {
+        val saved = Binding(UUID.randomUUID(), UUID.randomUUID())
+        val file = "${saved.account}.${saved.device}.appearance"
+        assertEquals(saved, savedBinding(saved.device, listOf("$file.bak")))
+        assertEquals(saved, savedBinding(saved.device, listOf(file, "$file.bak")))
+        assertNull(savedBinding(UUID.randomUUID(), listOf(file)))
+        assertNull(savedBinding(saved.device, listOf("$file.new", "$file.bak.bak", file + "unknown")))
+        assertNull(savedBinding(saved.device, listOf(file, "${UUID.randomUUID()}.${saved.device}.scenes")))
+    }
+
+    @Test fun fullDailyMeterStillPermitsReceiptRecoveryUntilThisIdIsRefused() = runBlocking {
+        val remote = Panel()
+        val body = remote.pending()
+        remote.dailyWrites = JSONObject().put("used", 3).put("limit", 3).put("resetAtMs", DAY_MS)
+        remote.clock += 1_000
+        remote.mutation = { SyncReply(429, retryAfterMs = DAY_MS) }
+        val client = remote.client()
+        client.reconnect(remote.device, remote)
+        assertEquals(listOf(body, body), remote.changes.map { it.toString() })
+        val visits = remote.visits
+        assertNull(client.reconnect(remote.device, remote))
+        assertEquals(visits, remote.visits)
+        val blocked = client.refresh(remote.device).category()
+        assertTrue(blocked.blocked)
+        assertEquals(DAY_MS, blocked.retryAt)
+    }
+
+    private suspend fun Panel.pending(): String {
+        val client = connected()
+        mutation = { throw IOException() }
+        assertEquals(1, client.upload(target, listOf(appearance())).category().pending)
+        client.detach()
+        mutation = { ack(7) }
+        return changes.single().toString()
+    }
+
+    @Test fun reconnectWaitsForBackoffThenRetriesTheExactSavedUploadOnce() = runBlocking {
+        val remote = Panel()
+        val body = remote.pending()
+        val calls = remote.visits
+        val client = remote.client()
+        assertEquals(1_000L, client.reconnect(remote.device, remote))
+        assertEquals(calls, remote.visits)
+        remote.clock += 1_000
+        assertNull(client.reconnect(remote.device, remote))
+        assertEquals(listOf(body, body), remote.changes.map { it.toString() })
+        val completed = remote.visits
+        assertNull(client.reconnect(remote.device, remote))
+        assertEquals(completed, remote.visits)
+        // A reconnect must not leave an interactive session open.
+        assertNull(client.upload(target, listOf(appearance(Theme.Modern))).accountId)
+        assertEquals(0, client.refresh(remote.device).category().pending)
+    }
+
+    @Test fun reconnectNeverResumesConsentOrErasureOrInterruptsTheBackupPage() = runBlocking {
+        val remote = Panel()
+        val client = remote.connected()
+        remote.offline = true
+        client.upload(target, listOf(appearance()))
+        remote.offline = false
+        remote.clock += 1_000
+        client.reconnect(remote.device, remote)
+        assertTrue(remote.changes.isEmpty())
+        remote.offline = true
+        client.consent(target, false, erase = true)
+        client.detach()
+        remote.offline = false
+        remote.clock += 2_000
+        val calls = remote.visits
+        client.reconnect(remote.device, remote)
+        assertEquals(calls, remote.visits)
+        assertEquals(1, remote.consents.size)
+        assertTrue(client.refresh(remote.device).category().pendingConsent!!.erase)
+    }
+
+    @Test fun reconnectRequiresCurrentConsentDeviceAccountAndServiceAvailability() = runBlocking {
+        for (reason in listOf("expired", "account", "device", "withdrawn", "replaced", "paused")) {
+            val remote = Panel()
+            remote.pending()
+            remote.clock += 1_000
+            when (reason) {
+                "expired" -> remote.revoked = true
+                "account" -> remote.account = UUID.randomUUID()
+                "withdrawn" -> remote.enabled = false
+                "replaced" -> remote.version++
+                "paused" -> remote.paused = true
+            }
+            val id = if (reason == "device") UUID.randomUUID() else remote.device
+            remote.client().reconnect(id, remote)
+            assertEquals(reason, 1, remote.changes.size)
+        }
+    }
+
+    @Test fun reconnectStopsOnBlockedOrConflictingChangesAndPreservesLocalWork() = runBlocking {
+        val remote = Panel()
+        remote.pending()
+        remote.clock += 1_000
+        val binding = Binding(remote.account, remote.device)
+        val initial = Cache.read(target, remote.read(binding, target))
+        val conflict = RemoteRecord("default", 3, appearance().value, listOf(appearance(Theme.Modern).value))
+        for (cache in listOf(initial.copy(blocked = true), initial.copy(records = mapOf("default" to conflict)),
+            initial.copy(mutations = listOf(initial.mutations.single().snapshot().put("value", JSONObject.NULL))),
+            initial.copy(mutations = listOf(initial.mutations.single().snapshot().put("resolve", true))))) {
+            remote.write(binding, target, cache.encode())
+            val before = remote.visits
+            remote.client().reconnect(remote.device, remote)
+            assertEquals(before, remote.visits)
+            assertEquals(cache.encode(), remote.read(binding, target))
+        }
+    }
+
+    @Test fun interruptedReconnectDetachesWithoutStealingANewSession() = runBlocking {
+        val remote = Panel()
+        remote.pending()
+        remote.clock += 1_000
+        val client = remote.client()
+        val started = CompletableDeferred<Unit>()
+        remote.mutation = { started.complete(Unit); awaitCancellation() }
+        val retry = async { client.reconnect(remote.device, remote) }
+        withTimeout(5_000) { started.await() }
+        client.detach()
+        val next = withTimeout(5_000) { client.refresh(remote.device) }
+        retry.join()
+        assertEquals(1, next.category().pending)
+        assertEquals(remote.account, next.accountId)
+        assertEquals(2, remote.changes.size)
+    }
+
+    @Test fun reconnectDoesNotBypassTransientOrPermanentFailures() = runBlocking {
+        val remote = Panel()
+        remote.pending()
+        remote.clock += 1_000
+        val client = remote.client()
+        remote.mutation = { SyncReply(503) }
+        client.reconnect(remote.device, remote)
+        assertEquals(2_000L, client.reconnect(remote.device, remote))
+        remote.clock += 2_000
+        remote.mutation = { SyncReply(422) }
+        client.reconnect(remote.device, remote)
+        assertNull(client.reconnect(remote.device, remote))
+        assertEquals(3, remote.changes.size)
+        assertTrue(client.refresh(remote.device).category().blocked)
+    }
+
     @Test fun registrationAndLocalSelectionRequiredEvenForAnExistingRemoteGrant() = runBlocking {
         val remote = Panel()
         val sync = remote.client()

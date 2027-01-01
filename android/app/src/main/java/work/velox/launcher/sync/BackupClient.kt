@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -31,6 +32,9 @@ private fun equivalent(left: Any?, right: Any?): Boolean = when {
 internal fun RemoteRecord.includes(value: JSONObject?) =
     equivalent(this.value, value) || alternatives.any { equivalent(it, value) }
 
+private fun Cache.resumable() = enabled && !blocked && pendingConsent == null && mutations.isNotEmpty() &&
+    mutations.none { it.flag("resolve") || it.isNull("value") } && records.values.none { it.alternatives.isNotEmpty() }
+
 private class Failure(val code: Int, val note: String, val resetAtMs: Long? = null) : Exception(note)
 private class Session(val binding: Binding, val cache: MutableMap<Category, Cache>) {
     var used = 0L
@@ -51,12 +55,21 @@ class BackupClient internal constructor(
         this(AndroidBackupStore(context.applicationContext, owner), api)
 
     companion object {
+        // A replacement cockpit may open before the outgoing driver's local
+        // withdrawal finishes. Serialize both clients and profile removal.
+        private val lock = Mutex()
+        // If storage went read-only, keep the local discard pending across
+        // cockpit replacements. Reopen the category only after it succeeds.
+        private val pendingDiscards = mutableSetOf<Pair<Binding, Category>>()
+
         suspend fun clearProfile(context: Context, owner: String): Boolean = withContext(Dispatchers.IO) {
-            try { AndroidBackupStore(context, owner).clear() } catch (_: Exception) { false }
+            lock.withLock {
+                try { AndroidBackupStore(context, owner).clear() } catch (_: Exception) { false }
+            }
         }
     }
 
-    private val lock = Mutex()
+    private var idleDevice: UUID? = null
     private val generation = AtomicLong()
     @Volatile private var session: Session? = null
     @Volatile private var inFlight: Job? = null
@@ -71,7 +84,16 @@ class BackupClient internal constructor(
         session = null
     }
 
-    private inner class Work(private val epoch: Long) {
+    private fun open(binding: Binding) = Session(binding, Category.entries.associateWith {
+        val key = binding to it
+        if (key in pendingDiscards) {
+            store.discard(binding, it)
+            pendingDiscards.remove(key)
+        }
+        Cache.read(it, store.read(binding, it))
+    }.toMutableMap())
+
+    private inner class Work(private val epoch: Long, private val transport: SyncTransport = api) {
         var loaded: Category? = null
 
         private suspend fun checkActive() {
@@ -85,7 +107,7 @@ class BackupClient internal constructor(
                 coroutineScope {
                     val call = async(start = CoroutineStart.LAZY) {
                         checkActive()
-                        api.request(device, path, body?.snapshot())
+                        transport.request(device, path, body?.snapshot())
                     }
                     inFlight = call
                     try { call.await() } finally { inFlight = null }
@@ -120,6 +142,7 @@ class BackupClient internal constructor(
             checkActive()
             if (s.cache[category] == next) return
             try {
+                idleDevice = null
                 store.write(s.binding, category, next.encode())
             } catch (_: Exception) {
                 session = null
@@ -137,9 +160,7 @@ class BackupClient internal constructor(
                 session = null
                 throw Failure(401, "Account changed. Reopen backup for this driver.")
             }
-            val s = expected ?: Session(binding, Category.entries.associateWith {
-                Cache.read(it, store.read(binding, it))
-            }.toMutableMap())
+            val s = expected ?: open(binding)
             val flags = info.getJSONObject("categories")
             s.used = info.count("usedBytes")
             s.limit = info.count("limitBytes")
@@ -261,14 +282,19 @@ class BackupClient internal constructor(
             if (cache.mutations.isEmpty()) return "No pending changes."
             deferRetry(s, cache)?.let { return it }
             discover(s.binding.device, s)
+            return sendPending(s, category, automatic = false)
+        }
+
+        suspend fun sendPending(s: Session, category: Category, automatic: Boolean): String {
             while (true) {
                 val current = selected(s, category)
+                if (automatic && !current.resumable()) break
                 val body = current.mutations.firstOrNull() ?: break
                 val id = body.text("recordId")
                 val reply = try {
                     request(s.binding.device, "sync", body)
                 } catch (failure: Failure) {
-                    if (failure.code == 409) {
+                    if (!automatic && failure.code == 409) {
                         pages(s, category)
                         val latest = selected(s, category)
                         val record = latest.records[id]
@@ -294,6 +320,7 @@ class BackupClient internal constructor(
                             blocked = false, failures = 0, retryAt = 0))
                     }
                     "conflict" -> {
+                        if (automatic) throw Failure(409, "Review cloud copies before continuing.")
                         pages(s, category)
                         val latest = selected(s, category)
                         require((latest.records[id]?.revision ?: 0) >= revision)
@@ -316,7 +343,7 @@ class BackupClient internal constructor(
                 if (dailyBlock(s, cache) != null) return
                 val transient = error.code == 429 || error.code >= 500
                 val attempts = if (transient) (cache.failures + 1).coerceAtMost(8) else 0
-                save(s, category, cache.copy(blocked = !transient || error.code == 429, failures = attempts,
+                save(s, category, cache.copy(blocked = cache.blocked || !transient || error.code == 429, failures = attempts,
                     retryAt = error.resetAtMs ?: if (transient) clock() + (1000L shl (attempts - 1)) else 0))
             }
         }
@@ -356,6 +383,49 @@ class BackupClient internal constructor(
         }
     }
 
+    // A reconnect can only replay existing, reviewed uploads. Never create a new
+    // snapshot, resolve conflicts or repeat a permission change in the background.
+    internal suspend fun reconnect(deviceId: UUID, transport: SyncTransport): Long? {
+        val epoch = generation.get()
+        return withContext(Dispatchers.IO) {
+            lock.withLock {
+                if (epoch != generation.get() || session != null || idleDevice == deviceId)
+                    return@withLock null
+                val binding = store.binding(deviceId) ?: return@withLock null
+                val saved = open(binding)
+                val pending = saved.cache.filterValues { it.resumable() }
+                if (pending.isEmpty()) {
+                    // Skip large private journals on later network changes until a local write.
+                    idleDevice = deviceId
+                    return@withLock null
+                }
+                // One cancellable wakeup for the whole queue. Don't hold the lock while waiting.
+                val now = clock()
+                val wait = pending.values.map { it.retryAt - now }.filter { it in 1L..128_000L }.maxOrNull()
+                if (wait != null) return@withLock wait
+                val work = Work(epoch, transport)
+                try {
+                    work.discover(deviceId, saved)
+                    if (saved.paused) return@withLock null
+                    for (category in pending.keys) {
+                        if (!saved.cache.getValue(category).resumable()) continue
+                        try {
+                            work.sendPending(saved, category, automatic = true)
+                        } catch (failure: Failure) {
+                            if (session === saved) work.failed(saved, category, failure)
+                            break
+                        }
+                    }
+                } catch (_: Failure) {
+                    // Discovery failed or the registration changed. No write is authorized.
+                } finally {
+                    session = null
+                }
+                null
+            }
+        }
+    }
+
     suspend fun refresh(deviceId: UUID): BackupState {
         if (session?.binding?.device != deviceId) detach()
         return run(null) { previous ->
@@ -365,7 +435,36 @@ class BackupClient internal constructor(
     }
 
     suspend fun consent(category: Category, enabled: Boolean, erase: Boolean = false): BackupState {
-        if (!enabled) interrupt()
+        if (!enabled) {
+            val current = session ?: return BackupState(message = "Link this driver first.")
+            interrupt()
+            val epoch = generation.get()
+            // Queue this local stop on the mutex before yielding to the UI. Leaving
+            // the page can cancel the server request, never the local withdrawal.
+            val saved = withContext(NonCancellable) {
+                lock.withLock {
+                    val next = Cache(version = current.cache.getValue(category).version,
+                        pendingConsent = ConsentChange(false, erase))
+                    withContext(Dispatchers.IO) {
+                        try {
+                            store.write(current.binding, category, next.encode())
+                            current.cache[category] = next
+                            true
+                        } catch (_: Exception) {
+                            // The user explicitly discarded this category. A failed
+                            // protected write must not leave its old uploads eligible.
+                            session = null
+                            try { store.discard(current.binding, category) }
+                            catch (_: Exception) { pendingDiscards.add(current.binding to category) }
+                            false
+                        }
+                    }
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            if (!saved) return BackupState(message = "Could not save this stop. Check private storage and review cloud permissions.")
+            if (epoch != generation.get() || session !== current) return BackupState(message = "Backup stopped.")
+        }
         return run(category) { s -> if (s == null) "Link this driver first." else choose(s, category, enabled, erase) }
     }
 

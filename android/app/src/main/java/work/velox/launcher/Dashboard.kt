@@ -39,6 +39,8 @@ import work.velox.launcher.scenes.DriveActions
 import work.velox.launcher.media.MusicPage
 import work.velox.launcher.voice.LiquidMetal
 import work.velox.launcher.voice.OrbFrame
+import work.velox.launcher.sync.retryWindow
+import work.velox.launcher.sync.watchConnections
 import work.velox.launcher.voice.rememberVoiceOrb
 
 @Composable
@@ -51,6 +53,13 @@ fun Dashboard(
     pickDiagnosticExport: () -> Unit = {}
 ) {
     val pickSpeech = work.velox.launcher.voice.rememberSpeechPicker(cockpit)
+    val client = cockpit.backups
+    val link = cockpit.backupLink
+    if (client != null && link != null && s.retryWindow() && !cockpit.drivers.busy) {
+        LaunchedEffect(cockpit) {
+            client.watchConnections(cockpit.getApplication(), link, cockpit::retryAllowed)
+        }
+    }
     val scheme = s.layout.appearance.scheme()
     val window = androidx.activity.compose.LocalActivity.current?.window
     if (window != null && (cockpit.appReview != null || s.page == Page.Settings)) {
