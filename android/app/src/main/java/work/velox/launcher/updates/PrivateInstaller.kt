@@ -33,37 +33,45 @@ internal class PrivateInstaller(
 
     // An OEM can dismiss Android's confirmation without delivering an abort.
     // Only consider the session ID persisted by this installer.
-    fun reconcile() {
+    fun reconcile(): Int? {
+        // While copying, this process still owns the session and its cleanup.
+        if (!waiting.value) return null
         val id = prefs.getInt("session", -1)
-        if (id < 0) return
-        val info = try { installer.getSessionInfo(id) } catch (_: RuntimeException) { return }
+        if (id < 0) return null
+        val info = try { installer.getSessionInfo(id) } catch (_: RuntimeException) { return null }
         if (info == null || info.installerPackageName != app.packageName ||
             info.appPackageName?.let { it != app.packageName } == true) {
             finished("Android closed the installation. Check for updates again.")
+            return null
         }
+        return id
     }
 
     fun cancelPending(allowed: () -> Boolean) {
         if (!waiting.value || !allowed()) return
-        reconcile()
-        val id = prefs.getInt("session", -1)
-        if (id < 0 || !allowed()) return
-        try {
-            installer.abandonSession(id)
-            finished("Installation cancelled.")
-        } catch (_: RuntimeException) {
-            reconcile()
-            if (busy) report("Android is finalizing this installation. Check again shortly.")
-        }
+        val id = reconcile() ?: return
+        if (allowed()) abandon(id, "Installation cancelled.")
     }
 
-    private fun finished(message: String, success: Boolean = false) {
+    private fun abandon(id: Int, message: String? = null) {
+        try {
+            installer.abandonSession(id)
+        } catch (_: RuntimeException) {
+            waiting.value = true
+            reconcile()
+            if (busy) report("Android could not cancel the installation. Check again shortly.")
+            return
+        }
+        finished(message)
+    }
+
+    private fun finished(message: String?, success: Boolean = false) {
         val editor = prefs.edit().remove("session")
         if (!success) editor.remove("submittedVersion")
         editor.apply()
         waiting.value = false
         submitting.value = false
-        report(message)
+        message?.let(report)
     }
 
     suspend fun submit(offer: UpdateOffer, allowed: () -> Boolean) {
@@ -91,6 +99,10 @@ internal class PrivateInstaller(
                     params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
                 }
                 id = installer.createSession(params)
+                // Persist ownership before the long copy. This is not approval to install.
+                if (!prefs.edit().putInt("session", id).remove("submittedVersion").commit()) {
+                    throw IOException("Could not save installer session")
+                }
                 installer.openSession(id).use { session ->
                     session.openWrite("base.apk", 0, offer.apkSizeBytes).use { target ->
                         require(file.verifiedCopy(offer) { bytes, count ->
@@ -109,12 +121,14 @@ internal class PrivateInstaller(
                     val callback = PendingIntent.getBroadcast(
                         app, id, target, PendingIntent.FLAG_UPDATE_CURRENT or mutable
                     )
+                    if (!prefs.edit().putLong("submittedVersion", offer.versionCode).commit()) {
+                        throw IOException("Could not save installer version")
+                    }
                     withContext(Dispatchers.Main.immediate) commit@{
                         if (!allowed()) {
                             report("Reopen Updates to confirm installation.")
                             return@commit
                         }
-                        prefs.edit().putInt("session", id).putLong("submittedVersion", offer.versionCode).apply()
                         session.commit(callback.intentSender)
                         submitted = true
                         waiting.value = true
@@ -131,9 +145,7 @@ internal class PrivateInstaller(
             report("Android could not accept the package. Check again.")
         } finally {
             if (!submitted) {
-                if (id >= 0) abandon(id)
-                if (prefs.getInt("session", -1) == id) prefs.edit().remove("session").remove("submittedVersion").apply()
-                submitting.value = false
+                if (id >= 0) abandon(id) else submitting.value = false
             }
         }
     }
@@ -141,14 +153,13 @@ internal class PrivateInstaller(
     @Suppress("DEPRECATION")
     fun receive(intent: Intent) {
         val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
-        if (id < 0 || id != prefs.getInt("session", -1) || intent.action != action) return
+        if (!waiting.value || id < 0 || id != prefs.getInt("session", -1) || intent.action != action) return
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val message = when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val request = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 if (request != null && confirm?.invoke(request) == true) return
-                abandon(id)
-                "Approval deferred. Return to Settings to retry."
+                return abandon(id, "Approval deferred. Return to Settings to retry.")
             }
             PackageInstaller.STATUS_SUCCESS -> "Android finished. Check the installed version on restart."
             PackageInstaller.STATUS_FAILURE_ABORTED -> "Installation cancelled."
@@ -157,14 +168,6 @@ internal class PrivateInstaller(
             else -> "Android declined the update. Check permissions and retry."
         }
         finished(message, status == PackageInstaller.STATUS_SUCCESS)
-    }
-
-    private fun abandon(id: Int) {
-        try {
-            installer.abandonSession(id)
-        } catch (_: RuntimeException) {
-            // A committed or expired system session may already be outside the app's control.
-        }
     }
 }
 
