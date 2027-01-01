@@ -8,6 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 import cold_home
@@ -376,9 +377,14 @@ class SmokeTests(unittest.TestCase):
         })
         return self.enterContext(patch.object(device, "run", side_effect=boot))
 
-    def cold_ui(self, count=1, duration="2s18ms"):
-        buttons = "".join(f'<node package="{smoke.PACKAGE}" content-desc="{name}" clickable="true" '
-                          f'enabled="true" bounds="[{i*100},500][{i*100+80},580]"/>' for i, name in enumerate(self.dock))
+    def cold_ui(self, count=1, duration="2s18ms", nested=False):
+        def button(i, name):
+            attrs = f'package="{smoke.PACKAGE}" enabled="true" bounds="[{i*100},500][{i*100+80},580]"'
+            if nested:
+                return (f'<node {attrs} clickable="true">'
+                        f'<node {attrs} clickable="false" content-desc="{name}"/></node>')
+            return f'<node {attrs} content-desc="{name}" clickable="true"/>'
+        buttons = "".join(button(i, name) for i, name in enumerate(self.dock))
         def screen(*labels):
             nodes = "".join(f'<node package="{smoke.PACKAGE}" text="{label}" enabled="true" '
                             'bounds="[50,10][110,70]"/>' for label in labels)
@@ -390,6 +396,31 @@ class SmokeTests(unittest.TestCase):
             "shell -tt uiautomator dump /dev/tty": [drive, drive, screen("Done", "Drivers"), drive] * count,
             "shell input tap 80 40": "",
         })
+
+    def test_cold_home_accepts_dock_labels_inside_matching_compose_buttons(self):
+        self.owned_35()
+        self.cold_ui(nested=True)
+        self.assertTrue(self.check("--api", "35", "--measure-cold-home")["home_interaction_checked"])
+
+    def test_cold_home_rejects_unavailable_or_ambiguous_nested_dock_actions(self):
+        self.cold_ui(nested=True)
+        dump = self.replies["shell -tt uiautomator dump /dev/tty"][0]
+        for target, field, bad in [("button", "enabled", "false"), ("button", "clickable", "false"),
+                                   ("button", "bounds", "[1,500][80,580]"), ("button", "package", "other.package"),
+                                   ("label", "enabled", "false"), ("label", "content-desc", "Home")]:
+            root = ElementTree.fromstring(dump)
+            button = root.find("./node[node]")
+            (button if target == "button" else button[0]).set(field, bad)
+            nodes = smoke.retention.controls(ElementTree.tostring(root, encoding="unicode"), smoke.PACKAGE)
+            with self.subTest(target=target, field=field), self.assertRaisesRegex(RuntimeError, "dock"):
+                smoke.retention.dock_centers(nodes)
+
+    def test_dock_actions_must_have_distinct_centers(self):
+        self.cold_ui()
+        dump = self.replies["shell -tt uiautomator dump /dev/tty"][0]
+        dock = dump.replace("[0,500][80,580]", "[100,500][180,580]")
+        with self.assertRaisesRegex(RuntimeError, "Shared dock"):
+            smoke.retention.dock_centers(smoke.retention.controls(dock, smoke.PACKAGE))
 
     def test_cold_home_measures_verified_install_and_checks_controls_on_owned_api35(self):
         run = self.owned_35()
@@ -594,6 +625,115 @@ class SmokeTests(unittest.TestCase):
                 with patch.object(smoke, "opening_control", return_value=("900", "32")):
                     smoke.check_opening_touch(query)
 
+    system_settings = "shell am start -W --user 0 -a android.settings.SETTINGS -p com.android.settings"
+    system_window = "mCurrentFocus=Window{f00 u0 com.android.settings/.Settings}"
+
+    def warm_trial(self):
+        self.replies[self.system_settings] = "Starting: Intent\nStatus: ok\nComplete"
+        self.replies["shell dumpsys window"] = [self.windows] * 3 + [self.system_window] + [self.windows] * 8
+        self.cold_ui()
+
+    def test_warm_return_requires_system_settings_and_an_interactive_original_window(self):
+        self.warm_trial()
+        result = self.check("--check-warm-return")
+        self.assertTrue(result["warm_return_checked"])
+        self.assertFalse(result["warm_opening_replay_checked"])
+        self.assertNotIn("home_ms", result)
+        self.assertNotIn("2345", json.dumps(result))
+        launches = [c for c in self.commands if c.startswith("shell am start")]
+        self.assertEqual(launches, ["shell am start --user 0 -n " + smoke.COMPONENT, self.system_settings,
+                                    "shell am start --user 0 -n " + smoke.COMPONENT])
+        self.assertEqual(self.commands.count("shell input tap 80 40"), 2)
+
+    def test_warm_return_never_taps_when_departure_is_missing(self):
+        self.warm_trial()
+        self.replies["shell dumpsys window"][3] = self.windows
+        with patch.object(smoke.time, "sleep"), self.assertRaisesRegex(RuntimeError, "Android Settings"):
+            self.check("--check-warm-return")
+        self.assertFalse(any(c.startswith("shell input") for c in self.commands))
+
+    def test_warm_return_waits_for_settings_focus_after_activity_manager_reports_success(self):
+        self.warm_trial()
+        self.replies["shell dumpsys window"][3:3] = [self.windows, "mCurrentFocus=null"]
+        with patch.object(smoke.time, "sleep"):
+            result = self.check("--check-warm-return")
+        self.assertTrue(result["warm_return_checked"])
+        self.assertEqual(self.commands.count(self.system_settings), 1)
+
+    def test_warm_return_rejects_process_replacement_behind_settings(self):
+        self.warm_trial()
+        self.replies["shell pidof " + smoke.PACKAGE] = ["2345", "2345", "5678"]
+        with self.assertRaisesRegex(RuntimeError, "process"):
+            self.check("--check-warm-return")
+        self.assertFalse(any(c.startswith("shell input") for c in self.commands))
+
+    def test_warm_return_rejects_another_window_before_input(self):
+        self.warm_trial()
+        windows = self.replies["shell dumpsys window"]
+        windows[4:] = [self.windows.replace("123a", "223b")] * 8
+        with self.assertRaisesRegex(RuntimeError, "window"):
+            self.check("--check-warm-return")
+        self.assertFalse(any(c.startswith("shell input") for c in self.commands))
+
+    def test_warm_return_is_separate_from_upgrades_and_cold_timing(self):
+        for other in ("--upgrade", "--measure-cold-home"):
+            with self.subTest(other=other), self.assertRaisesRegex(RuntimeError, "Warm return"):
+                self.check("--check-warm-return", other)
+        self.assertFalse(self.commands)
+
+    def test_warm_return_rejects_an_android_settings_launch_error_before_any_tap(self):
+        self.warm_trial()
+        self.replies[self.system_settings] = "Starting: Intent\nStatus: timeout\nComplete"
+        with self.assertRaisesRegex(RuntimeError, "Android Settings"):
+            self.check("--check-warm-return")
+        self.assertFalse(any(c.startswith("shell input") for c in self.commands))
+
+    def test_warm_return_requires_the_original_activity_until_done(self):
+        self.warm_trial()
+        self.replies["shell dumpsys window"][8] = self.system_window
+        with self.assertRaisesRegex(RuntimeError, "window"):
+            self.check("--check-warm-return")
+        self.assertEqual(self.commands.count("shell input tap 80 40"), 1)
+
+    def warm_opening(self, before="interrupted 437", after="interrupted 437"):
+        run = self.opening_trial()
+        self.replies[self.system_settings] = "Status: ok"
+        self.replies["shell dumpsys window"] = [self.windows] * 9 + [self.system_window] + [self.windows] * 9
+        self.replies["shell pidof " + smoke.PACKAGE].extend(["4567"] * 8)
+        self.replies[self.opening_dump].extend([self.marker(before), self.marker(after)])
+        ui = "shell -tt uiautomator dump /dev/tty"
+        drive, settings, _ = self.replies[ui]
+        self.replies[ui].extend([drive, drive, settings, drive])
+        return run
+
+    def test_return_after_opening_touch_rejects_a_replayed_sweep(self):
+        run = self.warm_opening(after="replay")
+        with self.assertRaisesRegex(RuntimeError, "replay"):
+            self.check("--api", "35", "--check-opening-touch", "--check-warm-return")
+        self.assertEqual(run.call_args.args[0][0], "stop")
+
+    def test_warm_return_requires_the_same_interruption_that_was_measured(self):
+        self.warm_opening(before="interrupted 438", after="interrupted 438")
+        with self.assertRaisesRegex(RuntimeError, "interruption"):
+            self.check("--api", "35", "--check-opening-touch", "--check-warm-return")
+        self.assertNotIn(self.system_settings, self.commands)
+
+    def test_combined_warm_return_checks_the_marker_and_stops_the_guest(self):
+        run = self.warm_opening()
+        result = self.check("--api", "35", "--check-opening-touch", "--check-warm-return")
+        self.assertTrue(result["warm_return_checked"])
+        self.assertTrue(result["warm_opening_replay_checked"])
+        self.assertEqual(result["opening_touch_ms"], 437)
+        self.assertEqual(run.call_args.args[0][0], "stop")
+
+    def test_combined_warm_return_never_taps_on_an_unrelated_activity(self):
+        self.warm_opening()
+        self.replies["shell dumpsys window"][13] = self.windows.replace("42ab", "5abc")
+        with self.assertRaisesRegex(RuntimeError, "focus"):
+            self.check("--api", "35", "--check-opening-touch", "--check-warm-return")
+        self.assertEqual(self.commands.count(self.drive_tap), 1)
+        self.assertEqual(self.commands.count(self.done_tap), 1)
+
     def test_cold_launch_rejects_old_or_ambiguous_evidence(self):
         old = Mock(return_value=self.drawn + "980ms")
         with self.assertRaisesRegex(RuntimeError, "old"):
@@ -615,8 +755,8 @@ class SmokeTests(unittest.TestCase):
 
     def test_cold_home_reports_thresholds_and_requires_interaction(self):
         with patch("retention.Cockpit") as ui:
-            nodes = [{"content-desc": name, "enabled": "true", "clickable": "true", "bounds": "[10,10][90,90]"}
-                     for name in self.dock]
+            nodes = [ElementTree.Element("node", {"content-desc": name, "enabled": "true",
+                     "clickable": "true", "bounds": f"[{i*100},10][{i*100+80},90]"}) for i, name in enumerate(self.dock)]
             ui.return_value.read.return_value = nodes
             for duration, target, limit in [("899ms", True, True), ("2s0ms", True, True),
                                             ("4s0ms", False, True), ("4s1ms", False, False)]:
@@ -628,6 +768,6 @@ class SmokeTests(unittest.TestCase):
             ui.return_value.tap.side_effect = RuntimeError("Settings unavailable")
             with self.assertRaisesRegex(RuntimeError, "Settings unavailable"):
                 smoke.confirm_home(Mock(return_value=good), 801)
-            nodes[0]["clickable"] = "false"
+            nodes[0].set("clickable", "false")
             with self.assertRaisesRegex(RuntimeError, "dock"):
                 smoke.confirm_home(Mock(return_value=good), 801)

@@ -47,6 +47,8 @@ The [ten-launch lab run](../../tools/lab/README.md#repeat-ten-cold-launches) rec
 
 Run the [first-tap check](../../tools/lab/README.md#interrupt-the-opening-with-the-first-tap) separately on a fresh accelerated guest. It checks that the touch reaches Settings during the sweep and the opening stays dismissed on return. Exclude the calibration launch and animation-relative event time from cold Home samples. Measure touch-to-feedback latency independently on the panel.
 
+The [warm return check](../../tools/lab/README.md#return-from-android-settings) verifies that VELOX can return from another app and accept input in the same process. Exclude these untimed trips to Android Settings from the ten measured wake cycles. Verify the 500 ms target from actual resume to the first responsive dashboard, including the protected-profile case.
+
 ## Proposed reproducible test method
 
 1. Use an optimized release build with baseline profiles. Record hardware, firmware, available memory, storage, power, temperature, light mode, driver side, theme, graphics tier, permissions and dataset editions. Include a 2 GB physical panel and a higher-capability comparison.

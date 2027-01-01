@@ -153,14 +153,7 @@ def confirm_home(query, first_frame):
     require(home >= first_frame, "Fully drawn time precedes the first frame")
 
     cockpit = retention.Cockpit(query, PACKAGE, focused)
-    nodes = cockpit.read("Settings", "Apps")
-    mute = "Unmute media" if any(n.get("content-desc") == "Unmute media" for n in nodes) else "Mute media"
-    for label in ("Home", "Maps", "Voice command", "Raise media volume", "Lower media volume",
-                  mute, "Play media", "Next track"):
-        buttons = [n for n in nodes if n.get("content-desc") == label]
-        require(len(buttons) == 1 and buttons[0].get("enabled") == buttons[0].get("clickable") == "true",
-                "Missing or unavailable dock action: " + label)
-        retention.center(buttons[0])
+    retention.dock_centers(cockpit.read("Settings", "Apps"))
     cockpit.tap("Settings", "Apps")
     cockpit.tap("Done", "Drivers")
     cockpit.read("Settings", "Apps")
@@ -169,18 +162,29 @@ def confirm_home(query, first_frame):
                 within_4s_limit=home <= 4000, home_interaction_checked=True)
 
 
-def opening_window(query, activity=None):
+def preview_window(windows):
     # No keyboard exception here. A coordinate tap requires the actual preview window.
-    windows = query("shell", "dumpsys", "window", timeout=10)
     current = re.findall(r"^\s*mCurrentFocus=(.*)$", windows, re.M)
-    apps = re.findall(r"^\s*mFocusedApp=(.*)$", windows, re.M)
-    component = re.escape(COMPONENT)
-    require(len(current) == len(apps) == 1 and
-            re.fullmatch(r"Window\{[0-9a-f]+ u0 " + component + r"\}", current[0]),
+    require(len(current) == 1 and
+            re.fullmatch(r"Window\{[0-9a-f]+ u0 " + re.escape(COMPONENT) + r"\}", current[0]),
             "Expected a unique foreground preview window")
-    app = re.fullmatch(r"ActivityRecord\{([0-9a-f]+) u0 " + component + r" t[0-9]+\}", apps[0])
-    require(app and (activity is None or app[1] == activity), "Unexpected focused preview window")
     return current[0]
+
+
+def focused_activity(windows):
+    apps = re.findall(r"^\s*mFocusedApp=(.*)$", windows, re.M)
+    require(len(apps) == 1, "Expected a unique focused activity")
+    app = re.fullmatch(r"ActivityRecord\{([0-9a-f]+) u0 " + re.escape(COMPONENT) + r" t[0-9]+\}", apps[0])
+    require(app, "Missing focused preview activity")
+    return app[1]
+
+
+def opening_window(query, activity=None):
+    windows = query("shell", "dumpsys", "window", timeout=10)
+    current = preview_window(windows)
+    record = focused_activity(windows)
+    require(activity is None or record == activity, "Unexpected focused preview window")
+    return current
 
 
 def opening_state(query, pid):
@@ -248,6 +252,59 @@ def check_opening_touch(query):
     return dict(opening_touch_ms=int(touch[1]), opening_interruption_checked=True)
 
 
+def start_preview(query):
+    started = query("shell", "am", "start", "--user", "0", "-n", COMPONENT, timeout=120)
+    require("Starting:" in started and "Error:" not in started, "Could not start the preview")
+
+
+def warm_return(query, opening_touch_ms):
+    # Switch away without selecting a new Home, changing a system setting or
+    # simulating ignition. Do not send any input to the Android Settings window.
+    pid = query("shell", "pidof", PACKAGE)
+    require(re.fullmatch("[1-9][0-9]*", pid), "Expected a single preview process")
+    prior = opening_state(query, pid) if opening_touch_ms is not None else None
+    if prior:
+        require(prior[1] == f"interrupted {opening_touch_ms}", "Opening interruption changed before departure")
+    first = query("shell", "dumpsys", "window", timeout=90)
+    window = preview_window(first)
+    if prior:
+        require(focused_activity(first) == prior[0], "Unexpected focused activity before departure")
+
+    def original(windows):
+        return preview_window(windows) == window and (not prior or focused_activity(windows) == prior[0])
+
+    cockpit = retention.Cockpit(query, PACKAGE, original)
+    cockpit.read("Settings", "Apps")
+    started = query("shell", "am", "start", "-W", "--user", "0", "-a", "android.settings.SETTINGS",
+                    "-p", "com.android.settings", timeout=180)
+    require(re.findall("^Status: (.*)$", started, re.M) == ["ok"], "Could not open Android Settings")
+    # Activity Manager can return success before Window Manager has switched focus.
+    for attempt in range(6):
+        if attempt:
+            time.sleep(1)
+        windows = query("shell", "dumpsys", "window", timeout=90)
+        current = re.findall(r"^\s*mCurrentFocus=(.*)$", windows, re.M)
+        require(len(current) <= 1, "Ambiguous focus while opening Android Settings")
+        if current and re.fullmatch(r"Window\{[0-9a-f]+ u0 com\.android\.settings/[.a-zA-Z0-9_$]+\}", current[0]):
+            break
+    else:
+        raise RuntimeError("Android Settings did not take focus")
+    require(query("shell", "pidof", PACKAGE) == pid, "Preview process changed in the background")
+    start_preview(query)
+    frames = await_render(query)
+    require(query("shell", "pidof", PACKAGE) == pid, "Preview process changed on return")
+    require(original(query("shell", "dumpsys", "window", timeout=90)), "Preview window changed on return")
+    cockpit.tap("Settings", "Apps")
+    cockpit.tap("Done", "Drivers")
+    cockpit.read("Settings", "Apps")
+    require(query("shell", "pidof", PACKAGE) == pid and
+            original(query("shell", "dumpsys", "window", timeout=90)),
+            "Preview changed during interaction")
+    if prior:
+        require(opening_state(query, pid) == prior, "Opening replayed or activity changed on return")
+    return frames
+
+
 def exercise(args, folder, code, baseline_sha256):
     guest, name, state = device.attach(args.api, args.port)
     require(not (args.measure_cold_home or args.check_opening_touch) or state["acceleration"] == "hardware",
@@ -292,8 +349,7 @@ def exercise(args, folder, code, baseline_sha256):
     if args.measure_cold_home:
         initial = cold_launch(query)
     else:
-        started = query("shell", "am", "start", "--user", "0", "-n", COMPONENT, timeout=120)
-        require("Starting:" in started and "Error:" not in started, "Could not start the preview")
+        start_preview(query)
     frames = await_render(query)
     check_guest_health(query)
     if args.measure_cold_home:
@@ -306,6 +362,10 @@ def exercise(args, folder, code, baseline_sha256):
         report.update(check_opening_touch(query))
         frames = await_render(query)
         check_guest_health(query)
+    if args.check_warm_return:
+        frames = warm_return(query, report.get("opening_touch_ms"))
+        check_guest_health(query)
+        report.update(warm_return_checked=True, warm_opening_replay_checked=args.check_opening_touch)
     if args.check_retention:
         cockpit.restore()
         check_guest_health(query)
@@ -330,12 +390,16 @@ def trial(argv, *, baseline_sha256=None):
     parser.add_argument("--upgrade", action="store_true", help="replace an older lab preview in place")
     parser.add_argument("--check-retention", action="store_true",
                         help="create a synthetic driver in a fresh lab preview and verify its appearance after upgrade")
+    parser.add_argument("--check-warm-return", action="store_true",
+                        help="open Android Settings and verify the original cockpit resumes and accepts input")
     cold = parser.add_mutually_exclusive_group()
     cold.add_argument("--measure-cold-home", action="store_true",
                       help="start a fresh accelerated API 35 profile and time a clean Home launch")
     cold.add_argument("--check-opening-touch", action="store_true",
                       help="verify a Settings tap during the first sweep on a fresh accelerated API 35 guest")
     args = parser.parse_args(argv)
+    require(not args.check_warm_return or not (args.upgrade or args.measure_cold_home),
+            "Warm return requires a clean install separate from cold timing")
     fresh = args.measure_cold_home or args.check_opening_touch
     if fresh:
         require(args.api == 35 and not args.upgrade, "Cold Home requires --api 35 and a clean install")

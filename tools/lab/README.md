@@ -59,7 +59,7 @@ VELOX_AVD_HOME="$(mktemp -d)" python3 -B tools/lab/smoke.py --api 35 --measure-c
 
 This optional run creates a hardware-accelerated Android 15 lab guest, verifies a clean install and requests shutdown even on a failed check. It leaves the disk in the temporary directory. Existing profiles and upgrades are refused. The release gate is unchanged.
 
-`first_frame_ms` comes from Android’s cold `am start -W` TotalTime. `home_ms` measures from the same launch through the focused, resumed, unlocked Drive screen’s fully drawn marker. Keep both times separately. Old, ambiguous or missing evidence fails the run. The test checks all eight dock actions for accessible click targets and opens Settings and returns Home. This confirms interaction after launch. Input latency needs separate measurement.
+`first_frame_ms` comes from Android’s cold `am start -W` TotalTime. `home_ms` measures from the same launch through the focused, resumed, unlocked Drive screen’s fully drawn marker. Keep both times separately. Old, ambiguous or missing evidence fails the run. The test checks all eight dock actions for accessible click targets at distinct positions and opens Settings and returns Home. A label must be enabled and clickable or match the exact bounds of its enabled, clickable parent in the preview. This confirms interaction after launch. Input latency needs separate measurement.
 
 Keep all ten samples, including slow runs. The result flags `meets_2s_target` and `within_4s_limit` apply to Home at 2,000 and 4,000 ms inclusive. An overrun still returns timing data. Compare builds under fixed conditions and follow the [physical panel procedure](../../docs/quality/performance.md) before making performance claims.
 
@@ -92,6 +92,19 @@ VELOX_AVD_HOME="$(mktemp -d)" python3 -B tools/lab/smoke.py --api 35 --check-ope
 The first launch locates the enabled Settings control while UI Automator waits for idle. The lab force-stops only the freshly installed preview on its disposable guest, starts it cold in a new process and waits for a drawn meter sweep. It checks the focused window before tapping Settings once. The preview must handle that first touch during the sweep, cancel the opening, show Settings and return via Done without replaying the opening. A missed animation, changed activity, ambiguous control or late touch fails the check. Shutdown is requested even on failure.
 
 On success `opening_interruption_checked` is true. `opening_touch_ms` is the touch event's age relative to the start of the animation. It excludes earlier startup work and cannot measure input latency. The lab omits coordinates, raw dumps and process identifiers from the report. Run this separately from upgrades and `--measure-cold-home`. It leaves the release gate unchanged. Check physical response times and factory camera priority on the panel.
+
+## Return from Android Settings
+
+Start an empty disposable API 29 or 35 guest as described in [host setup](#prepare-the-host). Use a verified signed preview and the default English layout. Run this instead of the ordinary clean install, substituting the API and port of that guest.
+
+```sh
+python3 -B tools/lab/smoke.py --api 29 --port 5580 --check-warm-return \
+  --folder "$PREVIEW" --tag "$TAG"
+```
+
+The check verifies installation and the initial cockpit, opens Android Settings without changing anything, then explicitly brings VELOX to the foreground. It requires Android Settings to have taken focus, the preview process to have survived and the original window to return. It taps Settings in VELOX, closes it with Done and verifies the cockpit again. A successful report has `warm_return_checked` set to true. Stop the guest you started when finished. This diagnostic can run on software emulation. It does not measure latency, select a default Home or simulate ignition.
+
+To check for a replay of the opening on an accelerated API 35 host, add `--check-warm-return` to the [first-tap command](#interrupt-the-opening-with-the-first-tap) instead. That command manages its own fresh guest. The same interrupted sweep must still be recorded on the same activity after a round trip. Only this combination reports `warm_opening_replay_checked` as true. The standalone check works without the new diagnostic. Run cold timing and upgrades separately.
 
 ## Check a driver's settings across an upgrade
 

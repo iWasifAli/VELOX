@@ -33,6 +33,26 @@ def center(node):
     return str((left + right) // 2), str((top + bottom) // 2)
 
 
+def dock_centers(nodes):
+    # Compose can put the description on a child that covers the whole button.
+    parents = {child: node for node in nodes for child in node}
+    mute = "Unmute media" if any(n.get("content-desc") == "Unmute media" for n in nodes) else "Mute media"
+    positions = {}
+    for label in ("Home", "Maps", "Voice command", "Raise media volume", "Lower media volume",
+                  mute, "Play media", "Next track"):
+        matches = [n for n in nodes if n.get("content-desc") == label]
+        error = "Missing or unavailable dock action: " + label
+        require(len(matches) == 1 and matches[0].get("enabled") == "true", error)
+        node = matches[0]
+        if node.get("clickable") != "true":
+            button = parents.get(node)
+            require(button is not None and button.get("enabled") == button.get("clickable") == "true"
+                    and bounds(button) == bounds(node), error)
+        positions[label] = center(node)
+    require(len(set(positions.values())) == len(positions), "Shared dock action position")
+    return positions
+
+
 class Cockpit:
     def __init__(self, query, package, focused):
         self.query = query
