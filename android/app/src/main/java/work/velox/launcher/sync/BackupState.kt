@@ -37,7 +37,8 @@ class CategoryState(
     val records: List<RemoteRecord> = emptyList(),
     val retryAt: Long = 0,
     val localPending: List<Portable> = emptyList(),
-    val pendingConsent: ConsentChange? = null
+    val pendingConsent: ConsentChange? = null,
+    val automatic: Boolean = false
 ) {
     val conflicting get() = records.any { it.alternatives.isNotEmpty() }
 }
@@ -81,6 +82,11 @@ internal fun remote(category: Category, row: JSONObject): RemoteRecord {
     return RemoteRecord(id, revision, value, alternatives)
 }
 
+internal val Category.supportsAutomatic get() = this == Category.Appearance || this == Category.Controls
+
+// Latest unsent layout only. Once promoted to a mutation, its ID and value are immutable.
+internal data class SettingEdit(val baseRevision: Long, val value: JSONObject)
+
 internal data class Cache(
     val version: Long = 0,
     val enabled: Boolean = false,
@@ -90,16 +96,30 @@ internal data class Cache(
     val blocked: Boolean = false,
     val failures: Int = 0,
     val retryAt: Long = 0,
-    val pendingConsent: ConsentChange? = null
+    val pendingConsent: ConsentChange? = null,
+    val automatic: Boolean = false,
+    val edit: SettingEdit? = null
 ) {
-    fun view() = CategoryState(enabled, mutations.size, blocked, records.values.map { record ->
+    val pendingCount get() = mutations.size + if (edit == null) 0 else 1
+    fun pendingValues(recordId: String? = null) = buildList {
+        for (mutation in mutations) {
+            val id = mutation.text("recordId")
+            if (recordId == null || recordId == id) add(Portable(id, mutation.valueOrNull()?.snapshot()))
+        }
+        if (edit != null && (recordId == null || recordId == "default"))
+            add(Portable("default", edit.value.snapshot()))
+    }
+
+    fun view() = CategoryState(enabled, pendingCount, blocked, records.values.map { record ->
         RemoteRecord(record.id, record.revision, record.value?.snapshot(), record.alternatives.map { it?.snapshot() })
-    }, retryAt, mutations.map { Portable(it.text("recordId"), it.valueOrNull()?.snapshot()) }, pendingConsent)
+    }, retryAt, pendingValues(), pendingConsent, automatic)
 
     fun encode(): String = JSONObject().put("version", version).put("enabled", enabled)
         .put("cursor", cursor).put("records", JSONArray(records.values.map { it.encode() }))
         .put("mutations", JSONArray(mutations)).put("blocked", blocked).put("failures", failures)
-        .put("retryAt", retryAt).put("consent", pendingConsent?.let {
+        .put("automatic", automatic).put("edit", edit?.let {
+            JSONObject().put("baseRevision", it.baseRevision).put("value", it.value)
+        }).put("retryAt", retryAt).put("consent", pendingConsent?.let {
             JSONObject().put("enabled", it.enabled).put("erase", it.erase)
         }).toString()
 
@@ -128,8 +148,17 @@ internal data class Cache(
             val enabled = json.flag("enabled")
             require(enabled || (pending.isEmpty() && records.isEmpty()))
             require(consent == null || !enabled)
+            val automatic = json.has("automatic") && json.flag("automatic")
+            require(!automatic || enabled && category.supportsAutomatic)
+            val edit = if (json.has("edit")) json.getJSONObject("edit").let {
+                require(automatic)
+                val value = it.getJSONObject("value")
+                validate(category, "default", value)
+                SettingEdit(it.count("baseRevision"), value)
+            } else null
             return Cache(version, enabled, json.count("cursor"), records.associateBy { it.id },
-                pending, json.flag("blocked"), json.count("failures", 8).toInt(), json.count("retryAt"), consent)
+                pending, json.flag("blocked"), json.count("failures", 8).toInt(), json.count("retryAt"), consent,
+                automatic, edit)
         }
     }
 }

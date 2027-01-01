@@ -96,6 +96,12 @@ internal fun BackupPage(cockpit: Cockpit) {
         return
     }
     if (!cockpit.backupsAllowed()) return
+    // Starting this session detaches the previous client. Let existing local
+    // writes finish first so a quick trip here cannot cancel the latest edit.
+    if (cockpit.pendingLayoutSaves > 0) {
+        Text("Saving your settings…")
+        return
+    }
     val scope = rememberCoroutineScope()
     var operation by remember { mutableStateOf<Job?>(null) }
     var generation by remember { mutableIntStateOf(0) }
@@ -164,7 +170,7 @@ internal fun BackupPage(cockpit: Cockpit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text(selected?.label ?: "Cloud backup", style = MaterialTheme.typography.headlineSmall)
-            Text("Approved uploads may retry outside Cloud backup while this driver is unlocked and online. " +
+            Text("Approved uploads and automatic settings can sync while this driver is unlocked and online. " +
                 "Permission changes, deletions and conflicts need your review.")
             if (status.accountId != null) {
                 Text("Last storage check · ${status.usedBytes} of ${status.limitBytes} bytes used · ${status.freeBytes} free" +
@@ -204,7 +210,8 @@ internal fun BackupPage(cockpit: Cockpit) {
                 if (data.pendingConsent?.enabled == false) {
                     Text("${kind.label} · Off on this panel · Permission pending")
                 } else if (data.enabled || data.pendingConsent != null) {
-                    Text("${kind.label} · " + if (data.enabled) "${data.pending} pending" else "Permission pending")
+                    val mode = if (data.automatic) "Automatic · " else ""
+                    Text("${kind.label} · " + if (data.enabled) "$mode${data.pending} pending" else "Permission pending")
                     OutlinedButton(enabled = !busy, onClick = {
                         transfer(stop = true) { client.consent(kind, false) }
                     }) { Text("Turn off ${kind.label.lowercase()} and discard pending changes") }
@@ -228,6 +235,7 @@ internal fun BackupPage(cockpit: Cockpit) {
                     data.conflicting -> "Review versions"
                     data.blocked -> "Blocked"
                     data.pending > 0 -> "${data.pending} pending"
+                    data.automatic -> "Automatic"
                     data.enabled -> "On"
                     else -> "Off"
                 }
@@ -283,6 +291,19 @@ internal fun BackupPage(cockpit: Cockpit) {
                 } }) { Text(label) }
             }
             if (!data.enabled || data.pendingConsent != null) return@item
+            if (selected.supportsAutomatic) {
+                if (data.automatic) {
+                    Text("Automatic backup is on. Turn off this category to stop and clear its queue.")
+                } else {
+                    OutlinedButton(enabled = data.pending == 0 && !data.conflicting, onClick = {
+                        decision = Decision("Automatically back up future manual changes to ${selected.label.lowercase()}? " +
+                            selected.disclosure() + " Changes saved offline will upload when this driver is unlocked " +
+                            "and connected. Your current settings will not upload now.") {
+                            transfer { client.enableAutomatic(selected) }
+                        }
+                    }) { Text("Back up future changes automatically") }
+                }
+            }
             if (data.pending > 0) {
                 Text("${data.pending} changes waiting. Retry sends the saved changes shown below.")
                 Button(onClick = { transfer { client.retry(selected) } }) { Text("Retry pending changes") }
@@ -318,11 +339,12 @@ internal fun BackupPage(cockpit: Cockpit) {
                     (listOf(row.value) + row.alternatives).forEachIndexed { index, value ->
                         val summary = selected.preview(value)
                         OutlinedButton(onClick = {
-                            val unsent = data.localPending.firstOrNull { it.id == row.id && !row.includes(it.value) }
-                            val prompt = if (unsent == null) "Keep this version and discard its cloud alternatives? $summary"
+                            val unsent = data.localPending.filter { it.id == row.id && !row.includes(it.value) }
+                            val prompt = if (unsent.isEmpty()) "Keep this version and discard its cloud alternatives? $summary"
                             else "Keep this cloud version? $summary\n\nThis discards the other cloud versions " +
-                                "and removes the following unsent change from the backup queue. " +
-                                "Your data on this panel stays unchanged.\n\n${selected.preview(unsent.value)}"
+                                "and removes these pending changes from the backup queue. " +
+                                "Your data on this panel stays unchanged.\n\n" +
+                                unsent.joinToString("\n") { selected.preview(it.value) }
                             decision = Decision(prompt) {
                                 transfer { client.resolve(selected, row.id, index, row.revision, discardPending = unsent) }
                             }

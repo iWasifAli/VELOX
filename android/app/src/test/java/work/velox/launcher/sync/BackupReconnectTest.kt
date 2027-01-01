@@ -4,6 +4,8 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -13,9 +15,40 @@ import work.velox.launcher.Page
 import work.velox.launcher.Screen
 
 class BackupReconnectTest {
+    @Test fun savingAnEditWakesAnAlreadyConnectedPanelAndWaitsWhenOffline() = runBlocking {
+        val network = MutableStateFlow<Int?>(null)
+        val edits = MutableStateFlow(0L)
+        val calls = Channel<Long>(Channel.UNLIMITED)
+        val offline = Channel<Unit>(Channel.UNLIMITED)
+        val job = launch {
+            val events = network.withEdits(edits).onEach { if (it == null) offline.send(Unit) }
+            retryOnConnection(events) {
+                calls.send(edits.value)
+                null
+            }
+        }
+        withTimeout(5_000) {
+            offline.receive()
+            edits.value = 1
+            offline.receive()
+            assertTrue(calls.tryReceive().isFailure)
+            network.value = 1
+            assertEquals(1L, calls.receive())
+            edits.value = 2
+            assertEquals(2L, calls.receive())
+            job.cancelAndJoin()
+        }
+    }
+
     @Test fun lockCallsVoiceAndManualAccountWorkCloseTheWindow() {
         val ready = Screen(unlocked = true)
         assertTrue(ready.retryWindow())
+        assertTrue(ready.copy(page = Page.Backups).captureWindow())
+        assertFalse(ready.copy(page = Page.Backups, unlocked = false).captureWindow())
+        assertFalse(ready.copy(page = Page.Backups, audioBusy = true).captureWindow())
+        assertFalse(ready.copy(page = Page.Backups, listening = true).captureWindow())
+        for (page in listOf(Page.Account, Page.Profiles))
+            assertFalse(ready.copy(page = page).captureWindow())
         assertFalse(ready.copy(unlocked = false).retryWindow())
         assertFalse(ready.copy(listening = true).retryWindow())
         assertFalse(ready.copy(audioBusy = true).retryWindow())

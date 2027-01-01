@@ -13,6 +13,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -20,6 +21,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import work.velox.launcher.link.LinkFailure
 import work.velox.launcher.link.LinkProblem
+import work.velox.launcher.scenes.LayoutChange
 
 // Object key order can differ across Android, PostgreSQL and the JVM test runtime.
 private fun equivalent(left: Any?, right: Any?): Boolean = when {
@@ -34,7 +36,7 @@ private fun equivalent(left: Any?, right: Any?): Boolean = when {
 internal fun RemoteRecord.includes(value: JSONObject?) =
     equivalent(this.value, value) || alternatives.any { equivalent(it, value) }
 
-private fun Cache.resumable() = enabled && !blocked && pendingConsent == null && mutations.isNotEmpty() &&
+private fun Cache.resumable() = enabled && !blocked && pendingConsent == null && pendingCount > 0 &&
     mutations.none { it.flag("resolve") || it.isNull("value") } && records.values.none { it.alternatives.isNotEmpty() }
 
 private class Failure(val code: Int, val note: String, val resetAtMs: Long? = null) : Exception(note)
@@ -47,7 +49,8 @@ private class Session(val binding: Binding, val cache: MutableMap<Category, Cach
     fun view(message: String, loaded: Category?): BackupState {
         if (localOnly) return BackupState(deviceId = binding.device, message = message,
             categories = cache.mapValues { (_, c) ->
-                CategoryState(c.enabled, c.mutations.size, c.blocked, pendingConsent = c.pendingConsent)
+                CategoryState(c.enabled, c.pendingCount, c.blocked, pendingConsent = c.pendingConsent,
+                    automatic = c.automatic)
             })
         return BackupState(binding.account, binding.device, used, limit, paused,
             cache.mapValues { it.value.view() }, message, loaded, dailyWrites)
@@ -79,6 +82,8 @@ class BackupClient internal constructor(
     }
 
     private var idleDevice: UUID? = null
+    private val edits = Mutex()
+    internal val queuedEdits = MutableStateFlow(0L)
     private val generation = AtomicLong()
     @Volatile private var session: Session? = null
     @Volatile private var inFlight: Job? = null
@@ -93,14 +98,66 @@ class BackupClient internal constructor(
         session = null
     }
 
-    private fun open(binding: Binding) = Session(binding, Category.entries.associateWith {
-        val key = binding to it
+    private fun read(binding: Binding, category: Category): Cache {
+        val key = binding to category
         if (key in pendingDiscards) {
-            store.discard(binding, it)
+            store.discard(binding, category)
             pendingDiscards.remove(key)
         }
-        Cache.read(it, store.read(binding, it))
-    }.toMutableMap())
+        return Cache.read(category, store.read(binding, category))
+    }
+
+    private fun open(binding: Binding) =
+        Session(binding, Category.entries.associateWith { read(binding, it) }.toMutableMap())
+
+    // Only manual, successfully saved settings reach this path. Serialize rapid taps in
+    // commit order, but never hold up the next local save while waiting for the queue.
+    internal suspend fun capture(change: LayoutChange, registration: suspend () -> UUID?) {
+        val epoch = generation.get()
+        val changes = buildMap {
+            if (change.before.theme != change.after.theme || change.before.light != change.after.light ||
+                change.before.brightness != change.after.brightness)
+                put(Category.Appearance, PortableSettings.appearance(change.after))
+            if (change.before.miles != change.after.miles || change.before.order != change.after.order ||
+                change.before.rightDriver != change.after.rightDriver)
+                put(Category.Controls, PortableSettings.controls(change.after))
+        }
+        if (changes.isEmpty()) return
+        edits.withLock {
+            if (generation.get() != epoch) return
+            val device = registration() ?: return
+            withContext(Dispatchers.IO) {
+                lock.withLock {
+                    if (generation.get() != epoch || session != null) return@withContext
+                    val binding = store.binding(device) ?: return@withContext
+                    for ((category, item) in changes) {
+                        val cache = read(binding, category)
+                        if (!cache.automatic) continue
+                        val prior = cache.mutations.singleOrNull()
+                        val record = cache.records["default"]
+                        // Viewing a newer cloud copy never rebases an outstanding write.
+                        // Without one, trust a known revision only if this panel started
+                        // with the same portable values. Otherwise let the server compare.
+                        val base = cache.edit?.baseRevision ?: prior?.count("baseRevision") ?: record?.takeIf {
+                            val before = if (category == Category.Appearance) PortableSettings.appearance(change.before)
+                                else PortableSettings.controls(change.before)
+                            equivalent(it.value, before.value)
+                        }?.revision ?: 0L
+                        val value = requireNotNull(item.value)
+                        val unchanged = if (prior != null)
+                            (record == null || record.revision <= base) && equivalent(prior.valueOrNull(), value)
+                        else equivalent(record?.value, value)
+                        val edit = if (unchanged) null else SettingEdit(base, value)
+                        if (epoch != generation.get()) return@withContext
+                        currentCoroutineContext().ensureActive()
+                        store.write(binding, category, cache.copy(edit = edit).encode())
+                        idleDevice = null
+                        queuedEdits.value++
+                    }
+                }
+            }
+        }
+    }
 
     private inner class Work(private val epoch: Long, private val transport: SyncTransport = api) {
         var loaded: Category? = null
@@ -266,6 +323,11 @@ class BackupClient internal constructor(
             } while (more)
         }
 
+        private fun mutation(category: Category, version: Long, id: String, base: Long, value: JSONObject?, resolve: Boolean) =
+            JSONObject().put("category", category.key).put("version", version)
+                .put("mutationId", UUID.randomUUID().toString()).put("recordId", id)
+                .put("baseRevision", base).put("value", value ?: JSONObject.NULL).put("resolve", resolve)
+
         suspend fun queue(s: Session, category: Category, changes: List<Portable>, resolve: Boolean = false) {
             val cache = selected(s, category)
             require(changes.isNotEmpty() && changes.distinctBy { it.id }.size == changes.size)
@@ -287,10 +349,7 @@ class BackupClient internal constructor(
                     }
                     if (equivalent(previous?.value, value)) continue
                 }
-                pending[item.id] = JSONObject().put("category", category.key).put("version", cache.version)
-                    .put("mutationId", UUID.randomUUID().toString()).put("recordId", item.id)
-                    .put("baseRevision", previous?.revision ?: 0L)
-                    .put("value", value ?: JSONObject.NULL).put("resolve", resolve)
+                pending[item.id] = mutation(category, cache.version, item.id, previous?.revision ?: 0L, value, resolve)
             }
             // A blocked edit for another record must not starve the chosen resolution.
             // Keep its mutation ID stable on retry, including after process restart.
@@ -299,7 +358,8 @@ class BackupClient internal constructor(
                 listOf(requireNotNull(winner)) + pending.values
             } else pending.values.toList()
             // Re-queuing a value or choosing a conflict winner cannot reset the account's write window.
-            save(s, category, cache.copy(mutations = queue, blocked = dailyBlock(s, cache) != null))
+            save(s, category, cache.copy(mutations = queue, blocked = dailyBlock(s, cache) != null,
+                edit = if (resolve) null else cache.edit))
         }
 
         private fun dailyBlock(s: Session, cache: Cache) = s.dailyWrites?.takeIf {
@@ -316,7 +376,7 @@ class BackupClient internal constructor(
 
         suspend fun flush(s: Session, category: Category): String {
             val cache = selected(s, category)
-            if (cache.mutations.isEmpty()) return "No pending changes."
+            if (cache.pendingCount == 0) return "No pending changes."
             deferRetry(s, cache)?.let { return it }
             discover(s.binding.device, s)
             return sendPending(s, category, automatic = false)
@@ -326,6 +386,14 @@ class BackupClient internal constructor(
             while (true) {
                 val current = selected(s, category)
                 if (automatic && !current.resumable()) break
+                if (current.mutations.isEmpty() && current.edit != null) {
+                    if (current.records.values.any { it.alternatives.isNotEmpty() }) break
+                    val next = mutation(category, current.version, "default", current.edit.baseRevision,
+                        current.edit.value, false)
+                    // Freeze the body and retry ID before dispatch, even when the reply is lost.
+                    save(s, category, current.copy(mutations = listOf(next), edit = null))
+                    continue
+                }
                 val body = current.mutations.firstOrNull() ?: break
                 val id = body.text("recordId")
                 val reply = try {
@@ -353,7 +421,10 @@ class BackupClient internal constructor(
                         val known = current.records[id]
                         val records = if (known != null && known.revision > revision) current.records else
                             current.records + (id to RemoteRecord(id, revision, body.valueOrNull()))
-                        save(s, category, current.copy(records = records, mutations = current.mutations.drop(1),
+                        // Only this panel's own acknowledged write can advance a waiting edit.
+                        // A pulled cloud revision must still produce a conflict.
+                        val edit = current.edit?.let { it.copy(baseRevision = maxOf(it.baseRevision, revision)) }
+                        save(s, category, current.copy(records = records, mutations = current.mutations.drop(1), edit = edit,
                             blocked = false, failures = 0, retryAt = 0))
                     }
                     "conflict" -> {
@@ -422,8 +493,8 @@ class BackupClient internal constructor(
         }
     }
 
-    // A reconnect can only replay existing, reviewed uploads. Never create a new
-    // snapshot, resolve conflicts or repeat a permission change in the background.
+    // Only send durable approved items. Never read new preferences, resolve
+    // conflicts or repeat a permission change in the background.
     internal suspend fun reconnect(deviceId: UUID, transport: SyncTransport): Long? {
         val epoch = generation.get()
         return withContext(Dispatchers.IO) {
@@ -516,8 +587,20 @@ class BackupClient internal constructor(
         return run(category) { s -> if (s == null) "Link this driver first." else choose(s, category, enabled, erase) }
     }
 
+    internal suspend fun enableAutomatic(category: Category) = run(category) { s ->
+        if (s == null) return@run "Link this driver first."
+        require(category.supportsAutomatic)
+        discover(s.binding.device, s)
+        val current = selected(s, category)
+        if (current.pendingCount > 0 || current.records.values.any { it.alternatives.isNotEmpty() })
+            return@run "Review pending changes first."
+        save(s, category, current.copy(automatic = true))
+        "Future manual changes will back up automatically."
+    }
+
     suspend fun upload(category: Category, records: List<Portable>) = run(category) { s ->
         if (s == null) return@run "Link this driver first."
+        if (s.cache.getValue(category).edit != null) return@run "Review pending changes first."
         if (records.isEmpty()) return@run "No portable records selected."
         queue(s, category, records)
         flush(s, category)
@@ -542,7 +625,7 @@ class BackupClient internal constructor(
 
     suspend fun resolve(
         category: Category, recordId: String, choice: Int, expectedRevision: Long? = null,
-        discardPending: Portable? = null
+        discardPending: List<Portable> = emptyList()
     ) = run(category) { s ->
         if (s == null) return@run "Link this driver first."
         val cache = selected(s, category)
@@ -551,10 +634,11 @@ class BackupClient internal constructor(
         require(record.alternatives.isNotEmpty() && choice in 0..record.alternatives.size)
         // A full cloud conflict may have rejected this panel's offline edit.
         // Replacing that queued mutation requires a separate, matching acknowledgement.
-        val pending = cache.mutations.firstOrNull { it.text("recordId") == recordId }
-        if (pending != null && !record.includes(pending.valueOrNull()) &&
-            (expectedRevision == null || discardPending?.id != recordId ||
-                !equivalent(discardPending.value, pending.valueOrNull()))) {
+        val unsent = cache.pendingValues(recordId).filterNot { record.includes(it.value) }
+        if (unsent.isNotEmpty() && (expectedRevision == null || unsent.size != discardPending.size ||
+            unsent.zip(discardPending).any { (pending, reviewed) ->
+                reviewed.id != recordId || !equivalent(pending.value, reviewed.value)
+            })) {
             return@run "An unsent change is missing from the cloud versions. Review it before choosing."
         }
         val selected = if (choice == 0) record.value else record.alternatives[choice - 1]

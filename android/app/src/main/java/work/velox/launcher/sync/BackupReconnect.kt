@@ -11,14 +11,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import work.velox.launcher.Page
 import work.velox.launcher.Screen
 import work.velox.launcher.link.PanelLink
 
-internal fun Screen.retryWindow() = unlocked && !audioBusy && !listening &&
-    page != Page.Profiles && page != Page.Account && page != Page.Backups
+internal fun Screen.captureWindow() = unlocked && !audioBusy && !listening &&
+    page != Page.Profiles && page != Page.Account
+
+internal fun Screen.retryWindow() = captureWindow() && page != Page.Backups
 
 internal fun validatedNetworks(manager: ConnectivityManager) = callbackFlow<Network?> {
     val callback = object : ConnectivityManager.NetworkCallback() {
@@ -66,10 +69,13 @@ internal suspend fun <T : Any> retryOnConnection(networks: Flow<T?>, retry: susp
     }
 }
 
+internal fun <T : Any> Flow<T?>.withEdits(edits: Flow<Long>) =
+    combine(edits) { network, revision -> network?.let { it to revision } }
+
 internal suspend fun BackupClient.watchConnections(context: Context, link: PanelLink, allowed: () -> Boolean) {
     val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
     suspend fun authorized() = withContext(Dispatchers.Main.immediate) { allowed() }
-    retryOnConnection(validatedNetworks(manager)) {
+    retryOnConnection(validatedNetworks(manager).withEdits(queuedEdits)) {
         val id = link.backupDevice(::authorized) ?: return@retryOnConnection null
         reconnect(id) { device, path, body -> link.sync(device, path, body, ::authorized) }
     }

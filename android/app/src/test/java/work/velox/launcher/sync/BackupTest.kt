@@ -1,11 +1,17 @@
 package work.velox.launcher.sync
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.IOException
 import java.util.UUID
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -15,14 +21,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import work.velox.launcher.Dock
 import work.velox.launcher.Layout
 import work.velox.launcher.LightMode
+import work.velox.launcher.Preferences
 import work.velox.launcher.Theme
 import work.velox.launcher.link.LinkFailure
 import work.velox.launcher.link.LinkProblem
 import work.velox.launcher.scenes.DriveScene
 import work.velox.launcher.scenes.SceneBook
+import work.velox.launcher.scenes.LayoutChange
 import work.velox.launcher.trip.Summary
 
 private val target = Category.Appearance
@@ -104,6 +113,238 @@ private class Panel(private val target: Category = Category.Appearance) : Backup
 }
 
 class BackupTest {
+    @Test fun rapidOfflineSavesReachDiskWhileRegistrationIsBusyAndOnlyTheLastThemeUploads() = runBlocking {
+        val folder = TemporaryFolder().apply { create() }
+        val file = folder.root.resolve("panel.preferences_pb")
+        val writer = SupervisorJob()
+        val reader = SupervisorJob()
+        fun settings(scope: CoroutineScope) = Preferences(PreferenceDataStoreFactory.create(scope = scope) { file })
+        try {
+            val remote = Panel()
+            val client = remote.connected()
+            client.enableAutomatic(target)
+            client.detach()
+            remote.offline = true
+            val local = settings(CoroutineScope(Dispatchers.IO + writer))
+            val first = local.save { it.copy(theme = Theme.Clean) }
+            val wait = CompletableDeferred<Unit>()
+            val pending = async(start = CoroutineStart.UNDISPATCHED) {
+                client.capture(first) { wait.await(); remote.device }
+            }
+            val second = local.save { it.copy(theme = Theme.Elegant, navigator = "private", reducedMotion = true) }
+            val latest = async(start = CoroutineStart.UNDISPATCHED) {
+                client.capture(second) { remote.device }
+            }
+            assertEquals(second.after, local.layouts.first())
+            wait.complete(Unit)
+            pending.await()
+            latest.await()
+            writer.cancelAndJoin()
+            assertEquals(second.after, settings(CoroutineScope(Dispatchers.IO + reader)).layouts.first())
+            remote.offline = false
+            remote.client().reconnect(remote.device, remote)
+            val value = remote.changes.single().getJSONObject("value")
+            assertEquals("Elegant", value.getString("theme"))
+            assertEquals(setOf("theme", "light"), value.keys().asSequence().toSet())
+        } finally {
+            writer.cancelAndJoin()
+            reader.cancelAndJoin()
+            folder.delete()
+        }
+    }
+
+    private suspend fun BackupClient.edited(remote: Panel, before: Layout, after: Layout) =
+        capture(LayoutChange(before, after)) { remote.device }
+
+    @Test fun automaticUploadRequiresSeparateConsentAndCapturesOnlyFuturePortableEdits() = runBlocking {
+        val remote = Panel()
+        val client = remote.connected()
+        val initial = Layout()
+        val look = initial.copy(theme = Theme.Sport)
+        client.detach()
+        client.edited(remote, initial, look)
+        val state = client.refresh(remote.device)
+        assertFalse(state.category().automatic)
+        assertEquals(0, state.category().pending)
+        assertTrue(client.enableAutomatic(target).category().automatic)
+        client.detach()
+        val calls = remote.visits
+        client.edited(remote, look, look.copy(pins = listOf("local"), navigator = "private", reducedMotion = true))
+        client.edited(remote, look, look.copy(rightDriver = true))
+        assertNull(client.reconnect(remote.device, remote))
+        assertEquals(calls, remote.visits)
+        assertTrue(remote.changes.isEmpty())
+        client.edited(remote, look, look.copy(theme = Theme.Elegant, pins = listOf("local"), navigator = "private"))
+        assertNull(client.reconnect(remote.device, remote))
+        val value = remote.changes.single().getJSONObject("value")
+        assertEquals(setOf("theme", "light"), value.keys().asSequence().toSet())
+        assertEquals("Elegant", value.getString("theme"))
+    }
+
+    @Test fun offlineControlsCoalesceAcrossRestartsAndKeepTheOriginalBaseAfterReview() = runBlocking {
+        val kind = Category.Controls
+        val remote = Panel(kind)
+        val client = remote.connected()
+        val initial = Layout()
+        val first = initial.copy(rightDriver = true)
+        val latest = first.copy(miles = true, pins = listOf("local"), navigator = "private")
+        client.upload(kind, listOf(PortableSettings.controls(initial)))
+        assertTrue(client.enableAutomatic(kind).categories.getValue(kind).automatic)
+        client.detach()
+        remote.offline = true
+        val calls = remote.visits
+        client.edited(remote, initial, first)
+        assertEquals(calls, remote.visits)
+        val second = remote.client()
+        val local = second.refresh(remote.device)
+        assertTrue(local.localOnly)
+        assertEquals(1, local.categories.getValue(kind).pending)
+        assertTrue(local.categories.getValue(kind).localPending.isEmpty())
+        remote.offline = false
+        second.refresh(remote.device)
+        remote.pull = { page(RemoteRecord("default", 7, PortableSettings.controls(initial).value)) }
+        second.pull(kind)
+        second.detach()
+        second.edited(remote, first, latest)
+        remote.mutation = { ack(8) }
+        val restart = remote.client()
+        restart.reconnect(remote.device, remote)
+        assertEquals(2, remote.changes.size)
+        val body = remote.changes.last()
+        assertEquals(3L, body.getLong("baseRevision"))
+        val value = body.getJSONObject("value")
+        assertTrue(value.getBoolean("rightDriver") && value.getBoolean("miles"))
+        assertEquals(setOf("rightDriver", "miles", "order"), value.keys().asSequence().toSet())
+        assertEquals(0, restart.refresh(remote.device).categories.getValue(kind).pending)
+    }
+
+    @Test fun aNewSettingCannotReplaceAnUploadWhoseReceiptWasLost() = runBlocking {
+        val remote = Panel()
+        val client = remote.connected()
+        client.enableAutomatic(target)
+        client.detach()
+        val first = Layout(theme = Theme.Clean)
+        client.edited(remote, Layout(), first)
+        remote.mutation = { throw IOException() }
+        client.reconnect(remote.device, remote)
+        val original = remote.changes.single().toString()
+        // Another panel saved revision 11 after the first request committed at 10.
+        // Reviewing it must not authorize this panel to overwrite it.
+        remote.pull = { page(RemoteRecord("default", 11, appearance(Theme.Simple).value)) }
+        client.refresh(remote.device)
+        assertEquals(11L, client.pull(target).category().records.single().revision)
+        client.detach()
+        client.edited(remote, first, first.copy(theme = Theme.Elegant))
+        val restart = remote.client()
+        assertEquals(1_000L, restart.reconnect(remote.device, remote))
+        remote.clock += 1_000
+        remote.mutation = { if (remote.changes.size == 2) ack(10) else ack(12, "conflict") }
+        restart.reconnect(remote.device, remote)
+        assertEquals(3, remote.changes.size)
+        assertEquals(original, remote.changes[1].toString())
+        val newer = remote.changes.last()
+        assertEquals(10L, newer.getLong("baseRevision"))
+        assertEquals("Elegant", newer.getJSONObject("value").getString("theme"))
+        assertNotEquals(remote.changes.first().getString("mutationId"), newer.getString("mutationId"))
+        assertTrue(restart.refresh(remote.device).category().blocked)
+    }
+
+    @Test fun aReviewedButUnrestoredLayoutIsNotTheStartingPointOfAnAutomaticEdit() = runBlocking {
+        val remote = Panel()
+        val client = remote.connected()
+        client.enableAutomatic(target)
+        remote.pull = { page(RemoteRecord("default", 7, appearance(Theme.Sport).value)) }
+        client.pull(target)
+        client.detach()
+        client.edited(remote, Layout(), Layout(theme = Theme.Simple))
+        remote.mutation = { ack(8, "conflict") }
+        client.reconnect(remote.device, remote)
+        assertEquals(0L, remote.changes.single().getLong("baseRevision"))
+        assertTrue(client.refresh(remote.device).category().blocked)
+    }
+
+    @Test fun stoppingOrReplacingConsentDropsTheUnsentSnapshotAndFuturePermission() = runBlocking {
+        for (local in listOf(false, true)) {
+            val remote = Panel()
+            val client = remote.connected()
+            client.enableAutomatic(target)
+            client.detach()
+            client.edited(remote, Layout(), Layout(theme = Theme.Simple))
+            if (local) {
+                remote.offline = true
+                assertEquals(1, client.refresh(remote.device).category().pending)
+                client.consent(target, false)
+                client.detach()
+                remote.offline = false
+            } else remote.version++
+            val other = remote.client()
+            other.reconnect(remote.device, remote)
+            assertTrue(remote.changes.isEmpty())
+            val category = other.refresh(remote.device).category()
+            assertFalse(category.automatic)
+            assertFalse(category.enabled)
+            assertEquals(0, category.pending)
+        }
+    }
+
+
+    @Test fun aConflictCannotDiscardAnOlderRejectedChangeOrANewerUnsentSettingWithoutReview() = runBlocking {
+        val remote = Panel()
+        val client = remote.connected()
+        client.enableAutomatic(target)
+        client.detach()
+        val first = Layout(theme = Theme.Sport)
+        val last = first.copy(theme = Theme.Elegant)
+        client.edited(remote, Layout(), first)
+        remote.mutation = { SyncReply(409) }
+        client.reconnect(remote.device, remote)
+        client.edited(remote, first, last)
+        val restart = remote.client()
+        restart.reconnect(remote.device, remote)
+        assertEquals(1, remote.changes.size)
+        assertEquals(2, restart.refresh(remote.device).category().pending)
+        remote.pull = { page(RemoteRecord("default", 8, appearance().value, listOf(appearance(Theme.Simple).value))) }
+        val edits = restart.pull(target).category().localPending
+        assertEquals(listOf("Sport", "Elegant"), edits.map { it.value!!.getString("theme") })
+        for (invalid in listOf(edits.take(1), edits.drop(1), edits.reversed()))
+            assertEquals(2, restart.resolve(target, "default", 0, 8, invalid).category().pending)
+        assertEquals(1, remote.changes.size)
+        remote.mutation = { ack(9) }
+        assertEquals(0, restart.resolve(target, "default", 0, 8, edits).category().pending)
+        assertEquals(2, remote.changes.size)
+        assertTrue(remote.changes.last().getBoolean("resolve"))
+    }
+
+    @Test fun automaticPermissionIsNeverInferredForLegacyCachesOrOtherCategories() = runBlocking<Unit> {
+        val original = JSONObject(Cache(version = 2, enabled = true).encode())
+        original.remove("automatic")
+        assertFalse(Cache.read(target, original.toString()).automatic)
+        original.put("automatic", true)
+        for (kind in Category.entries.filterNot { it.supportsAutomatic }) {
+            assertThrows(IllegalArgumentException::class.java) { Cache.read(kind, original.toString()) }
+            val client = Panel(kind).connected()
+            assertFalse(client.enableAutomatic(kind).categories.getValue(kind).automatic)
+        }
+        val invalid = appearance().value!!.put("navigator", "local")
+        original.put("edit", JSONObject().put("baseRevision", 0).put("value", invalid))
+        assertThrows(IllegalArgumentException::class.java) { Cache.read(target, original.toString()) }
+    }
+
+    @Test fun detachingDuringCredentialLookupCannotQueueForTheNextDriver() = runBlocking {
+        val remote = Panel()
+        val client = remote.connected()
+        client.enableAutomatic(target)
+        client.detach()
+        val change = LayoutChange(Layout(), Layout(theme = Theme.Simple))
+        client.capture(change) {
+            client.detach()
+            remote.device
+        }
+        remote.client().reconnect(remote.device, remote)
+        assertTrue(remote.changes.isEmpty())
+        assertEquals(0, client.refresh(remote.device).category().pending)
+    }
+
     @Test fun offlineRestartShowsOnlyLocalStatusAndAllowsWithdrawalBeforeTheNetworkReturns() = runBlocking {
         val remote = Panel()
         remote.pending()
@@ -762,11 +1003,11 @@ class BackupTest {
         assertEquals(original, persisted.mutations.single().getString("mutationId"))
         val reviewed = blocked.category().localPending.single()
         for (other in listOf(appearance(Theme.Clean), Portable("another", reviewed.value), Portable("default", null))) {
-            restarted.resolve(target, "default", 1, 9L, discardPending = other)
+            restarted.resolve(target, "default", 1, 9L, discardPending = listOf(other))
         }
-        restarted.resolve(target, "default", 1, discardPending = reviewed)
+        restarted.resolve(target, "default", 1, discardPending = listOf(reviewed))
         assertEquals(1, remote.changes.size)
-        val done = restarted.resolve(target, "default", 1, 9L, discardPending = reviewed)
+        val done = restarted.resolve(target, "default", 1, 9L, discardPending = listOf(reviewed))
         assertEquals(0, done.category().pending)
         assertEquals("Modern", done.category().records.single().value!!.getString("theme"))
         assertTrue(remote.changes.last().getBoolean("resolve"))
@@ -783,9 +1024,9 @@ class BackupTest {
         remote.mutation = { ack(8) }
         val review = sync.resolve(target, "default", 0, 7L).category().localPending.single()
         assertNull(review.value)
-        sync.resolve(target, "default", 0, 6L, discardPending = review)
+        sync.resolve(target, "default", 0, 6L, discardPending = listOf(review))
         assertEquals(1, remote.changes.size)
-        val done = sync.resolve(target, "default", 0, 7L, discardPending = review)
+        val done = sync.resolve(target, "default", 0, 7L, discardPending = listOf(review))
         assertEquals(0, done.category().pending)
         assertEquals(2, remote.changes.size)
     }

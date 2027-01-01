@@ -2,6 +2,7 @@ package work.velox.launcher
 
 import android.app.Application
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import work.velox.launcher.greeting.GreetingChoice
@@ -52,6 +53,7 @@ import work.velox.launcher.voice.wakeAllowed
 import work.velox.launcher.link.PanelLink
 import work.velox.launcher.sync.BackupClient
 import work.velox.launcher.sync.Category
+import work.velox.launcher.sync.captureWindow
 import work.velox.launcher.sync.retryWindow
 import work.velox.launcher.sync.PortableSettings
 import work.velox.launcher.sync.RemoteRecord
@@ -712,13 +714,38 @@ class Cockpit internal constructor(
         if (canEdit() && !panel.locationGranted) launchPermission()
     }
 
+    internal var pendingLayoutSaves by mutableIntStateOf(0)
+        private set
+
     fun save(update: (Layout) -> Layout) = edit {
         viewModelScope.launch {
+            pendingLayoutSaves++
             try {
-                scenes.manual(preferences.save(update))
-            } catch (_: IOException) {
-                notify("Could not save. Check panel storage")
+                saveLayout(update)
+            } finally {
+                pendingLayoutSaves--
             }
+        }
+    }
+
+    private suspend fun saveLayout(update: (Layout) -> Layout) {
+        val change = try {
+            preferences.save(update)
+        } catch (_: IOException) {
+            notify("Could not save. Check panel storage")
+            return
+        }
+        scenes.manual(change)
+        val link = backupLink ?: return
+        fun allowed() = owner != null && !drivers.busy && now.captureWindow() && canEdit()
+        try {
+            backups?.capture(change) {
+                link.backupDevice { withContext(Dispatchers.Main.immediate) { allowed() } }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (allowed()) notify("Saved on this panel. Check Cloud backup before syncing.")
         }
     }
 

@@ -10,6 +10,7 @@ import org.json.JSONObject
 import work.velox.launcher.Layout
 import work.velox.launcher.LightMode
 import work.velox.launcher.Theme
+import work.velox.launcher.scenes.LayoutChange
 
 // Host-only entry point for tools/test-connected --backup. The Rust test creates
 // the two registrations and sends the disposable fixture credentials over stdin.
@@ -83,6 +84,15 @@ private class TestPanel(private val api: TestApi) : BackupStore, SyncTransport {
         return client.upload(category, listOf(record)).categories.getValue(category)
     }
 
+    suspend fun editOffline(before: Theme, after: Theme) {
+        client.detach()
+        offline = true
+        val current = Layout(theme = before, light = LightMode.Day)
+        client.capture(LayoutChange(current, current.copy(theme = after))) { device }
+        val saved = client.refresh(device)
+        check(saved.localOnly && saved.categories.getValue(category).pending == 1)
+    }
+
     suspend fun review(): RemoteRecord {
         val view = client.pull(category)
         check(view.loaded == category)
@@ -121,9 +131,15 @@ fun main() = runBlocking {
     check(after.used == if (after.resetAtMs == charged.resetAtMs) charged.used else 0L)
     check(original.value!!.getString("theme") == "Elegant" && first.review().revision == original.revision)
 
-    first.offline = true
-    check(first.send(Theme.Sport).pending == 1)
-    check(second.send(Theme.Simple).pending == 0)
+    // Both panels opt in separately and edit the same revision without connectivity.
+    check(first.client.enableAutomatic(category).categories.getValue(category).automatic)
+    check(second.client.enableAutomatic(category).categories.getValue(category).automatic)
+    first.editOffline(Theme.Elegant, Theme.Clean)
+    first.editOffline(Theme.Clean, Theme.Sport)
+    second.editOffline(Theme.Elegant, Theme.Simple)
+    second.restartOnline()
+    check(second.client.refresh(second.device).categories.getValue(category).pending == 0)
+    check(second.uploads == 1 && second.review().value!!.getString("theme") == "Simple")
     val pulls = first.pulls
     first.restartOnline()
     check(first.pulls == pulls)
@@ -138,8 +154,7 @@ fun main() = runBlocking {
     check(winner.alternatives.isEmpty())
     check(winner.value!!.getString("theme") == versions[1]!!.getString("theme"))
 
-    first.offline = true
-    check(first.send(Theme.Clean).pending == 1)
+    first.editOffline(Theme.valueOf(requireNotNull(winner.value).getString("theme")), Theme.Clean)
     val before = first.uploads
     check(api.call("DELETE", "devices/${first.device}", owner).code == 204)
     first.restartOnline()
