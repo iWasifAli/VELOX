@@ -10,8 +10,8 @@ These silent walkthroughs use screens captured at each step. Chapter names and t
 
 | Time | Chapter | What happens |
 |---|---|---|
-| 0:00 | Opening at normal speed | A reflection crosses the VELOX mark and the dial rim. The car returns to full brightness. The dock stays in place. |
-| 0:04 | One-third speed replay | Watch the same light pass in slow motion. The speed display stays on the unavailable symbol. |
+| 0:00 | Opening at normal speed | The illuminated dial sweeps from zero to its last tick, holds briefly and returns as the emblem fades. The dock stays in place. |
+| 0:04 | One-third speed replay | Follow the bright pointer on the way up and back. The center reads “—” throughout because GPS speed is unavailable. |
 
 The clip uses fixed-time frames of the native Android 10 dashboard in Robolectric with a still Civic X reference. The 1280 × 720 capture and timing strip form a 1280 × 800 H.264 video at 30 fps. It demonstrates the 1.68-second animation separately from startup eligibility, audio, 3D rendering and hardware performance. The development build uses the selected make’s emblem when available to the unlocked driver. This example shows the default mark.
 

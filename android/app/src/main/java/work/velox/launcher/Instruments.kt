@@ -115,7 +115,7 @@ private fun Theme.numerals() = when (this) {
 }
 
 // Static geometry, lettering and glass highlights are cached at the actual panel size.
-// The readout updates directly. Welcome light stays outside the measured arc.
+// Only the scale runs the startup sweep. The digits and accessibility always use live motion.
 @Composable
 internal fun Speedometer(
     layout: Layout, motion: Motion, modifier: Modifier = Modifier, opening: OpeningLight? = null
@@ -191,6 +191,7 @@ internal fun Speedometer(
         val minors = Stroke(maxOf(1f, r * if (block) .029f else .006f))
         val legend = lettering(Typeface.DEFAULT_BOLD, maxOf(10.sp.toPx(), .098f * r), soft)
         val legendBaseline = -(legend.ascent() + legend.descent()) / 2
+        val startup = if (opening != null && labeled) lettering(Typeface.DEFAULT_BOLD, .10f * r, light) else null
 
         // Reserve the same width for all three-digit readings, including enlarged system text.
         val textWidth = when {
@@ -209,16 +210,19 @@ internal fun Speedometer(
         val unitY = origin.y + type.textSize * .43f + unitSize * .56f
 
         onDrawBehind {
-            val fraction = animated?.value ?: position
+            val t = opening?.fraction?.value ?: 0f
+            val sweep = if (opening == null) 0f else t.meterSweep
+            val live = animated?.value ?: position
+            val fraction = if (sweep > 0f) sweep + (live ?: 0f) * (1f - sweep) else live
+            val shine = if (sweep > 0f) t.phase(0f, .1f) * (1f - t.phase(.88f, .98f)) else 0f
             if (radial) {
                 drawCircle(glass, r)
                 drawCircle(blue.copy(.08f), r, style = outerGlow)
                 drawCircle(blue.copy(.2f), r, style = innerGlow)
                 drawCircle(bezel, r, style = rim)
-                if (glint != null && opening != null) {
-                    val t = opening.fraction.value
-                    val shine = t.phase(.22f, .45f) * (1f - t.phase(.62f, .91f))
-                    rotate(155f + 155f * t.phase(.19f, .92f), origin) {
+                if (glint != null && shine > 0f) {
+                    // The bright center of the sweep gradient is 30 degrees from its origin.
+                    rotate(105f + 270f * sweep, origin) {
                         drawCircle(glint, r, style = innerGlow, alpha = .4f * shine)
                         drawCircle(glint, r, style = rim, alpha = shine)
                     }
@@ -234,24 +238,44 @@ internal fun Speedometer(
                 }
                 if (fraction != null) {
                     val end = direction(fraction)
+                    if (theme != Theme.Elegant || sweep > 0f) {
+                        drawArc(bezel, 135f, 270f * fraction, false, top, arc, style = track)
+                    }
                     if (theme == Theme.Elegant) {
                         drawLine(light, origin + end * r * .84f, origin + end * radius, r * .045f)
-                    } else {
-                        drawArc(bezel, 135f, 270f * fraction, false, top, arc, style = track)
+                    }
+                    if (shine > 0f) {
+                        val tip = origin + end * radius
+                        drawLine(light, origin + end * r * .81f, tip, r * .055f, alpha = shine)
+                        drawLine(ink, origin + end * r * .81f, tip, r * .017f, alpha = shine)
+                        drawCircle(light, r * .069f, tip, alpha = .32f * shine)
+                        if (startup != null) {
+                            startup.alpha = (255 * shine).toInt()
+                            drawContext.canvas.nativeCanvas.drawText("STARTUP", origin.x, origin.y + r * .82f, startup)
+                        }
                     }
                     drawCircle(light, r * .035f, origin + end * radius)
                     drawCircle(ink, r * .018f, origin + end * radius)
                 }
-            } else if (!compact && theme == Theme.Clean) {
-                val start = origin + Offset(-r * .8f, r * .85f)
-                val span = Offset(r * 1.6f, 0f)
-                drawLine(soft.copy(.35f), start, start + span, 1.dp.toPx())
-                if (fraction != null) drawLine(light, start, start + span * fraction, 2.dp.toPx())
             } else if (theme == Theme.Simple) {
                 val topLeft = origin - Offset(r, r)
                 val box = Size(2 * r, 2 * r)
                 drawRect(c.background, topLeft, box)
                 drawRect(ink, topLeft, box, style = Stroke(.02f * r))
+            }
+            if (!radial && (sweep > 0f || !compact && theme == Theme.Clean)) {
+                val start = origin + Offset(-r * .8f, r * .85f)
+                val span = Offset(r * 1.6f, 0f)
+                val opacity = if (!compact && theme == Theme.Clean) 1f else shine
+                drawLine(soft.copy(.35f * opacity), start, start + span, 1.dp.toPx())
+                if (fraction != null) {
+                    val tip = start + span * fraction
+                    drawLine(light, start, tip, 2.dp.toPx(), alpha = opacity)
+                    if (shine > 0f) {
+                        drawCircle(light, r * .07f, tip, alpha = .32f * shine)
+                        drawCircle(ink, r * .035f, tip, alpha = shine)
+                    }
+                }
             }
             drawContext.canvas.nativeCanvas.drawText(speed, origin.x, numberY, type)
             drawContext.canvas.nativeCanvas.drawText(scale.units, origin.x, unitY, unit)

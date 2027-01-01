@@ -71,7 +71,7 @@ A driver on limited hardware can still use the selected design with simpler effe
 | Simple | Large high-contrast numerals and minimal decoration |
 | Sport | Performance-oriented gauges, bold shapes and prominent speed markings |
 
-- **FR-002** Every theme MUST cover idle Home, route guidance, media controls and call states with day and night treatments. Reduced motion MUST work independently in both.
+- **FR-002** Every theme MUST cover idle Home, route guidance, media controls and call states with day and night treatments. Reduced motion MUST work independently in both. On the first eligible cold Home, the dial or linear scale MUST sweep once to full scale and back within the welcome sequence. Keep the digits and accessible speed tied to live data. Omit the sweep with reduced motion, during detected travel, guidance or calls, and on warm returns. User input or loss of focus ends the sequence immediately.
 - **FR-003** Drivers MUST be able to preview, apply, cancel or restore a default design. Start new profiles in Night mode and preserve explicit Day, Night and System choices on upgrade. Selections MUST persist separately per profile.
 - **FR-004** A theme change MUST preserve physical control locations within the same layout, driver side, shortcut choices, units, active trip, playback and vehicle customization.
 - **FR-005** Instrument labels, controls, status and focus indicators MUST remain readable at supported sizes in both driver-side layouts.

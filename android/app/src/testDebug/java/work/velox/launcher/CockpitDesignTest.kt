@@ -4,11 +4,17 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.PowerManager
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import work.velox.launcher.profile.DriverHost
 import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.test.*
@@ -51,6 +57,46 @@ class CockpitDesignTest {
             }
             image
         }
+    }
+
+    @Test fun everyMeterSweepsWithoutInventingSpeedOrLeavingAGhost() {
+        val fraction = mutableFloatStateOf(0f)
+        val opening = mutableStateOf<OpeningLight?>(OpeningLight(fraction))
+        val activity = panel.activity
+        panel.runOnIdle {
+            activity.setContent {
+                Column {
+                    for (row in Theme.entries.chunked(3)) Row {
+                        for (theme in row) Speedometer(Layout(theme), Motion(), Modifier.size(220.dp), opening.value)
+                    }
+                    Speedometer(Layout(miles = true), Motion(0f), Modifier.size(90.dp), opening.value)
+                }
+            }
+        }
+        fun frame(ms: Long): Bitmap {
+            panel.runOnIdle { fraction.floatValue = openingFraction(ms) }
+            panel.onAllNodesWithContentDescription("Speed unavailable").assertCountEquals(6)
+            panel.onNodeWithContentDescription("0 mph").assertIsDisplayed()
+            return panel.runOnIdle {
+                val view = activity.findViewById<android.view.View>(android.R.id.content)
+                Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+            }
+        }
+        val idle = frame(0)
+        val peak = frame(840)
+        // The mdpi fixture places the last tick at (178, 178) and the bar end at (190, 195).
+        for (theme in Theme.entries) {
+            val linear = theme == Theme.Clean || theme == Theme.Simple
+            val x = theme.ordinal % 3 * 220 + if (linear) 190 else 178
+            val y = theme.ordinal / 3 * 220 + if (linear) 195 else 178
+            fun stop(frame: Bitmap) = Bitmap.createBitmap(frame, x - 3, y - 3, 6, 6)
+            assertFalse(theme.name, stop(idle).sameAs(stop(peak)))
+        }
+        fun compact(frame: Bitmap) = Bitmap.createBitmap(frame, 0, 440, 90, 90)
+        assertFalse(compact(idle).sameAs(compact(peak)))
+        assertTrue(idle.sameAs(frame(1_680)))
+        panel.runOnIdle { opening.value = null }
+        assertTrue(idle.sameAs(frame(840)))
     }
 
     @Test fun openingLightKeepsTheDialAndDockLive() {

@@ -37,7 +37,7 @@ The main image shows the native Android 10 dashboard on a simulated 1280 × 720 
 
 ## Video demos
 
-[**▶ Cold start · 0:11**](docs/media/cockpit-opening.mp4) · A reflection crosses the emblem and the rim of the dial, then the light settles beneath the car. The 1.68-second sequence plays once at normal speed and once in slow motion. The dock stays in reach throughout. This simulated clip shows the development build with the VELOX mark.
+[**▶ Cold start · 0:11**](docs/media/cockpit-opening.mp4) · Watch the dial sweep to full scale as light crosses the emblem, then return as the car comes into view. The 1.68-second animation plays once at normal speed and once in slow motion. The dock stays live and the digits show only measured speed. This simulation uses the VELOX mark.
 
 The short guides use captured screens, chapter markers and on-screen instructions. Select a preview to open the MP4. [Read all steps and recording details](docs/media/guides.md).
 

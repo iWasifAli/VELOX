@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OpeningLightTest {
+    @Test fun theMeterReachesItsStopOnceAndReturnsEvenAtLowFrameRates() {
+        for (step in listOf(1L, 16L, 33L, 67L, 123L)) {
+            val samples = (0L..2_000L step step).map { openingFraction(it).meterSweep }
+            assertEquals(0f, samples.first(), 0f)
+            assertEquals(0f, samples.last(), 0f)
+            assertTrue(samples.all { it in 0f..1f })
+            val peak = samples.indexOf(1f)
+            assertTrue(peak > 0)
+            assertTrue(samples.take(peak + 1).zipWithNext().all { (a, b) -> a <= b })
+            assertTrue(samples.drop(peak).zipWithNext().all { (a, b) -> a >= b })
+        }
+        assertEquals(.5f, openingFraction(370).meterSweep, .01f)
+        assertEquals(1f, openingFraction(840).meterSweep, 0f)
+        assertEquals(.5f, openingFraction(1_260).meterSweep, .01f)
+        assertEquals(0f, openingFraction(1_680).meterSweep, 0f)
+    }
+
     @Test fun elapsedTimeControlsTheWholeRevealEvenAcrossDroppedFrames() {
         assertEquals(0f, openingFraction(-1), 0f)
         assertEquals(.5f, openingFraction(840), 0f)
