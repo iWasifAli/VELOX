@@ -10,10 +10,21 @@ These silent walkthroughs use screens captured at each step. Chapter names and t
 
 | Time | Chapter | What happens |
 |---|---|---|
-| 0:00 | Opening at normal speed | The illuminated dial sweeps from zero to its last tick, holds briefly and returns as the emblem fades. The dock stays in place. |
-| 0:04 | One-third speed replay | Follow the bright pointer on the way up and back. The center reads “—” throughout because GPS speed is unavailable. |
+| 0:00 | Opening at normal speed | The dial sweeps to full scale. The Civic rolls its wheels once as tire smoke rises and the headlights pulse twice. |
+| 0:04 | One-third speed replay | Watch the spokes stop in their original position. The Honda badge stays on the grille. The dial reads “—” throughout because GPS speed is unavailable. |
 
-The clip uses fixed-time frames of the native Android 10 dashboard in Robolectric with a still Civic X reference. The 1280 × 720 capture and timing strip form a 1280 × 800 H.264 video at 30 fps. It demonstrates the 1.68-second animation separately from startup eligibility, audio, 3D rendering and hardware performance. The development build uses the selected make’s emblem when available to the unlocked driver. This example shows the default mark.
+The clip uses fixed-time frames of the native Android 10 dashboard in Robolectric with the animated Civic X reference image. The 1280 × 720 capture and timing strip form a 1280 × 800 H.264 video at 30 fps. It demonstrates the 1.68-second animation separately from startup eligibility, audio, 3D rendering and hardware performance. The development build uses the selected make’s emblem when available to the unlocked driver. This example shows the default VELOX welcome and a development Honda grille badge. Public builds omit the unapproved emblem studies.
+
+## Civic X in 3D
+
+[Watch the Civic X study](civic-ignition.mp4) · 12 seconds
+
+| Time | Chapter | What happens |
+|---|---|---|
+| 0:00 | Original timing | The camera settles. All four wheels turn once, the front lights pulse twice and smoke lifts away from the tire. |
+| 0:03 | One-fifth speed replay | Watch the wheel hubs stay centered, the light follow the front housings and the grille badge remain visible after the effects fade. |
+
+This 920 × 544 study combines 52 poses computed by the Android app with the website’s Three.js studio lighting. It uses the split Android Civic X mesh, the development Honda badge mesh and the Android light and smoke overlay rendered at fixed times. The backdrop is a studio view. The clip checks placement and timing. Android’s Filament renderer and panel performance still need device testing.
 
 ## Check a saved APK
 

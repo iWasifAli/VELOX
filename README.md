@@ -17,7 +17,7 @@ Six dashboard themes · Eight one-touch controls · A 3D garage for cars on Paki
 
 <a href="docs/media/cockpit-opening.mp4"><img src="docs/media/android-cockpit.png" width="100%" alt="VELOX Modern Night on a simulated Android 10 screen with a Civic X reference image, an unavailable GPS speed and eight dock controls. Open the startup video."></a>
 
-[**▶ Watch the cockpit open**](docs/media/cockpit-opening.mp4) · [**Take the full tour**](docs/media/velox-tour.mp4) · [**Visit VELOX**](https://velox-sepia-pi.vercel.app/)
+[**▶ Watch the cockpit open**](docs/media/cockpit-opening.mp4) · [**See the Civic in 3D**](docs/media/civic-ignition.mp4) · [**Take the full tour**](docs/media/velox-tour.mp4) · [**Visit VELOX**](https://velox-sepia-pi.vercel.app/)
 
 </div>
 
@@ -37,7 +37,14 @@ The main image shows the native Android 10 dashboard on a simulated 1280 × 720 
 
 ## Video demos
 
-[**▶ Cold start · 0:11**](docs/media/cockpit-opening.mp4) · Watch the dial sweep to full scale as light crosses the emblem, then return as the car comes into view. The 1.68-second animation plays once at normal speed and once in slow motion. The dock stays live and the digits show only measured speed. This simulation uses the VELOX mark.
+The dial sweeps to full scale. As it returns, the Civic X spins its wheels, throws a wisp of tire smoke and flashes both headlights. The controls stay live. A tap ends the opening and performs the selected action.
+
+| [▶ Android cockpit · 0:11](docs/media/cockpit-opening.mp4) | [▶ Civic X in 3D · 0:12](docs/media/civic-ignition.mp4) |
+|:---|:---|
+| [![Illuminated dial at the end of its sweep alongside the VELOX mark](docs/media/cockpit-opening.webp)](docs/media/cockpit-opening.mp4) | [![Civic X model with the Honda badge on its grille and both headlights illuminated](docs/media/civic-ignition.webp)](docs/media/civic-ignition.mp4) |
+| **Android 10 simulation** · Watch the 1.68-second sweep and the animated reference image at normal speed and in slow motion. | **Three.js study** · Inspect the Android mesh, wheel movement and lighting overlay at one-fifth speed. The Honda emblem is development artwork. |
+
+Both demos show local work. The [recording notes](docs/media/guides.md#opening-the-cockpit) explain which renderer produced each view.
 
 **Home and Exit** · On [Home-capable builds](android/README.md#home-and-exit), choose **Settings → Use VELOX as Home** and approve the Android prompt once. Tap **Exit** beside the clock to open the factory dashboard for this session. **Apps → Change Android Home** restores your preferred default. The parked preview remains an ordinary app.
 

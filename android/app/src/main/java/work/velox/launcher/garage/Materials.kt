@@ -14,7 +14,7 @@ internal data class SurfaceValues(
 internal data class WheelHub(val name: String, val x: Float, val y: Float, val z: Float, val radius: Float)
 internal class StudioMesh(
     val buffer: ByteBuffer, val paint: SurfaceValues? = null, val wheel: SurfaceValues? = null,
-    val wheelHubs: List<WheelHub> = emptyList()
+    val wheelHubs: List<WheelHub> = emptyList(), val optics: HomeOptics? = null
 )
 
 // Each pinned export contains four contiguous runs per wheel material. Counts and
@@ -81,6 +81,7 @@ private val reviewed = mapOf(
 )
 
 internal fun supportsFinishes(asset: String) = asset in reviewed
+internal fun frontContact(asset: String): Pair<Float, Float>? = reviewed[asset]?.let { it.front to it.trackHalf }
 
 private fun surface(material: JSONObject): SurfaceValues {
     val pbr = material.getJSONObject("pbrMetallicRoughness")
@@ -172,5 +173,5 @@ internal fun prepareMesh(asset: String, bytes: ByteArray): StudioMesh {
     buffer.put(bytes, 0, 8).putInt(buffer.capacity()).putInt(padded).putInt(0x4e4f534a).put(json)
     repeat(padded - json.size) { buffer.put(32) }
     buffer.put(bytes, binary, bytes.size - binary).rewind()
-    return StudioMesh(buffer, surface(paint), surface(original), hubs)
+    return StudioMesh(buffer, surface(paint), surface(original), hubs, homeOptics(asset))
 }

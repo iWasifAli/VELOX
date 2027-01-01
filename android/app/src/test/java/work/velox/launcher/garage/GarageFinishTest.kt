@@ -126,10 +126,13 @@ class GarageFinishTest {
             assertNotNull(model.name, studio.wheel)
             assertTrue(studio.buffer.isDirect)
             assertNotNull(studio.paint)
-            verifySplit(raw, studio.buffer, studio.wheelHubs)
+            val front = checkNotNull(frontContact(model.nameWithoutExtension))
+            assertTrue(studio.wheelHubs.any { it.x == front.first && it.z == front.second })
+            verifySplit(raw, studio.buffer, studio.wheelHubs, checkNotNull(studio.optics))
             fun checkUnchanged(asset: String) {
                 val fallback = prepareMesh(asset, raw)
                 assertTrue(fallback.wheelHubs.isEmpty())
+                assertNull(fallback.optics)
                 assertNull(fallback.wheel)
                 assertNull(fallback.paint)
                 assertEquals(ByteBuffer.wrap(raw), fallback.buffer)
@@ -140,7 +143,7 @@ class GarageFinishTest {
         }
     }
 
-    private fun verifySplit(raw: ByteArray, output: ByteBuffer, hubs: List<WheelHub>) {
+    private fun verifySplit(raw: ByteArray, output: ByteBuffer, hubs: List<WheelHub>, lens: HomeOptics) {
         fun json(buf: ByteBuffer): JSONObject {
             buf.order(ByteOrder.LITTLE_ENDIAN)
             assertEquals(0x46546c67, buf.int)
@@ -180,6 +183,22 @@ class GarageFinishTest {
             doc.getJSONArray("accessors").getJSONObject(part.getInt("indices")).getInt("count")
         fun position(part: JSONObject) = part.getJSONObject("attributes").getInt("POSITION")
         val source = (0 until previous.length()).map { previous.getJSONObject(it) }.associateBy(::position)
+        // Both projected lamp centers must land within 3 cm of actual front lens geometry.
+        val lenses = source.filterValues { part ->
+            materials.getJSONObject(part.getInt("material")).getString("name") in
+                setOf("Projector", "Daylight", "Headlamp cover", "Lens cover")
+        }
+        for (z in listOf(lens.z, -lens.z)) {
+            assertTrue(lenses.keys.any { id ->
+                val vertices = start(after, id)
+                val count = after.getJSONArray("accessors").getJSONObject(id).getInt("count")
+                (0 until count).any { index ->
+                    val i = vertices + 12 * index
+                    val d = hypot(output.getFloat(i) - lens.x, output.getFloat(i + 4) - lens.y)
+                    hypot(d, output.getFloat(i + 8) - z) < .03f
+                }
+            })
+        }
         val pieces = mutableMapOf<Int, MutableList<IntRange>>()
         val rubber = setOf("Rubber", "Tyres", "Tyre rubber")
         val face = setOf("Machined aluminium", "Wheel covers")

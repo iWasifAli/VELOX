@@ -44,13 +44,13 @@ import work.velox.launcher.Screen
 import java.io.IOException
 
 @Composable
-private fun Poster(model: Preview, car: Choice, small: Boolean = false) {
+private fun Poster(model: Preview, car: Choice, small: Boolean = false, opening: OpeningLight? = null) {
     val app = LocalContext.current.applicationContext
     val make = car.series.make
     val badge by produceState<android.graphics.Bitmap?>(null, make) {
         value = null
         value = withContext(Dispatchers.IO) {
-            try { app.brandBadgeImage(make) }
+            try { app.brandBadgeImage(make)?.grilleMark() }
             catch (_: OutOfMemoryError) { null }
         }
     }
@@ -74,12 +74,9 @@ private fun Poster(model: Preview, car: Choice, small: Boolean = false) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (failed) Text("Preview unavailable")
         bitmap?.let {
-            Image(it.asImageBitmap(), model.label, Modifier.fillMaxSize().testTag("poster-" + model.asset), contentScale = ContentScale.Fit)
+            Image(it.asImageBitmap(), model.label, Modifier.fillMaxSize().testTag("poster-" + model.asset)
+                .posterDetails(model.asset, it, badge, opening), contentScale = ContentScale.Fit)
             PlateInset(car)
-            badge?.let { mark ->
-                Image(mark.asImageBitmap(), "$make emblem",
-                    Modifier.align(Alignment.TopEnd).padding(6.dp).width(if (small) 36.dp else 54.dp).aspectRatio(1.5f))
-            }
         }
     }
 }
@@ -118,7 +115,8 @@ internal fun HomeVehicle(
     val model = remember(car, catalog) { catalog.preview(car) }
     val colors = MaterialTheme.colorScheme
     key(model.asset, car.series.make, car.id, car.paint, car.finish, car.wheels, car.plate) {
-        var ready by remember(live) { mutableStateOf(false) }
+        var surface by remember(live) { mutableStateOf<HomeSurface?>(null) }
+        val ready = surface != null
         BoxWithConstraints(modifier.fillMaxWidth().testTag("vehicle-" + model.asset)) {
             val detailed = maxWidth >= 360.dp && maxHeight >= 238.dp
             val showTitle = maxHeight >= 196.dp && maxWidth >= 290.dp
@@ -141,8 +139,10 @@ internal fun HomeVehicle(
                     alpha = opening.fraction.value.vehicleLight
                 }
                 Box(Modifier.fillMaxSize().then(reveal)) {
-                    if (live) HomeStudio(model, car, speedMps, onFailure = onFailure) { ready = it }
-                    if (!ready) Poster(model, car, small = this@BoxWithConstraints.maxWidth < 360.dp)
+                    if (live) HomeStudio(model, car, speedMps, opening, onFailure = onFailure) { surface = it }
+                    if (!ready) Poster(model, car, this@BoxWithConstraints.maxWidth < 360.dp, opening)
+                    else if (opening != null) Spacer(Modifier.fillMaxSize()
+                        .liveIgnition(model.asset, surface?.optics, opening))
                     TextBadge(car)
                 }
                 if (opening != null) OpeningMark(opening)

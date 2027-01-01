@@ -21,6 +21,14 @@ Use dedicated assets only within their [documented scope](vehicle-catalog.md). D
 
 Start with self-contained GLB models and transparent PNG badges as the proposed import formats. Show accepted formats, measured limits and a preview before applying. Reject broken, over-budget or externally linked content without disturbing the existing vehicle. Give an actionable reason. An imported model lacking named parts may offer view-only use. Show customization options only for available parts. Let drivers remove personal files.
 
+## Cold-start calibration
+
+The opening depicts a short visual effect on the model. It never controls physical headlights, reports lamp status or contributes to speed and distance. The light pulses, wheel revolution and tire smoke follow the dial’s single 1.68-second clock. A delayed renderer starts at the current phase. Cancellation restores the ordinary driving view with no smoke, extra light or accumulated rotation.
+
+When replacing a mesh, check the four hub transforms and front lens positions in [HomePreview.kt](../../android/app/src/main/java/work/velox/launcher/garage/HomePreview.kt) and [Materials.kt](../../android/app/src/main/java/work/velox/launcher/garage/Materials.kt). Verify the front badge against the body at both ends of the camera movement. Keep the lens highlights on the front housings even when front and rear lights share a material. Check compact and full rendering separately.
+
+For a new reference image, measure both rim ellipses, the grille center and both lamp centers in [Ignition.kt](../../android/app/src/main/java/work/velox/launcher/garage/Ignition.kt). Coordinates include transparent margins and use half the original 920 × 543 dimensions. A missing calibration leaves the image alone. Inspect the [replay](../media/guides.md#opening-the-cockpit) at normal speed and at one-third speed.
+
 ## Truth and interaction
 
 - Only validated fresh door and light signals may change live indicators. A closed-looking decorative mesh cannot imply a verified closed door. Use explicit unavailable state when necessary.

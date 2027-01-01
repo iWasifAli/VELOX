@@ -41,6 +41,53 @@ class HomePreviewTest {
         }
     }
 
+    @Test fun lateSurfacesJoinTheWelcomeClockAndSleepAtItsEnd() {
+        val late = HomeMotion()
+        val early = HomeMotion()
+        assertTrue(early.advance(100L, null, 0f))
+        for (motion in listOf(late, early)) {
+            assertTrue(motion.advance(1_158L, null, .63f))
+            assertEquals(.63f.startupTurns, motion.turns, 0f)
+            assertTrue(motion.turns in .5f..1f)
+            assertTrue(motion.lampPower > 0f)
+            assertEquals(.63f.headlightPower, motion.lampPower, 0f)
+            assertEquals(-.735, RenderTier.Compact.yaw(motion.elapsedMs), .0001)
+            assertFalse(motion.advance(1_160L, null, 1f))
+            assertEquals(0f, motion.turns, 0f)
+            assertEquals(0f, motion.lampPower, 0f)
+            assertEquals(0.0, motion.metres, 0.0)
+        }
+        assertFalse(HomeMotion().advance(20_000L, null, 1f))
+    }
+
+    @Test fun frozenOpeningClockClearsTheLampsAndStopsSchedulingFrames() {
+        val motion = HomeMotion()
+        assertTrue(motion.advance(5_000L, null, .76f))
+        assertTrue(motion.lampPower > 0f)
+        assertFalse(motion.advance(6_680L, null, .76f))
+        assertEquals(0f, motion.lampPower, 0f)
+        assertEquals(0f, motion.turns, 0f)
+        assertFalse(motion.advance(7_000L, null, .80f))
+        assertTrue(motion.advance(7_100L, 8f, .80f))
+    }
+
+    @Test fun travelPreemptsOrnamentalSpinAndRollsFromRealDistance() {
+        val motion = HomeMotion()
+        assertTrue(motion.advance(100L, 0f, .63f))
+        assertTrue(motion.advance(150L, 12f, .63f))
+        assertEquals(0f, motion.turns, 0f)
+        assertEquals(0f, motion.lampPower, 0f)
+        assertEquals(0.0, motion.metres, 0.0)
+        assertTrue(motion.advance(250L, 12f))
+        assertEquals(1.2, motion.metres, .00001)
+        for (radius in listOf(.284f, .424f)) {
+            val pose = WheelPose(-1.5f, radius, radius)
+            val quarter = pose.transform(0.0, .25f).copyOf()
+            assertArrayEquals(quarter, pose.transform(radius * Math.PI / 2), .00001f)
+            assertArrayEquals(pose.transform(1.2).copyOf(), pose.transform(1.2, 1f), .00001f)
+        }
+    }
+
     @Test fun rollingDistanceUsesMetresPerSecondAndElapsedTimeInsteadOfCountingFrames() {
         for (interval in listOf(20L, 40L, 100L)) {
             val motion = HomeMotion()

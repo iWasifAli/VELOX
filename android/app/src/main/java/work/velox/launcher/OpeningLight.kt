@@ -22,11 +22,13 @@ import kotlinx.coroutines.withContext
 import work.velox.launcher.garage.brandBadgeImage
 import work.velox.launcher.garage.homeResourcesAvailable
 
-// Fraction is read only by draw and layer callbacks. The dashboard, controls and AndroidView
-// keep their normal update cadence. The same timeline works with a fixed frame in a UI test.
+internal const val OPENING_MS = 1_680L
+
+// Only draw and layer callbacks and the render worker sample the fraction. The dashboard,
+// controls and AndroidView keep their normal update cadence.
 internal class OpeningLight(val fraction: State<Float>, val emblem: ImageBitmap? = null)
 
-internal fun openingFraction(elapsedMs: Long) = (elapsedMs / 1_680f).coerceIn(0f, 1f)
+internal fun openingFraction(elapsedMs: Long) = (elapsedMs.toFloat() / OPENING_MS).coerceIn(0f, 1f)
 
 internal fun Float.phase(from: Float, to: Float): Float {
     val t = ((this - from) / (to - from)).coerceIn(0f, 1f)

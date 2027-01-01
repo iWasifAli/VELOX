@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.android.filament.*
 import com.google.android.filament.gltfio.*
+import work.velox.launcher.OpeningLight
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.*
 
@@ -37,7 +38,7 @@ private data class Frame(
     val paint: Paint, val finish: PaintFinish = PaintFinish.Original,
     val wheels: WheelFinish = WheelFinish.Original, val yaw: Double = -.735, val tilt: Double = .22,
     val zoom: Double = 1.0, val bright: Boolean = true, val plate: NumberPlate? = null,
-    val speedMps: Float? = null
+    val speedMps: Float? = null, val opening: State<Float>? = null
 )
 
 @Composable
@@ -100,11 +101,20 @@ internal fun Context.homeResourcesAvailable(): Boolean = try {
         permitRendering(info.lowMemory, power.isPowerSaveMode, thermal, ValueAnimator.areAnimatorsEnabled())
 } catch (_: RuntimeException) { false }
 
+// A visible frame can lack calibration if its model changed. Publish only the
+// immutable lens data returned by mesh verification, never the renderer.
+internal class HomeSurface(val optics: HomeOptics?)
+
 // Home has no gesture layer. Show the reference until a frame has reached the texture.
 @Composable
 internal fun HomeStudio(
-    model: Preview, car: Choice, speedMps: Float?, onFailure: () -> Unit = {}, ready: (Boolean) -> Unit
+    model: Preview, car: Choice, speedMps: Float?, opening: OpeningLight? = null,
+    onFailure: () -> Unit = {}, ready: (HomeSurface?) -> Unit
 ) {
+    // Remember completion even if the opening ends before the first texture arrives.
+    var settled by remember { mutableStateOf<State<Float>?>(null) }
+    if (opening != null && settled == null) SideEffect { settled = mutableFloatStateOf(1f) }
+    val clock = opening?.fraction ?: settled
     val onReady by rememberUpdatedState(ready)
     val reportFailure by rememberUpdatedState(onFailure)
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -120,7 +130,7 @@ internal fun HomeStudio(
         }
     }
     if (!allowed) return
-    DisposableEffect(Unit) { onDispose { onReady(false) } }
+    DisposableEffect(Unit) { onDispose { onReady(null) } }
     AndroidView(
         factory = { context ->
             StudioTexture(context, model.asset, car.series.make, presented = { onReady(it) }) {
@@ -136,7 +146,9 @@ internal fun HomeStudio(
             }
         },
         modifier = Modifier.fillMaxSize(),
-        update = { it.update(Frame(car.paint, car.finish, car.wheels, plate = car.plate, speedMps = speedMps)) }
+        update = {
+            it.update(Frame(car.paint, car.finish, car.wheels, plate = car.plate, speedMps = speedMps, opening = clock))
+        }
     )
 }
 
@@ -145,7 +157,7 @@ internal fun HomeStudio(
 @android.annotation.SuppressLint("ViewConstructor")
 private class StudioTexture(
     context: Context, private val asset: String, private val make: String,
-    private val presented: ((Boolean) -> Unit)? = null,
+    private val presented: ((HomeSurface?) -> Unit)? = null,
     private val unavailable: () -> Unit
 ) : TextureView(context), TextureView.SurfaceTextureListener {
     private val manager = context.getSystemService(ActivityManager::class.java)
@@ -179,16 +191,16 @@ private class StudioTexture(
         session?.resize(width, height)
     }
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
-        if (!shown && session != null) {
+        if (!shown) session?.surface?.let {
             shown = true
-            presented?.invoke(true)
+            presented?.invoke(it)
         }
     }
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
         val active = session ?: return true
         session = null
         active.release()
-        if (shown) presented?.invoke(false)
+        if (shown) presented?.invoke(null)
         shown = false
         return false // The worker releases the texture after it has drained the engine.
     }
@@ -201,6 +213,8 @@ private class StudioTexture(
         @Volatile private var lastDrawMs = 0L
         private var skipped = 0
         private val motion = if (presented == null) null else HomeMotion()
+        @Volatile var surface: HomeSurface? = null
+            private set
         @Volatile private var closed = false
         @Volatile private var latest = frame
         @Volatile private var dimensions = 1 to 1
@@ -227,15 +241,16 @@ private class StudioTexture(
                                 context.plateModel(asset, it)
                             }.also { it.load(texture, mesh, badge) }
                         }
+                        if (motion != null) surface = HomeSurface(mesh.optics)
                     }
                     if (closed) return
                     val active = checkNotNull(studio)
                     val input = latest
                     val animate = motion?.advance(SystemClock.elapsedRealtime(),
-                        input.speedMps.takeIf { active.canRoll }) == true
+                        input.speedMps.takeIf { active.canRoll }, input.opening?.value) == true
                     val yaw = motion?.let { tier.yaw(it.elapsedMs) }
                     val next = if (yaw == null || yaw == input.yaw) input else input.copy(yaw = yaw)
-                    if (!active.render(w, h, next, motion?.metres ?: 0.0)) {
+                    if (!active.render(w, h, next, motion)) {
                         if (++skipped < 5) requestFrame() else fail()
                     } else {
                         skipped = 0
@@ -315,6 +330,10 @@ private class RendererSession(
     private var wheels = emptyList<Pair<Int, WheelPose>>()
     val canRoll get() = wheels.isNotEmpty()
     private var travelled = 0.0
+    private var turns = 0f
+    private var optics: HomeOptics? = null
+    private var lamps = IntArray(0)
+    private var lampPower = 0f
     private var lastWidth = 0
     private var lastHeight = 0
 
@@ -352,6 +371,7 @@ private class RendererSession(
         check(paint?.material?.hasParameter("baseColorFactor") == true)
         wheelFaces = car.instance.materialInstances.filter { it.name == WHEEL_SURFACE }
         if (home && model.wheelHubs.size == 4) {
+            optics = model.optics
             val rolling = model.wheelHubs.mapNotNull { hub ->
                 val entity = car.getFirstEntityByName(hub.name)
                 if (entity == 0 || !engine.transformManager.hasComponent(entity) ||
@@ -449,7 +469,31 @@ private class RendererSession(
         camera.setExposure(if (frame.bright) 14f else 19f, 1f / 125f, 100f)
     }
 
-    fun render(w: Int, h: Int, frame: Frame, metres: Double): Boolean {
+    // Some GLBs share front and rear lens materials. Light only the two front housings.
+    private fun headlights(power: Float) {
+        val lens = optics ?: return
+        if (power == lampPower) return
+        if (lamps.isEmpty()) lamps = IntArray(2) { side ->
+            val id = cleanup.own(entities.create()) { entities.destroy(it) }
+            cleanup.defer { engine.destroyEntity(id) }
+            val z = (lens.z + .04f) * if (side == 0) 1f else -1f
+            LightManager.Builder(LightManager.Type.POINT)
+                .position(lens.x - .11f, lens.y + .015f, z).color(.70f, .88f, 1f)
+                .falloff(.30f).build(engine, id)
+            id
+        }
+        for (id in lamps) {
+            if (power == 0f) scene.removeEntity(id)
+            else {
+                val lights = engine.lightManager
+                lights.setIntensity(lights.getInstance(id), 180_000f * power)
+                if (lampPower == 0f) scene.addEntity(id)
+            }
+        }
+        lampPower = power
+    }
+
+    fun render(w: Int, h: Int, frame: Frame, motion: HomeMotion?): Boolean {
         if (lastWidth != w || lastHeight != h || frame != applied) {
             aimCamera(w, h, frame)
             lastWidth = w
@@ -457,13 +501,15 @@ private class RendererSession(
             updatePlate(frame.plate)
             applyFinish(frame)
         }
-        if (metres != travelled) {
+        if (motion != null) headlights(motion.lampPower)
+        if (motion != null && (motion.metres != travelled || motion.turns != turns)) {
             val transforms = engine.transformManager
             // Plate replacements can move component indices, so retain entity IDs only.
             for ((entity, pose) in wheels) {
-                transforms.setTransform(transforms.getInstance(entity), pose.transform(metres))
+                transforms.setTransform(transforms.getInstance(entity), pose.transform(motion.metres, motion.turns))
             }
-            travelled = metres
+            travelled = motion.metres
+            turns = motion.turns
         }
         if (!renderer.beginFrame(swap, System.nanoTime())) return false
         try { renderer.render(view) } finally { renderer.endFrame() }
