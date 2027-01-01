@@ -1,0 +1,55 @@
+# VELOX 2 GB Android lab
+
+Use a disposable Android 10 or 15 AOSP guest to exercise installation, upgrades and the cockpit on a small landscape screen. Each profile has 2048 MiB RAM, two x86_64 cores, a 1024×600 display at 160 dpi, GPS, software graphics with GLES 3 or newer and no Play Store. This approximates an aftermarket Android launcher. Keep Automotive OS, physical panels and JVM simulations in separate reports.
+
+## Prepare the host
+
+Use a Linux x86_64 host, Python 3.12, JDK 17, OpenSSL, GNU binutils and Android SDK tools. Use a recent Android Emulator with `-id` and `adb emu avd id` support. The lab was developed with 37.3.10. From the repository root, set `ANDROID_HOME` to your SDK and use the following packages.
+
+```sh
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+  platform-tools emulator 'build-tools;35.0.0' \
+  'system-images;android-29;default;x86_64' 'system-images;android-35;default;x86_64'
+python3 -B -m unittest discover -s tools/lab
+```
+
+The unit tests use fake SDK files and ADB responses. To launch a real emulator, keep the same shell and choose an empty directory outside the checkout. Use a fresh directory for each clean install. The lab never wipes existing disks.
+
+```sh
+export VELOX_AVD_HOME="$(mktemp -d)"
+python3 tools/lab/device.py doctor --api 29
+python3 tools/lab/device.py create --api 29
+python3 tools/lab/device.py start --api 29
+python3 tools/lab/device.py info --api 29
+```
+
+For API 35, change the API in each command. To run alongside the API 29 guest, pass `--port 5582` to start, info, smoke and stop. The default port is 5580. For interactive testing, pass `--window` to start. Without KVM, pass `--software` to doctor and start. This slower diagnostic mode uses instruction-based guest time. Its results cannot measure startup, animations or audio latency. The boot timeout defaults to 240 seconds with acceleration and 2400 seconds in software mode. Set `--timeout` up to 3600 seconds on start.
+
+The tool checks the profile, serial, emulator name, QEMU status and launch ID. Keep the session file and log private. On a failed or interrupted run, check the guest's `emulator.log` locally. If session ownership cannot be verified, use the host's emulator manager to inspect the exact AVD. Leave unrelated devices and stale profiles alone. Recreate in a fresh directory when necessary.
+
+## Check a signed parked preview
+
+Use reviewed local folders containing `velox-preview.apk`, `velox-preview-x86_64.apk`, `preview.json` and `preview.json.sig` from the same release. Use only synthetic driver data. The [release tools](../release/README.md) verify both APKs, the signer, package, native libraries, version, notice contents and notice signature before installation. The legacy alpha.1 release has no signed notice.
+
+For example, with separate folders for alpha.4 and alpha.5, run the following on the same guest.
+
+```sh
+python3 tools/lab/smoke.py --folder "$ALPHA4" --tag v0.1.0-alpha.4
+python3 tools/lab/smoke.py --folder "$ALPHA5" --tag v0.1.0-alpha.5 --upgrade
+python3 tools/lab/device.py stop --api 29
+```
+
+The smoke test requires a single-user emulator, refuses unrelated third-party apps and checks the installed version, foreground activity, running process and a positive Android rendered-frame count. The upgrade case requires an older signed preview and uses Android's replacement install. A rendered frame alone cannot establish that all controls are visible. Review the live cockpit separately. Record the JSON result alongside the tested revision and date. Preserve AVD state between checks. After stopping, wait for the emulator to exit before restarting that profile.
+
+Previews through code 5 use the x86_64 companion in this lab. Newer clean installs use the universal primary. Upgrades verify the installed base APK from the guest and stay on its original channel. The tool reads the installed package without copying driver data.
+
+## Release evidence
+
+The smoke test checks the guest event buffer for Android crashes and unresponsive processes before installation and after launch. It also rejects a focused Android hang dialog. On an interactive guest you can inspect the issue and select **Wait** to diagnose recovery. Record any manual intervention separately. Repeat the check on a fresh accelerated guest before release.
+
+[Preview CI](../../.github/workflows/preview.yml) checks KVM and SDK availability before signing. A separate step after signing runs `gate.py` on the ephemeral Linux runner. It launches API 29 then 35, installs the exact preview on each empty profile, checks foreground, process and frame state, and waits for shutdown. A missing guest, failed check or stuck shutdown blocks automatic tag reservation and publication. The runner prints JSON evidence. It does not upload AVD disks, emulator logs or unpublished signed packages. The emulator has network access. Signing variables are restricted to the signing step. The stable workflow has no equivalent automated boot check yet.
+
+For each candidate, exercise both clean installation and upgrade on API 29 and 35. Separately test the in-app installer, denial and recovery, retained profiles, setup, voice permission, local audio, navigation, calls and interrupted journeys using the [journeys](../../docs/product/user-journeys.md) and [release criteria](../../docs/quality/release-criteria.md). The smoke command covers package replacement and launch only. An ADB upgrade does not test consent or retained user data. Keep manual checks marked unrun until exercised.
+
+Repeat on a [parked target panel](../../docs/quality/compatibility.md#panel-report). A guest cannot verify ARM instructions, TS7 firmware, CAN, ignition, audio routing, hands-free calls or reverse camera priority. Never use lab commands to provision a customer's car.

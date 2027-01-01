@@ -35,6 +35,8 @@ Both detailed studies remain unapproved. The local 2016–2018 Civic X study cov
 
 ## Before a public release
 
+For every Android candidate, run the [2 GB head-unit lab](../../tools/lab/README.md) on Android 10 and 15. Attach exact build and install evidence, then exercise the supported journeys and upgrade recovery. Require separate physical evidence for panel qualification.
+
 - Run every story’s independent test and all acceptance scenarios and success criteria. Resolve failed, blocked and unrun required checks. Priorities order private work within the complete first release.
 - Qualify physical devices against the [compatibility matrix](compatibility.md) and [performance protocol](performance.md). Record exact OS and firmware, storage and memory budgets, platform restrictions, source freshness and accepted import limits.
 - Validate actual regional downloads, update frequency, free traffic coverage, weather permissions and attribution. Publish region-specific limitations and configure account allowances within the [service budget](../operations/service-operations.md).

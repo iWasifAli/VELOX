@@ -8,7 +8,7 @@
 
 [![License](https://img.shields.io/badge/license-Apache_2.0-4584ff?style=flat-square)](LICENSE)
 [![Development](https://img.shields.io/badge/status-in_development-8569d6?style=flat-square)](docs/quality/release-criteria.md)
-[![Target](https://img.shields.io/badge/target-Android_9%2B_ARM64-32987c?style=flat-square)](docs/quality/compatibility.md)
+[![Target](https://img.shields.io/badge/target-Android_9%2B_ARM_and_x86-32987c?style=flat-square)](docs/quality/compatibility.md)
 [![Specification](https://img.shields.io/badge/Spec_Kit-17_features-4584ff?style=flat-square)](docs/product/requirements.md)
 
 [Visit VELOX](https://velox-sepia-pi.vercel.app/) · [Watch the demos](#video-demos) · [Run locally](#quick-start) · [Compare themes](#six-dashboard-themes-day-and-night) · [Explore the garage](#pakistan-vehicle-catalog) · [Read the specs](#product-specifications) · [Releases](https://github.com/iWasifAli/VELOX/releases)
@@ -20,7 +20,7 @@
 </div>
 
 > [!IMPORTANT]
-> **[Download the signed VELOX preview](https://velox-sepia-pi.vercel.app/download) · Parked evaluation only.** This signed test APK requires Android 10+ on ARM64. No head unit is qualified for driving. [Install and test on a panel or emulator](docs/quality/parked-evaluation.md). Keep the factory Home screen, camera, warnings and controls accessible.
+> **[Download the signed VELOX preview](https://velox-sepia-pi.vercel.app/download) · Parked evaluation only.** Use Android 10+ and check your panel’s supported ABIs. The panel download through alpha.5 is ARM64-only. The next build adds ARMv7 with NEON, x86 and x86_64. No head unit is qualified for driving. [Install and test on a panel or emulator](docs/quality/parked-evaluation.md). Keep the factory Home screen, camera, warnings and controls accessible.
 
 ## What VELOX does
 
@@ -177,7 +177,7 @@ The [Spec Kit](docs/product/requirements.md) defines 17 features and [12 user jo
 
 | Area | Stack and entry point |
 |---|---|
-| [Android panel](android/README.md) | Kotlin, Jetpack Compose, Room, DataStore, Media3, WorkManager, Filament, Vosk, MapLibre and Valhalla. Android 9+ on 64-bit ARM is the current build target |
+| [Android panel](android/README.md) | Kotlin, Jetpack Compose, Room, DataStore, Media3, WorkManager, Filament, Vosk, MapLibre and Valhalla. The primary build targets Android 9+ on 32-bit and 64-bit ARM and x86 |
 | [Public website](web/site/README.md) | React, TypeScript, Vite, Three.js and local glTF assets |
 | [Passenger](web/passenger/README.md) and [staff](web/admin/README.md) | Separate browser clients with distinct permissions and deployment boundaries |
 | [API](backend/README.md) | Rust, Axum, SQLx, PostgreSQL and Supabase Auth. See the [HTTP contract](contracts/openapi/velox.yaml) |
@@ -192,6 +192,8 @@ Read the [system overview](docs/architecture/overview.md), [Android design](docs
 
 ## Build and verify
 
+Use the [2 GB emulator lab](tools/lab/README.md) for a reproducible aftermarket head-unit profile, signed APK installation and upgrade checks on Android 10 and 15. Run the host tests below before starting any device.
+
 Start from the repository root. Follow the [Android guide](android/README.md) for JDK 17, SDK 35, Build Tools 35.0.0, Platform Tools and NDK 27.0.12077973. Set `ANDROID_HOME` to your SDK. The reader tests use Pandoc and Python’s lxml package.
 
 ```sh
@@ -201,6 +203,7 @@ python3 tools/check_specs.py
 python3 tools/check_art.py --list
 python3 -m unittest discover -s tools
 python3 -m unittest discover -s tools/release
+python3 -B -m unittest discover -s tools/lab
 ```
 
 Use Node 24 and Chromium for the browser suites. Set `CHROMIUM_PATH` to a local binary or install Playwright Chromium. The admin demo uses loopback and fictional records. Browser fixtures exercise service responses locally.

@@ -14,7 +14,7 @@ All product features must have a supported route on Android 10 (API 29) and newe
 - On API 29 and 30 use the [verified local recognizer](../../android/VOICE.md) for wake, commands and AI activation. On API 31 and later prefer Android on-device speech for push-to-talk where available. Never silently select cloud recognition.
 - Below API 33 a paused player's actual output cannot be verified reliably. Offer a manual Play cue after a confirmed call. Use legacy Bluetooth permission through API 30 and request Nearby devices from API 31.
 - Keep Android installer approval on systems that require it. Use the authenticated Keystore path appropriate to the OS. Never weaken storage protection when secure hardware is missing.
-- Exercise API 29 through 35, including API 32. Qualify later Android releases on their own firmware. Simulator results cannot establish hardware, timing, OEM integration or microphone accuracy.
+- Exercise API 29 through 35, including API 32. Qualify later Android releases on their own firmware. Simulator results cannot establish hardware, timing, OEM integration or microphone accuracy. Use the [head-unit lab](../../tools/lab/README.md) for reproducible AOSP installation and startup tests.
 
 ## Candidate configurations
 
