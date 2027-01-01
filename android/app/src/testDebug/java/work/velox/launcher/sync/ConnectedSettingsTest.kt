@@ -65,7 +65,7 @@ class ConnectedSettingsTest {
 
     // Keep the real activity, account checks, DataStore, screen and retry collector.
     // Only the registration, protected queue and server are simulated. No app hooks.
-    private fun connect(remote: Panel, kind: Category) {
+    private fun connect(remote: Panel, kind: Category, beforeWrite: (Cache) -> Unit = {}) {
         awaitPanel { !host.busy && cockpit.owner != null && cockpit.screen.value.unlocked }
         panel.runOnIdle {
             val owner = cockpit
@@ -90,8 +90,10 @@ class ConnectedSettingsTest {
             val link = PanelLink("https://test.invalid", api, vault)
             val queue = object : BackupStore by remote {
                 override fun write(binding: Binding, category: Category, value: String) {
+                    val snapshot = if (category == kind) Cache.read(category, value) else null
+                    if (snapshot != null) beforeWrite(snapshot)
                     remote.write(binding, category, value)
-                    if (category == kind) stored = Cache.read(category, value)
+                    if (snapshot != null) stored = snapshot
                 }
             }
             val client = BackupClient(queue, { id, path, body ->
@@ -157,7 +159,7 @@ class ConnectedSettingsTest {
         awaitPanel { layout.theme == value }
     }
 
-    private fun reconnect() {
+    private fun validateNetwork() {
         awaitPanel { (network.networkCallbacks - existing).size == 1 }
         offline = false
         val callback = (network.networkCallbacks - existing).single()
@@ -166,6 +168,10 @@ class ConnectedSettingsTest {
         val caps = ShadowNetworkCapabilities.newInstance()
         shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         callback.onCapabilitiesChanged(wifi, caps)
+    }
+
+    private fun reconnect() {
+        validateNetwork()
         awaitPanel { stored.pendingCount == 0 && stored.records.isNotEmpty() }
     }
 
@@ -267,8 +273,8 @@ class ConnectedSettingsTest {
         assertEquals(1, remote.changes.size)
     }
 
-    private fun approveIncomingAppearance(remote: Panel) {
-        connect(remote, Category.Appearance)
+    private fun approveIncomingAppearance(remote: Panel, beforeWrite: (Cache) -> Unit = {}) {
+        connect(remote, Category.Appearance, beforeWrite)
         theme(Theme.Clean)
         awaitPanel { cockpit.pendingLayoutSaves == 0 }
         allow(Category.Appearance)
@@ -475,6 +481,96 @@ class ConnectedSettingsTest {
         assertEquals(previous, layout)
         assertEquals(before, stored.encode())
         assertTrue(remote.changes.isEmpty())
+    }
+
+    @Test(timeout = 90_000) fun interruptedReceiptRequiresReviewAfterTheDriverRevertsOffline() {
+        val kind = Category.Appearance
+        val remote = Panel(kind)
+        val rejected = AtomicBoolean()
+        approveIncomingAppearance(remote) { snapshot ->
+            if (snapshot.agreed?.revision == 4L) {
+                rejected.set(true)
+                throw java.io.IOException("Protected storage unavailable")
+            }
+        }
+        val original = layout
+        val next = original.copy(theme = Theme.Elegant)
+        val incoming = PortableSettings.appearance(next).value
+        remote.pull = { fullSetting(it, 4L, incoming) }
+        remote.revisions = { SyncReply(200, JSONObject().put("appearance", "4")) }
+        reconnect()
+        tap("Settings")
+        awaitPanel { layout == next && rejected.get() && visible("New appearance") }
+        assertTrue(stored.interrupted)
+        assertEquals(3L, stored.agreed?.revision)
+        assertEquals(0, stored.pendingCount)
+        tap("Done")
+
+        // Switching through Guest creates a new cockpit and backup client in this process.
+        val first = cockpit
+        settings("Drivers")
+        tap("Switch to guest")
+        awaitPanel { !host.busy && cockpit.owner == null && cockpit.screen.value.unlocked }
+        assertNull(cockpit.backups)
+        settings("Drivers")
+        tap("Switch to Driver")
+        connect(remote, kind)
+        assertNotSame(first, cockpit)
+        awaitPanel { layout == next }
+        settings("Cloud backup")
+        awaitPanel { visible("Appearance · Review update") }
+        tap("Done")
+        offline = true
+        theme(original.theme)
+        awaitPanel { cockpit.pendingLayoutSaves == 0 && stored.edit != null }
+        assertEquals(0L, stored.edit?.baseRevision)
+        assertEquals(1, remote.changes.size)
+
+        remote.mutation = { SyncReply(200, JSONObject().put("status", "conflict").put("revision", 5L)) }
+        validateNetwork()
+        awaitPanel { stored.blocked }
+        assertEquals(2, remote.changes.size)
+        val edit = remote.changes.last()
+        assertEquals(0L, edit.getLong("baseRevision"))
+        assertEquals("Clean", edit.getJSONObject("value").getString("theme"))
+        assertEquals(original, layout)
+        val conflict = RemoteRecord("default", 5, incoming, listOf(edit.getJSONObject("value")))
+        remote.pull = { SyncReply(200, JSONObject().put("records", JSONArray().put(conflict.encode()))
+            .put("nextCursor", 5L).put("more", false)) }
+        settings("Cloud backup")
+        awaitPanel { visible("Appearance · Blocked") }
+        tap("Appearance · Blocked")
+        tap("Review cloud copies")
+        awaitPanel { stored.cursor == 5L && visible("Review cloud copies") }
+        tap("Keep current · Elegant · Night · Panel brightness")
+        remote.mutation = { SyncReply(200, JSONObject().put("status", "complete").put("revision", 6L)) }
+        tap("Confirm")
+        awaitPanel { stored.pendingCount == 0 && visible("Review cloud copies") }
+        assertTrue(remote.changes.last().getBoolean("resolve"))
+        assertEquals(5L, remote.changes.last().getLong("baseRevision"))
+        assertTrue(stored.interrupted)
+        assertEquals(original, layout)
+
+        remote.pull = { request ->
+            if (request.getLong("cursor") == 6L)
+                SyncReply(200, JSONObject().put("records", JSONArray()).put("nextCursor", 6L).put("more", false))
+            else {
+                val row = RemoteRecord("default", 6, incoming)
+                SyncReply(200, JSONObject().put("records", JSONArray().put(row.encode()))
+                    .put("nextCursor", 6L).put("more", false))
+            }
+        }
+        tap("Review cloud copies")
+        awaitPanel { stored.cursor == 6L && visible("Review cloud copies") }
+        tap("Restore on this panel")
+        tap("Confirm")
+        awaitPanel { layout == next && stored.agreed?.revision == 6L && !stored.interrupted }
+        awaitPanel { visible("Settings restored on this panel.") }
+        assertFalse(visible("Restore on this panel"))
+        assertTrue(visible("New cloud settings can apply while this driver has Settings open."))
+        assertTrue(stored.receiving && stored.automatic)
+        assertEquals(3, remote.changes.size)
+        assertEquals(0, stored.pendingCount)
     }
 
     @Test(timeout = 90_000) fun offlineThemeSurvivesGuestAndReturnsOnlyToItsDriver() {

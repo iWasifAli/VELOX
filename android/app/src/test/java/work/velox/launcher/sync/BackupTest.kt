@@ -118,6 +118,114 @@ internal class Panel(private val target: Category = Category.Appearance) : Backu
 }
 
 class BackupTest {
+    @Test fun aContradictoryConflictReceiptCannotDiscardTheQueuedChange() = runBlocking {
+        for (variants in listOf(emptyList(), listOf(appearance(Theme.Elegant).value))) {
+            val panel = Panel()
+            val client = panel.connected()
+            panel.mutation = { ack(5, "conflict") }
+            panel.pull = { page(RemoteRecord("default", 5, appearance().value, variants)) }
+            val result = client.upload(target, listOf(appearance(Theme.Sport)))
+            assertEquals(1, result.category().pending)
+            assertEquals(panel.changes.single().toString(), panel.saved().mutations.single().toString())
+            assertNull(panel.saved().agreed)
+        }
+    }
+
+    @Test fun aReplayAfterAnotherDeviceResolvedTheConflictCannotClaimTheLocalEditWon() = runBlocking {
+        val panel = Panel()
+        val client = panel.connected()
+        client.enableAutomatic(target)
+        client.detach()
+        client.edited(panel, Layout(), Layout(theme = Theme.Sport))
+        panel.mutation = { ack(5, "conflict") }
+        client.reconnect(panel.device, panel)
+        val first = panel.changes.single().toString()
+        assertTrue(panel.saved().blocked)
+        val winner = RemoteRecord("default", 6, appearance(Theme.Elegant).value)
+        panel.pull = { page(winner) }
+        val retry = panel.client()
+        retry.refresh(panel.device)
+        val result = retry.retry(target)
+        assertEquals(listOf(first, first), panel.changes.map { it.toString() })
+        assertEquals("Another panel settled this conflict. Review cloud copies before continuing.", result.message)
+        assertEquals(0, result.category().pending)
+        assertEquals(6L, result.category().records.single().revision)
+        assertNull(panel.saved().agreed)
+        assertEquals(target, retry.verifySetting(target, winner).loaded)
+        assertTrue(retry.recordRestore(target, 6L, Layout(theme = Theme.Elegant)))
+        assertEquals(6L, panel.saved().agreed?.revision)
+    }
+
+    @Test fun thePanelMustRecordTheInterruptionGuardBeforeChangingPreferences() = runBlocking {
+        val panel = Panel()
+        val client = panel.connected()
+        val local = Layout(theme = Theme.Clean)
+        client.upload(target, listOf(appearance()))
+        panel.pull = { page(RemoteRecord("default", 3, appearance().value)) }
+        assertTrue(client.setReceiving(target, true, local).category().receiving)
+        client.detach()
+        val before = panel.saved().encode()
+        panel.pull = { page(RemoteRecord("default", 4, appearance(Theme.Elegant).value)) }
+        panel.storageFail = true
+        assertFalse(client.receiveSetting(panel.device, target, local, panel, 4) {
+            throw AssertionError("Attempted a preference edit with unwritable backup storage")
+        })
+        panel.storageFail = false
+        assertEquals(before, panel.saved().encode())
+        assertFalse(client.receiveSetting(panel.device, target, local, panel, 4) { true })
+        assertEquals(before, panel.saved().encode())
+        assertFalse(client.receiveSetting(panel.device, target, local, panel, 4) { apply ->
+            assertTrue(panel.saved().interrupted)
+            assertEquals(Theme.Elegant, apply(local)?.theme)
+            throw IOException("Preference commit uncertain")
+        })
+        val next = panel.client()
+        assertTrue(next.refresh(panel.device).category().interrupted)
+        val record = next.pull(target).category().records.single()
+        assertEquals(target, next.verifySetting(target, record).loaded)
+        assertTrue(next.recordRestore(target, 4L, Layout(theme = Theme.Elegant)))
+        assertFalse(panel.saved().interrupted)
+        assertTrue(panel.saved().receiving)
+    }
+
+    @Test fun aLocalReversalSurvivesAnInterruptedIncomingCommitAndRestart() = runBlocking {
+        for (kind in listOf(target, Category.Controls)) for (sending in listOf(true, false)) {
+            val panel = Panel(kind)
+            val client = panel.connected()
+            val previous = Layout(theme = Theme.Clean)
+            val next = if (kind == target) previous.copy(theme = Theme.Elegant) else previous.copy(miles = true)
+            fun item(layout: Layout) = if (kind == target) PortableSettings.appearance(layout)
+                else PortableSettings.controls(layout)
+            client.upload(kind, listOf(item(previous)))
+            if (sending) client.enableAutomatic(kind)
+            panel.pull = { page(RemoteRecord("default", 3, item(previous).value)) }
+            assertTrue(client.setReceiving(kind, true, previous).categories.getValue(kind).receiving)
+            client.detach()
+            panel.pull = { page(RemoteRecord("default", 4, item(next).value)) }
+            var local = previous
+            assertFalse(client.receiveSetting(panel.device, kind, previous, panel, 4) { apply ->
+                local = requireNotNull(apply(local))
+                panel.storageFail = true
+                true
+            })
+            assertEquals(next, local)
+            panel.storageFail = false
+            panel.offline = true
+            val restart = panel.client()
+            restart.edited(panel, local, previous)
+            local = previous
+            val saved = panel.saved(kind)
+            assertEquals(if (sending) 1 else 0, saved.pendingCount)
+            if (sending) assertEquals(0L, saved.edit?.baseRevision)
+            panel.offline = false
+            val unexpected = SyncTransport { _, _, _ -> throw AssertionError("Interrupted update retried") }
+            assertFalse(restart.receiveSetting(panel.device, kind, local, unexpected, 4) {
+                throw AssertionError("Replaced a manual reversal")
+            })
+            assertEquals(1, panel.changes.size)
+        }
+    }
+
     @Test fun onlySeparateIncomingPermissionAllowsAValidatedSettingToBeApplied() = runBlocking {
         for (kind in listOf(Category.Appearance, Category.Controls)) {
             val panel = Panel(kind)

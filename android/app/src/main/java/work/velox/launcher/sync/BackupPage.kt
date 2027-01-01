@@ -240,6 +240,7 @@ internal fun BackupPage(cockpit: Cockpit) {
                     data.conflicting -> "Review versions"
                     data.blocked -> "Blocked"
                     data.pending > 0 -> "${data.pending} pending"
+                    data.interrupted -> "Review update"
                     data.receiving -> if (data.automatic) "Send and receive" else "Receive"
                     data.automatic -> "Automatic"
                     data.enabled -> "On"
@@ -299,6 +300,8 @@ internal fun BackupPage(cockpit: Cockpit) {
             }
             if (!data.enabled || data.pendingConsent != null) return@item
             if (selected.supportsAutomatic) {
+                if (data.interrupted && !review && note.isBlank())
+                    Text("Update interrupted. Review cloud copies and restore your choice, or back up this panel’s settings.")
                 if (data.automatic) {
                     Text("Automatic backup is on. Turn off this category to stop and clear its queue.")
                 } else {
@@ -311,12 +314,12 @@ internal fun BackupPage(cockpit: Cockpit) {
                     }) { Text("Back up future changes automatically") }
                 }
                 if (data.receiving) {
-                    Text("New cloud settings can apply while this driver has Settings open.")
+                    if (!data.interrupted) Text("New cloud settings can apply while this driver has Settings open.")
                     OutlinedButton(enabled = !busy, onClick = {
                         transfer { client.setReceiving(selected, false, cockpit.screen.value.layout) }
                     }) { Text("Stop automatic updates") }
                 } else {
-                    OutlinedButton(enabled = !busy && !status.paused && data.pending == 0 && !data.conflicting, onClick = {
+                    OutlinedButton(enabled = !busy && !status.paused && !data.interrupted && data.pending == 0 && !data.conflicting, onClick = {
                         decision = Decision("Receive future changes to ${selected.label.lowercase()} on this panel? " +
                             selected.disclosure() + " First upload or restore a matching copy. When you open Settings, " +
                             "new cloud changes can apply automatically. Conflicts and deletions still need review.") {
@@ -387,9 +390,9 @@ internal fun BackupPage(cockpit: Cockpit) {
                     Button(enabled = localReady, onClick = {
                         decision = Decision("Apply ${data.records.size} reviewed cloud items? Matching local values will be replaced. Deleted items will be removed or reset.") {
                             runTask {
+                                val id = generation
                                 if (selected.supportsAutomatic) {
                                     reviewedLayout = null
-                                    val id = generation
                                     val fresh = client.verifySetting(selected, data.records.single())
                                     if (id != generation || !cockpit.backupsAllowed()) return@runTask
                                     if (fresh.loaded != selected) {
@@ -397,7 +400,11 @@ internal fun BackupPage(cockpit: Cockpit) {
                                         return@runTask
                                     }
                                 }
-                                note = cockpit.restoreBackup(selected, data.records, baseline)
+                                val message = cockpit.restoreBackup(selected, data.records, baseline)
+                                if (selected.supportsAutomatic) {
+                                    val saved = client.afterRestore(message)
+                                    if (id == generation && cockpit.backupsAllowed()) status = saved
+                                } else note = message
                             }
                         }
                     }) { Text("Restore on this panel") }

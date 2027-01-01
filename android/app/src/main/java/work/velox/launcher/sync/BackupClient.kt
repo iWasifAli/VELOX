@@ -45,7 +45,7 @@ private fun Cache.matchingSetting(category: Category, layout: Layout): RemoteRec
     val base = agreed ?: return null
     val latest = records["default"] ?: return null
     return base.takeIf {
-        enabled && !blocked && pendingConsent == null && pendingCount == 0 &&
+        enabled && !blocked && !interrupted && pendingConsent == null && pendingCount == 0 &&
             base.value != null && latest.revision == base.revision && latest.alternatives.isEmpty() &&
             equivalent(latest.value, base.value) && base.matchesSetting(category, layout)
     }
@@ -174,11 +174,12 @@ class BackupClient internal constructor(
                         val record = cache.records["default"]
                         // A review cannot rebase an edit, even if the two themes happen to match.
                         val base = cache.edit?.baseRevision ?: prior?.takeIf { it.uploadsSetting() }?.count("baseRevision")
-                            ?: cache.agreed?.takeIf { it.matchesSetting(category, change.before) }?.revision ?: 0L
+                            ?: cache.agreed?.takeIf { !cache.interrupted && it.matchesSetting(category, change.before) }
+                                ?.revision ?: 0L
                         val value = requireNotNull(item.value)
                         val unchanged = if (prior != null)
                             (record == null || record.revision <= base) && equivalent(prior.valueOrNull(), value)
-                        else equivalent(record?.value, value) || cache.agreed?.let {
+                        else (record?.revision == base && equivalent(record.value, value)) || cache.agreed?.let {
                             // Undoing an unsent edit to a restored reset must leave the cloud deletion intact.
                             it.value == null && it.revision == base && it.matchesSetting(category, change.after)
                         } == true
@@ -410,7 +411,7 @@ class BackupClient internal constructor(
                     if (previous != null && previous.alternatives.isNotEmpty()) {
                         throw Failure(409, "Choose a saved alternative first.")
                     }
-                    if (equivalent(previous?.value, value)) continue
+                    if (!cache.interrupted && equivalent(previous?.value, value)) continue
                 }
                 pending[item.id] = mutation(category, cache.version, item.id, previous?.revision ?: 0L, value, resolve)
             }
@@ -493,16 +494,24 @@ class BackupClient internal constructor(
                         val agreed = if (uploaded && revision > (current.agreed?.revision ?: 0L))
                             RemoteRecord(id, revision, body.valueOrNull()) else current.agreed
                         save(s, category, current.copy(records = records, mutations = current.mutations.drop(1),
-                            edit = edit, agreed = agreed,
+                            edit = edit, agreed = agreed, interrupted = current.interrupted && !uploaded,
                             blocked = false, failures = 0, retryAt = 0))
                     }
                     "conflict" -> {
                         if (automatic) throw Failure(409, "Review cloud copies before continuing.")
                         pages(s, category)
                         val latest = selected(s, category)
-                        require((latest.records[id]?.revision ?: 0) >= revision)
+                        val record = requireNotNull(latest.records[id])
+                        require(record.revision >= revision)
+                        if (record.revision == revision)
+                            require(record.alternatives.isNotEmpty() && record.includes(body.valueOrNull()))
                         save(s, category, latest.copy(mutations = latest.mutations.drop(1),
                             blocked = false, failures = 0, retryAt = 0))
+                        // The server replays the original receipt even after another
+                        // device has settled that conflict. Never claim this edit won.
+                        if (record.revision > revision && record.alternatives.isEmpty() &&
+                            !record.includes(body.valueOrNull()))
+                            return "Another panel settled this conflict. Review cloud copies before continuing."
                     }
                     else -> throw Failure(422, "Unexpected backup response.")
                 }
@@ -680,12 +689,20 @@ class BackupClient internal constructor(
                 lock.withLock {
                     val cache = unchanged() ?: return@withLock false
                     currentCoroutineContext().ensureActive()
-                    val written = apply { local ->
-                        if (current() && PortableSettings.unchanged(category, layout, local))
-                            PortableSettings.restoreLayout(category, local, row.value)
-                        else null
+                    // DataStore and the protected cache commit separately. Mark the gap
+                    // before editing preferences so process loss cannot revive the old base.
+                    store.write(binding, category, cache.copy(interrupted = true).encode())
+                    var prepared = false
+                    val written = try {
+                        apply { local ->
+                            if (!current() || !PortableSettings.unchanged(category, layout, local)) null
+                            else PortableSettings.restoreLayout(category, local, row.value).also { prepared = true }
+                        }
+                    } finally {
+                        // A refused transform could not have reached the preference file.
+                        if (!prepared) store.write(binding, category, cache.encode())
                     }
-                    if (!written || !current()) return@withLock false
+                    if (!prepared || !written || !current()) return@withLock false
                     store.write(binding, category, cache.copy(cursor = row.revision,
                         records = mapOf(row.id to row), agreed = row).encode())
                     true
@@ -857,7 +874,7 @@ class BackupClient internal constructor(
                     if (!current.enabled || current.version != checked.version || current.pendingCount != 0 ||
                         row.revision != revision || row.revision != checked.records.getValue("default").revision ||
                         row.alternatives.isNotEmpty() || !row.matchesSetting(category, applied)) return@withLock false
-                    Work(epoch).save(expected, category, current.copy(agreed = row))
+                    Work(epoch).save(expected, category, current.copy(agreed = row, interrupted = false))
                     true
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -867,6 +884,9 @@ class BackupClient internal constructor(
             }
         }
     }
+
+    // Consume the old review and show the persisted recovery state without a network refresh.
+    internal suspend fun afterRestore(message: String) = run(null) { message }
 
     suspend fun resolve(
         category: Category, recordId: String, choice: Int, expectedRevision: Long? = null,

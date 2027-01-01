@@ -39,7 +39,8 @@ class CategoryState(
     val localPending: List<Portable> = emptyList(),
     val pendingConsent: ConsentChange? = null,
     val automatic: Boolean = false,
-    val receiving: Boolean = false
+    val receiving: Boolean = false,
+    val interrupted: Boolean = false
 ) {
     val conflicting get() = records.any { it.alternatives.isNotEmpty() }
 }
@@ -102,7 +103,9 @@ internal data class Cache(
     val edit: SettingEdit? = null,
     // The last applied setting or acknowledged local upload. A pull only changes records.
     val agreed: RemoteRecord? = null,
-    val receiving: Boolean = false
+    val receiving: Boolean = false,
+    // The panel may have committed preferences without recording their revision.
+    val interrupted: Boolean = false
 ) {
     val pendingCount get() = mutations.size + if (edit == null) 0 else 1
     fun pendingValues(recordId: String? = null) = buildList {
@@ -116,11 +119,11 @@ internal data class Cache(
 
     fun view() = CategoryState(enabled, pendingCount, blocked, records.values.map { record ->
         RemoteRecord(record.id, record.revision, record.value?.snapshot(), record.alternatives.map { it?.snapshot() })
-    }, retryAt, pendingValues(), pendingConsent, automatic, receiving)
+    }, retryAt, pendingValues(), pendingConsent, automatic, receiving, interrupted)
 
     fun encode(): String = JSONObject().put("version", version).put("enabled", enabled)
         .put("cursor", cursor).put("records", JSONArray(records.values.map { it.encode() }))
-        .put("agreed", agreed?.encode()).put("receiving", receiving)
+        .put("agreed", agreed?.encode()).put("receiving", receiving).put("interrupted", interrupted)
         .put("mutations", JSONArray(mutations)).put("blocked", blocked).put("failures", failures)
         .put("automatic", automatic).put("edit", edit?.let {
             JSONObject().put("baseRevision", it.baseRevision).put("value", it.value)
@@ -168,10 +171,11 @@ internal data class Cache(
                 }
             } else null
             val receiving = json.has("receiving") && json.flag("receiving")
-            require(!receiving || agreed != null)
+            val interrupted = json.has("interrupted") && json.flag("interrupted")
+            require(!(receiving || interrupted) || agreed != null)
             return Cache(version, enabled, json.count("cursor"), records.associateBy { it.id },
                 pending, json.flag("blocked"), json.count("failures", 8).toInt(), json.count("retryAt"), consent,
-                automatic, edit, agreed, receiving)
+                automatic, edit, agreed, receiving, interrupted)
         }
     }
 }
