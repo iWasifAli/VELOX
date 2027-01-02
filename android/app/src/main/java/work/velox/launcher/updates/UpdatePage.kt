@@ -59,6 +59,7 @@ fun UpdatePage(cockpit: Cockpit) {
     val offer = when (result) {
         is UpdateStatus.Available -> result.offer
         is UpdateStatus.StorageLow -> result.offer
+        is UpdateStatus.Interrupted -> result.offer
         is UpdateStatus.Downloaded -> result.offer
         else -> null
     }
@@ -137,19 +138,20 @@ fun UpdatePage(cockpit: Cockpit) {
                 }) { Text("Install verified update") }
             }
         }
-        if (result is UpdateStatus.Available && !policy.paused && !state.busy) {
+        if ((result is UpdateStatus.Available || result is UpdateStatus.Interrupted) &&
+            !policy.paused && !state.busy) {
             Button(enabled = !submitting, onClick = {
-                cockpit.edit { updater.manual(download = true) }
-            }) { Text("Download update") }
+                cockpit.edit { updater.manual(offer) }
+            }) { Text(if (result is UpdateStatus.Interrupted) "Retry download" else "Download update") }
         }
         OutlinedButton(enabled = !state.busy && !submitting, onClick = {
-            cockpit.edit { updater.manual(download = false) }
+            cockpit.edit { updater.manual() }
         }) { Text("Check for updates") }
         if (state.progress != null || policy.paused) {
             OutlinedButton(enabled = !submitting, onClick = {
                 cockpit.edit {
                     updater.policy(policy.copy(paused = !policy.paused))
-                    if (policy.paused && !policy.automatic) updater.manual(download = true)
+                    if (policy.paused && !policy.automatic) updater.manual(offer)
                 }
             }) { Text(if (policy.paused) "Resume download" else "Pause download") }
         }

@@ -100,14 +100,16 @@ internal suspend fun retryAfterPolicyChange(
     automatic && policy.automatic && !policy.paused
 }
 
-internal class UpdateController(private val app: Context) {
-    private val client = when (channel) {
+internal class UpdateController(
+    private val app: Context,
+    private val client: PanelUpdates? = when (channel) {
         UpdateChannel.Preview -> PanelUpdates.createPreview(app)
         UpdateChannel.Stable -> PanelUpdates.create(
             app, BuildConfig.UPDATE_REPOSITORY, BuildConfig.UPDATE_PUBLIC_KEY_B64, BuildConfig.ANDROID_SIGNER_SHA256
         )
-        UpdateChannel.Disabled -> PanelUpdates.disabled(app)
+        UpdateChannel.Disabled -> null
     }
+) {
     private val prefs = app.getSharedPreferences("stable_updates", Context.MODE_PRIVATE)
     private val network = app.getSystemService(ConnectivityManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -125,14 +127,16 @@ internal class UpdateController(private val app: Context) {
         ),
         prefs.getLong("checked", 0),
         when {
-            !configured -> "This build has no configured update channel."
+            client == null -> "This build has no configured update channel."
             installed ->
                 "Update installed. Running version ${BuildConfig.VERSION_NAME}."
             else -> prefs.getString("message", null) ?: "No update check yet."
         },
-        if (configured) null else UpdateStatus.Disabled
+        if (client == null) UpdateStatus.Disabled else null
     ))
-    val installer = PrivateInstaller(app, client, prefs, ::report, ui, allowUnattended = channel == UpdateChannel.Stable)
+    val installer = PrivateInstaller(
+        app, client ?: PanelUpdates.disabled(app), prefs, ::report, ui, allowUnattended = channel == UpdateChannel.Stable
+    )
     init {
         installer.reconcile()
     }
@@ -209,21 +213,22 @@ internal class UpdateController(private val app: Context) {
         schedule()
     }
 
-    fun manual(download: Boolean) {
-        scope.launch { refresh(automatic = false, download = download) }
+    // After process death a paused manual transfer has no reviewed offer. Check only.
+    fun manual(expected: UpdateOffer? = null) {
+        scope.launch { refresh(automatic = false, expected = expected) }
     }
 
-    suspend fun refresh(automatic: Boolean, download: Boolean = true) =
-        retryAfterPolicyChange(automatic, { ui.value.policy }) { transfer(automatic, download) }
+    suspend fun refresh(automatic: Boolean, expected: UpdateOffer? = null) =
+        retryAfterPolicyChange(automatic, { ui.value.policy }) { transfer(automatic, expected) }
 
-    private suspend fun transfer(automatic: Boolean, download: Boolean) = withContext(Dispatchers.Main.immediate) {
+    private suspend fun transfer(automatic: Boolean, expected: UpdateOffer?) = withContext(Dispatchers.Main.immediate) {
         // A paused download may still own the partial file. Wait for its cleanup
         // before checking the current policy or starting another request.
         active?.takeIf { it.isCancelled }?.join()
         val policy = ui.value.policy
         if (active != null) return@withContext automatic
         installer.reconcile()
-        if (!configured || installer.busy ||
+        if (client == null || installer.busy ||
             (automatic && (!policy.automatic || policy.paused))) return@withContext false
         active = coroutineContext.job
         ui.update { it.copy(busy = true, message = "Checking signed release…") }
@@ -232,7 +237,11 @@ internal class UpdateController(private val app: Context) {
             val now = System.currentTimeMillis()
             prefs.edit().putLong("checked", now).apply()
             ui.update { it.copy(result = checked, checkedAt = now) }
-            if (download && checked is UpdateStatus.Available && !policy.paused) {
+            if ((automatic || expected != null) && checked is UpdateStatus.Available && !policy.paused) {
+                if (expected != null && checked.offer != expected) {
+                    report("Update changed. Review the new version before downloading.")
+                    return@withContext false
+                }
                 if (!policy.mayDownload(!automatic, metered())) {
                     report("Update available. Waiting for an unmetered connection.")
                     return@withContext false
@@ -251,7 +260,7 @@ internal class UpdateController(private val app: Context) {
             }
             val result = ui.value.result
             report(result.description())
-            result == UpdateStatus.Unavailable
+            result == UpdateStatus.Unavailable || result is UpdateStatus.Interrupted
         } catch (_: MeteredNetwork) {
             report("Waiting for an unmetered connection.")
             false
@@ -285,6 +294,7 @@ internal fun UpdateStatus?.description(): String = when (this) {
     UpdateStatus.Incompatible -> "This release does not support this panel."
     UpdateStatus.PackageConflict -> "Android reported a package conflict. Check the installed app and version."
     UpdateStatus.Unavailable -> "Could not complete the check or transfer. Retry when connected."
+    is UpdateStatus.Interrupted -> "Download interrupted. Check for updates or retry. The installed app is unchanged."
     UpdateStatus.Rejected -> "Verification failed. The current app is unchanged."
     is UpdateStatus.StorageLow -> STORAGE_LOW_MESSAGE
     UpdateStatus.OfferChanged -> "The release changed. Check again."

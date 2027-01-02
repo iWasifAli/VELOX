@@ -38,7 +38,13 @@ internal data class AppIdentity(
 internal interface ReleaseFeed {
     suspend fun check(assets: Assets, onCurrent: (UpdateOffer) -> Unit = {}): UpdateStatus
     fun matches(offer: UpdateOffer, apk: AppIdentity?): Boolean
+    fun canRetain(apk: AppIdentity): Boolean = false
 }
+
+// Keeping an inactive cache entry does not authorize installing it.
+private fun AppIdentity.canRetain(apk: AppIdentity, sdk: Int) =
+    apk.packageName == packageName && apk.signerSha256 == signerSha256 &&
+        apk.versionCode > versionCode && apk.minSdk in 1..sdk
 
 private fun AppIdentity.compare(offer: UpdateOffer, onCurrent: (UpdateOffer) -> Unit): UpdateStatus {
     require(offer.versionCode >= versionCode)
@@ -167,6 +173,8 @@ internal class StableFeed(
         ), onCurrent)
     }
 
+    override fun canRetain(apk: AppIdentity) = installed.canRetain(apk, deviceSdk)
+
     override fun matches(offer: UpdateOffer, apk: AppIdentity?) = apk == AppIdentity(
         installed.packageName, offer.versionName, offer.versionCode, signer, offer.minSdk
     )
@@ -226,6 +234,8 @@ internal class PreviewFeed(
         val url = "$releases/download/$tag/${abi.apkFileName}"
         return installed.compare(UpdateOffer(name, code, size, notesUrl, url, digest, sdk.toInt()), onCurrent)
     }
+
+    override fun canRetain(apk: AppIdentity) = installed.canRetain(apk, deviceSdk)
 
     override fun matches(offer: UpdateOffer, apk: AppIdentity?) = apk == AppIdentity(
         PREVIEW_PACKAGE, offer.versionName, offer.versionCode, PREVIEW_SIGNER_SHA256, offer.minSdk

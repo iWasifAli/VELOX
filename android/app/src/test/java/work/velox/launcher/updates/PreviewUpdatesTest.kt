@@ -308,13 +308,64 @@ class PreviewUpdatesTest {
         assertEquals(UpdateStatus.Incompatible, client(sdk = 28).check())
     }
 
+    @Test fun armv7RetryKeepsTheLastVerifiedPreviewUntilItsReplacementPasses() = runBlocking {
+        val source = temp.nativeApk()
+        val target = installedUpdateApk(source, "/lib/arm", arrayOf("armeabi-v7a"), false, true)
+        assertEquals(UpdateApk.Primary, target)
+        fun version(code: Long) = current.copy(versionName = "0.1.0-alpha.$code", versionCode = code)
+        val staged = temp.root.resolve("velox.apk")
+        val prior = temp.nativeApk(dex = byteArrayOf(7)).readBytes()
+        val replacement = temp.nativeApk(dex = kotlin.random.Random(8).nextBytes(150_000)).readBytes()
+        var payload = prior
+        fun offer(code: Long, bytes: ByteArray) {
+            val name = version(code).versionName
+            discoveryBytes = "v$name".toByteArray()
+            publish(manifestJson(name, code, sha256(bytes), bytes.size))
+        }
+        val updates = PanelUpdates(
+            feed = { PreviewFeed(previewKeys.public as RSAPublicKey, version(6), 29, target, discoveryServer) },
+            directory = { temp.root },
+            inspect = { file ->
+                check(target!!.accepts(file, extract = true))
+                if (file.length() == prior.size.toLong()) version(7) else version(8)
+            },
+            assets = Assets { url, consume ->
+                val base = "$releases/download/${discoveryBytes.decodeToString()}"
+                when (url) {
+                    "$base/preview.json" -> noticeBytes
+                    "$base/preview.json.sig" -> signatureBytes
+                    "$base/velox-preview.apk" -> payload
+                    else -> error("Unexpected URL: $url")
+                }.inputStream().use(consume)
+            }
+        )
+        offer(7, prior)
+        val first = (updates.check() as UpdateStatus.Available).offer
+        assertEquals(UpdateStatus.Downloaded(first), updates.download(first))
+        offer(8, replacement)
+        val second = (updates.check() as UpdateStatus.Available).offer
+        assertTrue("check removed a verified update before its replacement arrived", staged.isFile)
+        payload = replacement.copyOf(replacement.size - 1)
+        assertEquals(UpdateStatus.Interrupted(second), updates.download(second))
+        assertFalse(temp.root.resolve("velox.partial.apk").exists())
+        assertArrayEquals(prior, staged.readBytes())
+        offer(7, prior)
+        assertEquals(UpdateStatus.Downloaded(first), updates.check())
+        offer(8, replacement)
+        payload = replacement
+        assertEquals(UpdateStatus.Available(second), updates.check())
+        assertEquals(UpdateStatus.Downloaded(second), updates.download(second))
+        assertArrayEquals(replacement, staged.readBytes())
+        assertEquals(UpdateApk.Primary, installedUpdateApk(source, "/lib/arm", arrayOf("armeabi-v7a"), false, true))
+    }
+
     @Test fun shortDownloadCanRetryWithoutReplacingStagedBytes() = runBlocking {
         val updates = client()
         val offer = (updates.check() as UpdateStatus.Available).offer
         val staged = temp.newFile("velox.apk").apply { writeText("prior") }
         for (size in listOf(0, arm64Bytes.size - 1)) {
             arm64Payload = arm64Bytes.copyOf(size)
-            assertEquals(UpdateStatus.Unavailable, updates.download(offer))
+            assertEquals(UpdateStatus.Interrupted(offer), updates.download(offer))
             assertEquals("prior", staged.readText())
             assertFalse(temp.root.resolve("velox.partial.apk").exists())
         }

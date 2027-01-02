@@ -28,6 +28,7 @@ sealed interface UpdateStatus {
     data object Incompatible : UpdateStatus
     data object PackageConflict : UpdateStatus
     data object Unavailable : UpdateStatus
+    data class Interrupted(val offer: UpdateOffer) : UpdateStatus
     data object Rejected : UpdateStatus
     data class StorageLow(val offer: UpdateOffer) : UpdateStatus
     data object OfferChanged : UpdateStatus
@@ -81,9 +82,11 @@ class PanelUpdates internal constructor(
         if (matches && channel.matches(offer, identity)) {
             offer.stagedStatus(folder)
         } else {
-            // A stale notice can still be newer than the installed app. Keep a
-            // higher staged version until an eligible replacement verifies.
-            if (identity == null || identity.versionCode <= offer.versionCode) staged.delete()
+            // Keep a different pending build through failed transfers in either direction.
+            // A bad copy of this exact version can never satisfy the current offer.
+            if (identity == null || identity.versionCode == offer.versionCode || !channel.canRetain(identity)) {
+                staged.delete()
+            }
             result
         }
     }
@@ -123,7 +126,7 @@ class PanelUpdates internal constructor(
             }
             ensureActive()
             // A connection may close with a clean EOF before the promised byte count.
-            if (downloaded < offer.apkSizeBytes) return@run UpdateStatus.Unavailable
+            if (downloaded < offer.apkSizeBytes) return@run UpdateStatus.Interrupted(offer)
             require(downloaded == offer.apkSizeBytes && digest.digest().hex() == offer.apkSha256)
             require(channel.matches(offer, inspect(partial)))
             ensureActive()
@@ -134,7 +137,7 @@ class PanelUpdates internal constructor(
             offer.stagedStatus(folder)
         } catch (failure: IOException) {
             if (failure.outOfSpace()) UpdateStatus.StorageLow(offer)
-            else throw failure
+            else UpdateStatus.Interrupted(offer)
         } finally {
             partial.delete()
         }

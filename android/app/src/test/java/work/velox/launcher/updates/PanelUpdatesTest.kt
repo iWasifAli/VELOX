@@ -1,5 +1,6 @@
 package work.velox.launcher.updates
 
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.net.URI
@@ -281,7 +282,7 @@ class PanelUpdatesTest {
             }
             server.read(url, consume)
         })
-        assertEquals(UpdateStatus.Unavailable, interrupted.download(offer))
+        assertEquals(UpdateStatus.Interrupted(offer), interrupted.download(offer))
         assertFalse(temp.root.resolve("velox.partial.apk").exists())
         assertEquals(UpdateStatus.Downloaded(offer), client().download(offer))
     }
@@ -350,10 +351,43 @@ class PanelUpdatesTest {
         val staged = temp.root.resolve("velox.apk")
         assertArrayEquals(bytes, staged.readBytes())
         payload = byteArrayOf()
-        assertEquals(UpdateStatus.Unavailable, older.download(intermediate))
+        assertEquals(UpdateStatus.Interrupted(intermediate), older.download(intermediate))
         assertArrayEquals(bytes, staged.readBytes())
         publish(newerNotice)
         assertEquals(UpdateStatus.Downloaded(offer), updates.check())
+    }
+
+    @Test fun failedReadKeepsThePendingVersionButNeverMakesItInstallable() = runBlocking {
+        val previous = next.copy(versionCode = next.versionCode - 1, versionName = "1.2.2")
+        val staged = temp.newFile("velox.apk").apply { writeText("previous") }
+        inspected = previous
+        val updates = client(assets = Assets { url, consume ->
+            if (url != apkUrl) server.read(url, consume) else {
+                consume(object : ByteArrayInputStream(expected) {
+                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                        if (pos >= 65_536) throw IOException("connection lost")
+                        return super.read(buffer, offset, length)
+                    }
+                })
+            }
+        })
+        val offer = (updates.check() as UpdateStatus.Available).offer
+        val progress = mutableListOf<Long>()
+        val result = updates.download(offer) { downloaded, _ -> progress.add(downloaded) }
+        assertEquals(listOf(65_536L), progress)
+        assertEquals(UpdateStatus.Interrupted(offer), result)
+        assertEquals(listOf(staged), temp.root.listFiles()!!.toList())
+        assertEquals("previous", staged.readText())
+        assertEquals(UpdateStatus.Available(offer), updates.check())
+
+        // Invalid, already installed or incompatible files should not occupy scarce cache space.
+        for (invalid in listOf(current, previous.copy(signerSha256 = "cd".repeat(32)),
+            previous.copy(packageName = "other.app"), previous.copy(minSdk = 29))) {
+            staged.writeText("invalid")
+            inspected = invalid
+            assertEquals(UpdateStatus.Available(offer), updates.check())
+            assertFalse(staged.exists())
+        }
     }
 
     @Test fun disabledOfflineAndOversizedResponsesAreDistinct() = runBlocking {
@@ -382,7 +416,7 @@ class PanelUpdatesTest {
         val staged = temp.newFile("velox.apk").apply { writeText("prior") }
         for (size in listOf(0, expected.size - 1)) {
             payload = expected.copyOf(size)
-            assertEquals(UpdateStatus.Unavailable, updates.download(offer))
+            assertEquals(UpdateStatus.Interrupted(offer), updates.download(offer))
             assertEquals("prior", staged.readText())
             assertFalse(temp.root.resolve("velox.partial.apk").exists())
         }
