@@ -187,6 +187,7 @@ jobs:
       - name: Check signed clean installs and in-place upgrades on Android 10 and 15
         env:
           PREVIOUS: ${{ steps.baseline.outputs.previous }}
+          VELOX_KVM_RUNNER: ${{ runner.environment }}
         run: |
           python3 -B tools/lab/gate.py --folder "$RUNNER_TEMP/signed" --tag "$TAG" \
             --baseline "$RUNNER_TEMP/baseline" --previous "$PREVIOUS"

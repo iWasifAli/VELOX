@@ -59,6 +59,13 @@ class PreviewGateTests(unittest.TestCase):
         self.previous = previous
         gate.check(self.signed, f"v0.1.0-alpha.{previous + 1}", self.baseline, f"v0.1.0-alpha.{previous}")
 
+    def test_refreshes_acceleration_before_each_boot_and_stops_on_failure(self):
+        with patch.object(gate, "runner_kvm", side_effect=[None, None, None, RuntimeError("KVM")]) as access:
+            with self.assertRaisesRegex(RuntimeError, "KVM"):
+                self.check()
+        self.assertEqual(access.call_count, 4)
+        self.assertEqual([args[0] for args in self.calls], ["create", "start", "stop"] * 3 + ["create"])
+
     def test_both_profiles_must_pass_clean_and_upgrade_with_the_same_signed_candidate(self):
         self.adb.side_effect = [self.empty + suffix for suffix in
                                 ("emulator-5580\toffline", "emulator-5554\tdevice", "", "", "")]
@@ -194,3 +201,38 @@ class DiagnosticTests(unittest.TestCase):
         self.assertIn("API 29 clean", line)
         self.assertIn("gate.py:", line)
         self.assertNotIn("private", line)
+
+
+class RunnerAccessTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, VELOX_KVM_RUNNER="github-hosted", GITHUB_ACTIONS="true"))
+        self.allowed = self.enterContext(patch("gate.os.access", return_value=False))
+        self.character = self.enterContext(patch("gate.Path.is_char_device", return_value=True))
+        self.command = self.enterContext(patch("gate.subprocess.run"))
+
+    def test_restore_only_the_runner_acl_when_a_later_boot_loses_access(self):
+        self.allowed.side_effect = [True, False, True, True]
+        gate.runner_kvm()
+        self.command.assert_not_called()
+        gate.runner_kvm()
+        self.command.assert_called_once_with(
+            ["sudo", "-n", "setfacl", "-m", f"u:{os.getuid()}:rw", "/dev/kvm"], check=True, timeout=15)
+        gate.runner_kvm()
+        self.command.assert_called_once()
+
+    def test_local_and_self_hosted_runs_never_change_permissions(self):
+        for flag, github in (("", "true"), ("self-hosted", "true"), ("github-hosted", "")):
+            with patch.dict(os.environ, VELOX_KVM_RUNNER=flag, GITHUB_ACTIONS=github):
+                gate.runner_kvm()
+        self.command.assert_not_called()
+        self.allowed.assert_not_called()
+
+    def test_missing_device_or_lost_access_after_acl_blocks_boot(self):
+        self.character.return_value = False
+        with self.assertRaises(RuntimeError):
+            gate.runner_kvm()
+        self.command.assert_not_called()
+        self.character.return_value = True
+        with self.assertRaises(RuntimeError):
+            gate.runner_kvm()
+        self.command.assert_called_once()

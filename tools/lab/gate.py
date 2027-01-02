@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+from pathlib import Path
 import subprocess
 import tempfile
 import time
@@ -55,12 +56,25 @@ def verify_result(result, guest, stage):
                    "Missing or mismatched lab evidence")
 
 
+def runner_kvm():
+    # Hosted runners can lose their initial ACL as the previous emulator shuts down.
+    if os.environ.get("VELOX_KVM_RUNNER") != "github-hosted" or os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    node = "/dev/kvm"
+    mode = os.R_OK | os.W_OK
+    device.require(Path(node).is_char_device(), "Runner has no KVM device")
+    if not os.access(node, mode):
+        subprocess.run(["sudo", "-n", "setfacl", "-m", f"u:{os.getuid()}:rw", node], check=True, timeout=15)
+        device.require(os.access(node, mode), "Runner cannot access KVM")
+
+
 def profiles(steps):
     # Keep the profile if shutdown fails. Never remove a live guest's disk.
     os.environ["VELOX_AVD_HOME"] = tempfile.mkdtemp(prefix="velox-avd-")
     for api, port in (("29", "5580"), ("35", "5582")):
         options = ["--api", api, "--port", port]
         device.run(["create", *options])
+        runner_kvm()
         guest = device.run(["start", "--timeout", "600", *options])
         try:
             device.require(isinstance(guest, dict), "Missing release guest")

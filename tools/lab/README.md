@@ -153,6 +153,8 @@ After signing, the ephemeral Linux runner starts API 29 then 35 for clean instal
 
 The [signed emulator rehearsal](../../.github/workflows/preview-lab.yml) on branch `ci/preview-lab` runs the same checks on published alpha.4 and alpha.5. It uses only read access and the two signed x86_64 companions. It cannot qualify a newer APK. On GitHub Actions a failed gate annotates the run with the API and journey when available, the exception category and the relevant lab source lines. For Android crashes and hangs it also identifies whether the event named the preview, another process or an unknown process. Use the exact revision when following source lines. No raw emulator output or command arguments belong in the annotation.
 
+On GitHub-hosted Linux runners, the preview and rehearsal jobs pass the runner type only to the emulator check. Before every boot the lab requires a KVM character device. If the runner has lost access since the previous boot it reapplies the initial read/write ACL for that UID only. A missing device, denied permission or failed acceleration check stops the job. Local and self-hosted users must arrange KVM access separately. The lab never switches to software mode automatically.
+
 To run the full preview gate locally on a KVM host, use two verified release folders. This example uses the published x86_64 companions. Each run leaves its guest disks in fresh temporary directories.
 
 ```sh

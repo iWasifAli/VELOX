@@ -42,6 +42,8 @@ jobs:
           preview.metadata("v0.1.0-alpha.5", keep=root / "candidate")
           PY
       - name: Run clean installs and upgrades without signing or publishing
+        env:
+          VELOX_KVM_RUNNER: ${{ runner.environment }}
         run: |
           python3 -B tools/lab/gate.py --folder "$RUNNER_TEMP/candidate" --tag v0.1.0-alpha.5 \
             --baseline "$RUNNER_TEMP/baseline" --previous v0.1.0-alpha.4
