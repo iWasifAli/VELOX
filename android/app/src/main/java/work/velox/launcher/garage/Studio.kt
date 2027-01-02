@@ -62,7 +62,7 @@ fun Studio(
     Box(modifier) {
         AndroidView(
             factory = { ctx ->
-                StudioTexture(ctx, model.asset, car.series.make) {
+                StudioTexture(ctx, model.asset, car.series.make, car.emblem) {
                     if (!failed) {
                         failed = true
                         reportFailure()
@@ -133,7 +133,7 @@ internal fun HomeStudio(
     DisposableEffect(Unit) { onDispose { onReady(null) } }
     AndroidView(
         factory = { context ->
-            StudioTexture(context, model.asset, car.series.make, presented = { onReady(it) }) {
+            StudioTexture(context, model.asset, car.series.make, car.emblem, presented = { onReady(it) }) {
                 if (!failed) {
                     failed = true
                     reportFailure()
@@ -157,7 +157,7 @@ internal fun HomeStudio(
 @android.annotation.SuppressLint("ViewConstructor")
 private class StudioTexture(
     context: Context, private val asset: String, private val make: String,
-    private val presented: ((HomeSurface?) -> Unit)? = null,
+    private val emblem: VehicleEmblem?, private val presented: ((HomeSurface?) -> Unit)? = null,
     private val unavailable: () -> Unit
 ) : TextureView(context), TextureView.SurfaceTextureListener {
     private val manager = context.getSystemService(ActivityManager::class.java)
@@ -233,7 +233,7 @@ private class StudioTexture(
                         if (closed) return
                         Gltfio.init()
                         val mesh = prepareMesh(asset, bytes)
-                        val badge = context.brandBadgeModel(asset, make)
+                        val badge = context.brandBadgeModel(asset, make, emblem)
                         if (closed) return
                         studio = preparePreview { resources ->
                             val engine = resources.own(Engine.create(Engine.Backend.OPENGL)) { it.destroy() }
@@ -383,7 +383,7 @@ private class RendererSession(
         car.releaseSourceData()
         cleanup.defer { scene.removeEntities(car.entities) }
         scene.addEntities(car.entities)
-        // One make per session. Plate edits and wheel transforms never replace these emblems.
+        // One emblem per session. Plate edits and wheel transforms never replace these emblems.
         if (badge != null) attach(cleanup, badge)
         cleanup.defer { engine.destroyEntity(sun) }
         LightManager.Builder(LightManager.Type.DIRECTIONAL)

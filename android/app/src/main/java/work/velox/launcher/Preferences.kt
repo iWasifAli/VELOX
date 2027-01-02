@@ -9,6 +9,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import work.velox.launcher.profile.driverPreferences
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import work.velox.launcher.scenes.LayoutChange
 import work.velox.launcher.scenes.SceneBook
 import work.velox.launcher.scenes.brightnessChoices
@@ -24,11 +27,11 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
 
     private val vehicles = stringPreferencesKey("garage-v1")
     fun garage(catalog: Catalog) = store.data.map { it[vehicles] }.distinctUntilChanged()
-        .map(catalog::restore)
+        .map(catalog::restore).flowOn(Dispatchers.IO)
 
     suspend fun editGarage(catalog: Catalog, change: (Garage) -> Garage, allowed: suspend () -> Boolean) {
         store.edit {
-            val updated = change(catalog.restore(it[vehicles])).encode()
+            val updated = withContext(Dispatchers.IO) { change(catalog.restore(it[vehicles])).encode() }
             if (allowed()) it[vehicles] = updated
         }
     }

@@ -40,7 +40,8 @@ data class Choice(
     val finish: PaintFinish = PaintFinish.Original,
     val wheels: WheelFinish = WheelFinish.Original,
     val badge: Badge = Badge.None,
-    val plate: NumberPlate? = null
+    val plate: NumberPlate? = null,
+    val emblem: VehicleEmblem? = null
 ) {
     val badgeText get() = when (badge) {
         Badge.None -> null
@@ -49,7 +50,8 @@ data class Choice(
     }
 
     fun appearanceOf(other: Choice) = copy(paint = other.paint, finish = other.finish,
-        wheels = other.wheels, badge = other.badge, plate = other.plate)
+        wheels = other.wheels, badge = other.badge, plate = other.plate,
+        emblem = if (id == other.id) other.emblem else emblem)
 
     val appearance get() = "$paint · $finish paint · $wheels wheels"
     val title get() = "$year ${series.make} ${series.model}"
@@ -144,6 +146,7 @@ class Catalog(vehicles: String, artwork: String) {
         if (raw == null) return Garage()
         return try {
             val book = JSONObject(raw)
+            var remaining = EMBLEM_BUDGET
             val cars = book.getJSONArray("cars").objects().mapNotNull { row ->
                 val series = byKey[row.optString("key")] ?: return@mapNotNull null
                 val year = row.optInt("year")
@@ -156,15 +159,20 @@ class Catalog(vehicles: String, artwork: String) {
                 val region = PlateRegion.entries.find { it.id == row.opt("region") }
                 val plate = if (number != null && validPlate(number) && region != null)
                     NumberPlate(number, region) else null
+                val emblem = (row.opt("emblem") as? String)?.takeIf { it.length <= remaining }
+                    ?.let(VehicleEmblem::restore)
+                remaining -= emblem?.encoded?.length ?: 0
                 Choice(series, year, trim, color, id,
                     PaintFinish.entries.find { it.name == row.opt("finish") } ?: PaintFinish.Original,
                     WheelFinish.entries.find { it.name == row.opt("wheels") } ?: WheelFinish.Original,
-                    Badge.entries.find { it.name == row.opt("badge") } ?: Badge.None, plate)
+                    Badge.entries.find { it.name == row.opt("badge") } ?: Badge.None, plate, emblem)
             }.distinctBy { it.id }
             Garage(cars, book.optString("primary").takeIf { id -> cars.any { it.id == id } })
         } catch (_: JSONException) { Garage() }
     }
 }
+
+private const val EMBLEM_BUDGET = 512 * 1024
 
 data class Garage(val cars: List<Choice> = emptyList(), val primary: String? = null) {
     val main get() = cars.find { it.id == primary }
@@ -175,12 +183,25 @@ data class Garage(val cars: List<Choice> = emptyList(), val primary: String? = n
     fun select(id: String) = if (cars.any { it.id == id }) copy(primary = id) else this
     fun remove(id: String) = Garage(cars.filterNot { it.id == id }, primary?.takeUnless { it == id })
 
+    internal fun saveReviewed(car: Choice, previous: Choice?): Garage {
+        require(cars.singleOrNull { it.id == car.id } == previous && canFit(car))
+        require(previous != null || car.emblem == null)
+        return save(car)
+    }
+
+    internal fun canFit(car: Choice, budget: Int = EMBLEM_BUDGET): Boolean {
+        val bytes = cars.sumOf { if (it.id == car.id) 0 else it.emblem?.encoded?.length ?: 0 }
+        return bytes + (car.emblem?.encoded?.length ?: 0) <= budget
+    }
+
     fun encode(): String {
+        require(cars.sumOf { it.emblem?.encoded?.length ?: 0 } <= EMBLEM_BUDGET)
         val rows = JSONArray()
         cars.forEach { car ->
             rows.put(JSONObject().put("id", car.id).put("key", car.series.key)
                 .put("year", car.year).put("trim", car.variant).put("paint", car.paint.name)
                 .put("finish", car.finish.name).put("wheels", car.wheels.name).put("badge", car.badge.name)
+                .put("emblem", car.emblem?.encoded)
                 .put("plate", car.plate?.value).put("region", car.plate?.region?.id))
         }
         return JSONObject().put("cars", rows).put("primary", primary.orEmpty()).toString()

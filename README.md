@@ -163,6 +163,14 @@ Choose **3D view** in the browser garage. Drag to orbit, pinch or scroll to zoom
 
 The [plate illustrations](assets/vehicles/README.md#decorative-plate-art) vary by region and series. On Android, Home shows the plate on the car while 3D loads. The garage keeps a larger preview for checking the number. The development build places the brand’s chrome logo on the grille and rear. A separate optional text label can show the make or model. Public builds omit marks without distribution approval.
 
+**Bring your own emblem on Android.** Open a saved car in **My garage** and tap **Choose local PNG**. Return to the garage, select **Review emblem**, then **Preview on car**. Use **Save changes** to keep it on that car. The image stays with your driver profile on the panel. See [image limits and removal](android/README.md#personal-emblems).
+
+| Check the transparent edges | Check the fit on the grille |
+|:---|:---|
+| [![Emblem review on dark and light backgrounds](docs/media/emblem-review.png)](docs/media/emblem-review.png) | [![Civic X garage with the saved sample VELOX emblem on the front grille](docs/media/emblem-saved.png)](docs/media/emblem-saved.png) |
+
+These Android 15 simulations use the VELOX symbol as a sample personal PNG. Removing it restores the available make logo or leaves the car unmarked.
+
 The [browser preview](web/site/README.md#customize-a-parked-preview) stays in that browser. Choose your primary vehicle separately in the Android garage, where Filament renders the model.
 
 The [artwork register](assets/vehicles/artwork.json) contains three original studies covering the pre-facelift Civic X, the 2007 Cultus and the 2011 Corolla XLi facelift. All three need visual and rights review. For other cars and unsupported trims, VELOX shows a labeled generic **sedan, hatchback, SUV, pickup, van, wagon or coupe**. The selection retains its make, model, year, variant and paint. Every dedicated model needs a separate review of its shape, generation, trim and distribution rights. Inspect the [Blender source](assets/vehicle-art/README.md), [model standards](docs/design/3d-guidelines.md) and [release criteria](docs/quality/release-criteria.md).

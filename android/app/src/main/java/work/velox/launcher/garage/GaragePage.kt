@@ -51,11 +51,12 @@ private fun Poster(
 ) {
     val app = LocalContext.current.applicationContext
     val make = car.series.make
-    val badge by produceState<Bitmap?>(null, make) {
-        value = null
-        value = withContext(Dispatchers.IO) {
-            try { app.brandBadgeImage(make)?.grilleMark() }
-            catch (_: OutOfMemoryError) { null }
+    val badge by key(car.id, make, car.emblem) {
+        produceState<Bitmap?>(null) {
+            value = withContext(Dispatchers.IO) {
+                try { app.brandBadgeImage(make, car.emblem)?.grilleMark() }
+                catch (_: OutOfMemoryError) { null }
+            }
         }
     }
     var failed by remember(model.asset, small) { mutableStateOf(false) }
@@ -127,7 +128,7 @@ internal fun HomeVehicle(
 ) {
     val model = remember(car, catalog) { catalog.preview(car) }
     val colors = MaterialTheme.colorScheme
-    key(model.asset, car.series.make, car.id, car.paint, car.finish, car.wheels, car.plate) {
+    key(model.asset, car.series.make, car.id, car.paint, car.finish, car.wheels, car.plate, car.emblem) {
         var surface by remember(live) { mutableStateOf<HomeSurface?>(null) }
         val ready = surface != null
         BoxWithConstraints(modifier.fillMaxWidth().testTag("vehicle-" + model.asset)) {
@@ -206,6 +207,11 @@ fun GaragePage(screen: Screen, cockpit: Cockpit) {
     var year by remember { mutableStateOf<Int?>(null) }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     val garage = screen.garage
+    val pending = cockpit.emblems.active
+    if (pending?.uri != null) {
+        ReviewEmblem(cockpit, pending) { draft = it }
+        return
+    }
     val active = draft
     if (active != null) {
         Editor(active, catalog, garage, cockpit, update = { draft = it }, close = { draft = null })
@@ -297,6 +303,9 @@ private fun Editor(
     update: (Choice) -> Unit, close: () -> Unit
 ) {
     val saved = garage.cars.find { it.id == car.id }
+    var reviewed by remember(car.id) { mutableStateOf(saved) }
+    if (saved == car) SideEffect { reviewed = saved }
+    val stale = saved != reviewed && saved != car
     val model = remember(car, catalog) { catalog.preview(car) }
     val initial = remember(car.id) { car }
     val reverted = car.appearanceOf(saved ?: initial)
@@ -321,7 +330,7 @@ private fun Editor(
                 Text(car.title, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Text(model.label, color = MaterialTheme.colorScheme.primary)
                 val stage = Modifier.fillMaxWidth().height(stageHeight)
-                if (interactive) key(model.asset, car.series.make) {
+                if (interactive) key(model.asset, car.series.make, car.id, car.emblem) {
                     Studio(model, car, stage, onFailure = cockpit::recordPerformanceFailure) { interactive = false }
                 }
                 else {
@@ -369,6 +378,9 @@ private fun Editor(
                         update(car.copy(wheels = it))
                     }
                 } else Text("This preview supports paint color only. Saved finishes stay with the car.")
+                if (cockpit.owner != null) {
+                    EmblemControls(car, cockpit.emblems, saved == car && !invalid, update)
+                }
                 Options("Text badge", Badge.entries, car.badge, label = {
                     when (it) {
                         Badge.None -> "No label"
@@ -376,16 +388,19 @@ private fun Editor(
                         Badge.Model -> series.model
                     }
                 }) { update(car.copy(badge = it)) }
-                Text("This optional label is separate from the make emblems on the car.", style = MaterialTheme.typography.bodySmall)
+                Text("This optional label is separate from the emblems on the car.", style = MaterialTheme.typography.bodySmall)
                 if (car != reverted || invalid) TextButton(onClick = {
                     region = reverted.plate?.region ?: PlateRegion.Islamabad
                     number = reverted.plate?.value.orEmpty()
                     update(reverted)
                 }) { Text("Revert appearance") }
                 if (garage.cars.isEmpty()) Text("Your first saved car becomes primary.")
+                if (stale) Text("Car changed. Discard this draft and review the saved car.")
+                val fits = garage.canFit(car)
+                if (!fits) Text("Emblem storage full. Remove a personal emblem or choose a simpler image.")
                 Button(
-                    onClick = { cockpit.editGarage { it.save(car) } },
-                    enabled = car != saved && !invalid, modifier = Modifier.fillMaxWidth()
+                    onClick = { cockpit.editGarage { it.saveReviewed(car, saved) } },
+                    enabled = car != saved && !invalid && fits && !stale, modifier = Modifier.fillMaxWidth()
                 ) { Text(if (car == saved && !invalid) "Saved" else if (saved == null) "Add to garage" else "Save changes") }
                 if (!invalid && saved != null && saved == car && garage.primary != car.id) {
                     FilledTonalButton(onClick = { cockpit.editGarage { it.select(car.id) } }) { Text("Make primary") }

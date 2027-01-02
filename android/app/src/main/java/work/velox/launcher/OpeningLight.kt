@@ -67,16 +67,16 @@ internal fun openingLight(
     // Initial Home may be a provisional Guest. Never draw or fetch a personal mark for it.
     if (cockpit.drivers.busy || !screen.liveHome || !screen.unlocked ||
         !screen.layoutLoaded || screen.catalog == null) return null
-    val make = screen.displayCar?.series?.make?.takeIf { cockpit.owner != null }
-    var light by remember(make) { mutableStateOf<OpeningLight?>(null) }
-    LaunchedEffect(make) {
+    val car = screen.displayCar?.takeIf { cockpit.owner != null }
+    var light by remember(car?.id, car?.series?.make, car?.emblem) { mutableStateOf<OpeningLight?>(null) }
+    LaunchedEffect(car?.id, car?.series?.make, car?.emblem) {
         try {
             val app = cockpit.getApplication<android.app.Application>()
             if (SystemClock.elapsedRealtime() - openedAt !in 0L..1_500L) return@LaunchedEffect
             if (!withContext(Dispatchers.IO) { app.homeResourcesAvailable() }) return@LaunchedEffect
-            val emblem = make?.let {
+            val emblem = car?.let {
                 withContext(Dispatchers.IO) {
-                    try { app.brandBadgeImage(it)?.asImageBitmap() }
+                    try { app.brandBadgeImage(it.series.make, it.emblem)?.asImageBitmap() }
                     catch (_: OutOfMemoryError) { null }
                 }
             }

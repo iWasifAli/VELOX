@@ -35,6 +35,8 @@ import work.velox.launcher.diagnostics.DiagnosticReport
 import work.velox.launcher.diagnostics.DiagnosticStorage
 import work.velox.launcher.garage.Catalog
 import work.velox.launcher.garage.Garage
+import work.velox.launcher.garage.Choice
+import work.velox.launcher.garage.EmblemImport
 import work.velox.launcher.garage.homePreview
 import work.velox.launcher.audio.SoundTuning
 import work.velox.launcher.calls.*
@@ -657,6 +659,7 @@ class Cockpit internal constructor(
             if (target != Page.Settings && (diagnosticReport != null || diagnosticDestination != null || diagnosticBusy)) {
                 cancelDiagnostics(clearDestination = true)
             }
+            if (target == Page.Garage) garageVisit++
             now = now.copy(page = target, liveHome = false)
         }
     }
@@ -749,19 +752,32 @@ class Cockpit internal constructor(
         }
     }
 
+    // The system picker can return before focus. Reading and saving both
+    // require the driver to come back to the unlocked garage separately.
+    internal val emblems = EmblemImport({ car ->
+        owner != null && drivers.cockpit === this && !drivers.busy && unlocked() &&
+            now.garage.cars.singleOrNull { it.id == car.id } == car
+    }, ::garageAllowed)
+    private var garageVisit = 0L
+
     private fun garageAllowed() = now.page == Page.Garage && canEdit()
 
     fun editGarage(change: (Garage) -> Garage) = edit {
         val catalog = now.catalog ?: return@edit
         if (!garageAllowed()) return@edit
+        val visit = garageVisit
         viewModelScope.launch {
             try {
                 preferences.editGarage(catalog, change) {
-                    withContext(Dispatchers.Main.immediate) { garageAllowed() }
+                    withContext(Dispatchers.Main.immediate) { garageVisit == visit && garageAllowed() }
                 }
-                if (garageAllowed()) notify(if (owner == null) "Guest garage · Temporary changes" else "Garage saved on this panel")
+                if (garageVisit == visit && garageAllowed()) {
+                    notify(if (owner == null) "Guest garage · Temporary changes" else "Garage saved on this panel")
+                }
+            } catch (_: IllegalArgumentException) {
+                if (garageVisit == visit && garageAllowed()) notify("Garage changed. Review this car again.")
             } catch (_: IOException) {
-                notify("Could not save. Check panel storage")
+                if (garageVisit == visit && garageAllowed()) notify("Could not save. Check panel storage")
             }
         }
     }

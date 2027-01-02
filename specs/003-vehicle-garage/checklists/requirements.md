@@ -1,7 +1,7 @@
 # Specification quality checklist — Vehicle garage
 
 **Reviewed** 2026-12-29\
-**Scope** [Feature 003](../spec.md) · 4 stories · 16 acceptance scenarios · 12 requirements · 7 measurable outcomes
+**Scope** [Feature 003](../spec.md) · 4 stories · 17 acceptance scenarios · 12 requirements · 7 measurable outcomes
 
 ## Content quality
 

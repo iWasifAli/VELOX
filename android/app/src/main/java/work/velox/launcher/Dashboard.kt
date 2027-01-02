@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import work.velox.launcher.garage.GaragePage
+import work.velox.launcher.garage.EmblemPicker
 import work.velox.launcher.updates.UpdatePage
 import work.velox.launcher.audio.SoundPage
 import work.velox.launcher.scenes.ScenePage
@@ -73,11 +74,14 @@ internal fun Dashboard(
     pickDiagnosticExport: () -> Unit = {},
     opening: OpeningLight? = null
 ) {
+    EmblemPicker(cockpit)
     val pickSpeech = work.velox.launcher.voice.rememberSpeechPicker(cockpit)
     val backupHint = cloudHint(s, cockpit)
     val scheme = s.layout.appearance.scheme()
     val window = androidx.activity.compose.LocalActivity.current?.window
-    if (window != null && (cockpit.requiresSelection || cockpit.appReview != null || s.page == Page.Settings)) {
+    val privateArt = (s.page == Page.Garage && cockpit.owner != null) ||
+        (s.page == Page.Drive || s.page == Page.Appearance) && s.displayCar?.emblem != null
+    if (window != null && (cockpit.requiresSelection || cockpit.appReview != null || s.page == Page.Settings || privateArt)) {
         DisposableEffect(window) {
             val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
             val already = window.attributes.flags and flag != 0

@@ -80,6 +80,8 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
     // Invalidate an in-flight selection, including one that started from Guest.
     internal fun resetForLockOrWake(active: Cockpit, clearGuest: Boolean = active.screen.value.unlocked): Boolean {
         if (active !== cockpit) return true
+        active.emblems.clear()
+        if (active.screen.value.page == work.velox.launcher.Page.Garage) active.drive()
         if (busy && roster != null) epoch++
         // A Guest can have a PIN editor open. Drop its Compose subtree once,
         // without recreating the new, still-locked Guest on every poll.
@@ -128,6 +130,7 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
     }
 
     private fun release(old: Cockpit) {
+        old.emblems.clear()
         old.pause()
         old.cancelDiagnostics(clearDestination = true)
         old.greetingPlayer.close()
