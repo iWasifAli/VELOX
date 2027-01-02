@@ -114,6 +114,8 @@ class SmokeTests(unittest.TestCase):
 
     def test_clean_install_checks_both_apks_and_notice_then_launches_companion(self):
         result = self.check()
+        self.assertNotIn("dashboard_clock_checked", result)
+        self.assertFalse(any(command.startswith("shell date") for command in self.commands))
         self.assertEqual(result["apk"], "velox-preview-x86_64.apk")
         self.assertEqual(result["apk_sha256"], hashlib.sha256(self.installed_bytes).hexdigest())
         self.assertIsNone(result["previous_apk_sha256"])
@@ -745,6 +747,121 @@ class SmokeTests(unittest.TestCase):
         self.replies[self.system_settings] = "Starting: Intent\nStatus: ok\nComplete"
         self.replies["shell dumpsys window"] = [self.windows] * 3 + [self.system_window] + [self.windows] * 8
         self.cold_ui()
+
+    date = "shell date +%Y-%m-%dT%H:%M:%S"
+    hierarchy = "shell -tt uiautomator dump /dev/tty"
+
+    def clock_trial(self, api=29, *, warm=False):
+        name = f"velox-{api}-default-x86_64"
+        folder = device.profile(Path(os.environ["VELOX_AVD_HOME"]), name, api, True)
+        (folder / "velox-session.json").write_text(json.dumps(dict(self.state, acceleration="hardware")))
+        self.replies["emu avd name"] = name + "\nOK"
+        self.replies["shell getprop ro.build.version.sdk"] = str(api)
+        self.replies[self.date] = ["2027-01-01T23:58:59", "2027-01-01T23:59:15", "2027-01-01T23:59:16",
+                                   "2027-01-02T00:00:15", "2027-01-02T00:00:16"]
+        if warm:
+            self.warm_trial()
+            self.replies["shell dumpsys window"].extend([self.windows] * 6)
+        else:
+            self.cold_ui()
+        drive = self.replies[self.hierarchy][0]
+        times = ("23:59", "00:00") if warm else ("11:59\u202fPM", "12:00\xa0AM")
+        screens = [drive.replace("</hierarchy>", f'<node text="{clock}" package="{smoke.PACKAGE}" '
+                                 'bounds="[5,12][40,60]" enabled="true"/></hierarchy>') for clock in times]
+        self.replies[self.hierarchy] = (self.replies[self.hierarchy] if warm else []) + screens
+        self.elapsed = 0
+        self.enterContext(patch.object(smoke.time, "monotonic", side_effect=lambda: self.elapsed))
+        self.enterContext(patch.object(smoke.time, "sleep",
+                                       side_effect=lambda s: setattr(self, "elapsed", self.elapsed + s)))
+
+    def test_clock_brackets_two_midnight_samples_without_exposing_them(self):
+        self.clock_trial()
+        result = self.check("--check-clock")
+        self.assertTrue(result["dashboard_clock_checked"])
+        self.assertEqual(result["clock_samples"], 2)
+        self.assertEqual([c for c in self.commands if c in (self.date, self.hierarchy)],
+                         [self.date] + [self.date, self.hierarchy, self.date] * 2)
+        self.assertFalse(any(c.startswith("shell input") for c in self.commands))
+        for private in ("23:59", "2027-", "11:59", "<hierarchy", "Window{"):
+            self.assertNotIn(private, json.dumps(result))
+
+    def test_clock_after_warm_return_accepts_24h_on_35(self):
+        self.clock_trial(35, warm=True)
+        result = self.check("--api", "35", "--check-warm-return", "--check-clock")
+        self.assertTrue(result["warm_return_checked"] and result["dashboard_clock_checked"])
+        self.assertEqual(2, self.commands[:self.commands.index(self.date)].count("shell input tap 80 40"))
+
+    def test_clock_rejects_a_seven_minute_read_even_if_the_visible_time_is_inside_it(self):
+        self.clock_trial()
+        first, second = self.replies[self.hierarchy]
+        self.replies[self.hierarchy] = [first.replace("11:59\u202fPM", "1:43 AM"),
+                                        second.replace("12:00\xa0AM", "1:44 AM")]
+        day = "2027-01-02T"
+        with self.assertRaisesRegex(RuntimeError, "ambiguous"):
+            self.run_clock_case(self.date, [day + t for t in ("01:35:00", "01:35:47", "01:43:20")])
+        readings = ["01:43:10", "01:43:15", "01:43:16", "01:44:15", "01:44:16"]
+        result = self.run_clock_case(self.date, [day + t for t in readings])
+        self.assertTrue(result["dashboard_clock_checked"])
+
+    def test_clock_after_upgrade_uses_reselected_driver_process(self):
+        self.clock_trial()
+        self.restarting_upgrade()
+        with patch("retention.Cockpit") as ui:
+            ui.return_value.restore.side_effect = lambda: self.assertNotIn(self.date, self.commands)
+            result = self.check("--upgrade", "--check-retention", "--check-clock")
+        self.assertEqual(ui.return_value.restore.call_count, 2)
+        self.assertTrue(result["dashboard_clock_checked"] and result["profile_restart_checked"])
+
+    def test_clock_refuses_software_and_cold_combinations_before_install(self):
+        for flags in ([], ["--measure-cold-home"], ["--check-opening-touch"]):
+            with self.subTest(flags=flags), self.assertRaisesRegex(RuntimeError, "clock"):
+                self.check("--check-clock", *flags)
+        self.assertFalse(any(c.startswith("install ") for c in self.commands))
+
+    def test_clock_rejects_stale_ambiguous_hidden_or_unrelated_controls(self):
+        self.clock_trial()
+        first, last = self.replies[self.hierarchy]
+        clock = last[last.index('<node text="12:00'):-len("</hierarchy>")]
+        home = 'content-desc="Home"'
+        for bad in (first, last.replace("AM", "PM"), last.replace(clock, clock * 2),
+                    last.replace(clock, clock.replace(smoke.PACKAGE, "com.android.systemui")),
+                    last.replace(clock, clock.replace("5,12", "5,61")), last.replace("Apps", "Else"),
+                    last.replace(home, 'content-desc="Hidden"'), last.replace(home, home + ' visible-to-user="false"'),
+                    last.replace("12:00\xa0AM", "00:00"),
+                    last.replace(clock, clock.replace('enabled="true"', 'visible-to-user="false" enabled="true"'))):
+            with self.subTest(bad=bad[-150:]), self.assertRaises(RuntimeError):
+                self.run_clock_case(self.hierarchy, [first, bad])
+
+    def run_clock_case(self, key, values):
+        self.installed = None
+        self.elapsed = 0
+        with patch.dict(self.replies, {self.hierarchy: self.replies[self.hierarchy].copy(),
+                                      self.date: self.replies[self.date].copy(), key: values}):
+            return self.check("--check-clock")
+
+    def test_clock_rejects_wide_backward_or_skipped_time_and_changed_guest(self):
+        self.clock_trial()
+        for index, replacement in ((0, "invalid"), (0, "2027-1-1T23:58:59"), (1, "2027-01-01T23:59:59"),
+                                   (2, "2027-01-01T23:59:14"), (2, "2027-01-01T23:59:40"),
+                                   (3, "2027-01-02T00:00:17"),
+                                   (3, "2027-01-03T00:00:15"), (3, "2027-01-02T00:01:15")):
+            times = self.replies[self.date].copy()
+            times[index] = replacement
+            with self.subTest(index=index, time=replacement), self.assertRaises(RuntimeError):
+                self.run_clock_case(self.date, times)
+        for key, count, bad in [("shell pidof " + smoke.PACKAGE, 4, "9999"),
+                                ("shell dumpsys window", 6, self.windows),
+                                ("shell logcat -d -b events -s am_anr am_crash", 2, "am_anr")]:
+            with self.subTest(key=key), self.assertRaises(RuntimeError):
+                self.run_clock_case(key, [self.replies[key]] * count + [bad] * 4)
+
+    def test_clock_refuses_a_late_read_even_if_both_samples_still_match(self):
+        self.clock_trial()
+        self.replies[self.date][1:3] = ["2027-01-01T23:59:57", "2027-01-01T23:59:58"]
+        wake = smoke.time.sleep.side_effect
+        smoke.time.sleep.side_effect = lambda delay: wake(delay + (42 if self.elapsed == 0 else 0))
+        with self.assertRaises(RuntimeError):
+            self.check("--check-clock")
 
     def test_warm_return_requires_system_settings_and_an_interactive_original_window(self):
         self.warm_trial()

@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 import hashlib
 import json
 import os
@@ -327,10 +328,77 @@ def check_profile_restart(query, original):
     require(restarted != original, "Expected a new preview process")
     check_guest_health(query)
     select(restarted)
+    return restarted
+
+
+def dashboard_clock(dump):
+    nodes = retention.controls(dump, PACKAGE)
+    retention.dock_centers(nodes)
+    apps = retention.target(nodes, "Apps")
+    settings = retention.target(nodes, "Settings")
+    clocks = [n for n in nodes if re.fullmatch(r"[0-9]{1,2}:[0-9]{2}(?:[ \u00a0\u202f][AP]M)?",
+                                               n.get("text", ""))]
+    require(len(clocks) == 1 and clocks[0].get("enabled") == "true", "Expected one dashboard clock")
+    clock = clocks[0]
+    home = next(n for n in nodes if n.get("content-desc") == "Home")
+    _, top, _, bottom = retention.bounds(apps)
+    require(top <= int(retention.center(clock)[1]) < bottom and
+            all(n.get("visible-to-user", "true") == "true" for n in (clock, apps, settings, home)),
+            "Expected a visible clock in the Home header")
+    return " ".join(clock.get("text").split())
+
+
+def check_clock(query, pid):
+    window = preview_window(query("shell", "dumpsys", "window", timeout=10))
+
+    def same_home():
+        require(query("shell", "pidof", PACKAGE) == pid and
+                preview_window(query("shell", "dumpsys", "window", timeout=10)) == window,
+                "Preview process or window changed during clock check")
+
+    def guest_time():
+        raw = query("shell", "date", "+%Y-%m-%dT%H:%M:%S", timeout=5)
+        try:
+            stamp = datetime.strptime(raw, "%Y-%m-%dT%H:%M:%S")
+        except ValueError:
+            raise RuntimeError("Invalid guest time") from None
+        require(stamp.isoformat() == raw, "Invalid guest time")
+        return stamp
+
+    # Aim at :15 twice, allowing at least five seconds for startup messages to clear.
+    reference = guest_time()
+    start = time.monotonic()
+    delay = (10 - reference.second) % 60 + 5
+    twelve_hour = None
+    for offset in (delay, delay + 60):
+        time.sleep(max(0, start + offset - time.monotonic()))
+        same_home()
+        begin = time.monotonic()
+        before = guest_time()
+        dump = query("shell", "-tt", "uiautomator", "dump", "/dev/tty", timeout=10)
+        after = guest_time()
+        end = time.monotonic()
+        same_home()
+        check_guest_health(query)
+        minute = (reference + timedelta(seconds=offset)).replace(second=0)
+        require(10 <= before.second <= 25 and end - begin <= 10 and
+                0 <= (after - before).total_seconds() <= 10 and
+                before.replace(second=0) == after.replace(second=0) == minute and
+                all(abs((stamp - reference).total_seconds() - (host - start)) < 2
+                    for stamp, host in ((before, begin), (after, end))),
+                "Guest time jumped or the clock sample was ambiguous")
+
+        text = dashboard_clock(dump)
+        if twelve_hour is None:
+            twelve_hour = " " in text
+        twelve = f"{minute.hour % 12 or 12}:{minute.minute:02d} {'AM' if minute.hour < 12 else 'PM'}"
+        require(text == (twelve if twelve_hour else minute.strftime("%H:%M")),
+                "Dashboard clock differs from guest time")
 
 
 def exercise(args, folder, code, baseline_sha256):
     guest, name, state = device.attach(args.api, args.port)
+    require(not args.check_clock or state["acceleration"] == "hardware", "Dashboard clock requires acceleration")
     require(not (args.measure_cold_home or args.check_opening_touch) or state["acceleration"] == "hardware",
             "Cold Home checks require acceleration")
     report = guest.info(name, args.api, state["token"], state["acceleration"])
@@ -391,10 +459,13 @@ def exercise(args, folder, code, baseline_sha256):
         check_guest_health(query)
         report.update(warm_return_checked=True, warm_opening_replay_checked=args.check_opening_touch)
     if args.check_retention:
-        check_profile_restart(query, pid)
+        pid = check_profile_restart(query, pid)
         require(installed_version(query) == (args.tag, code)
                 and read_installed(query, folder, preview.digest) == installed_hash,
                 "Preview changed during profile checks")
+    if args.check_clock:
+        check_clock(query, pid)
+        report.update(dashboard_clock_checked=True, clock_samples=2)
     return dict(report, apk=apk.name, apk_sha256=installed_hash, tag=args.tag, version_code=code,
                 previous_code=previous, previous_apk_sha256=previous_hash, foreground=COMPONENT,
                 frames=frames, data_retention_checked=args.check_retention,
@@ -419,6 +490,8 @@ def trial(argv, *, baseline_sha256=None):
                         help="verify Guest and a synthetic driver's layout across an upgrade and process restart")
     parser.add_argument("--check-warm-return", action="store_true",
                         help="open Android Settings and verify the original cockpit resumes and accepts input")
+    parser.add_argument("--check-clock", action="store_true",
+                        help="compare the dashboard clock with guest time in two consecutive minutes")
     cold = parser.add_mutually_exclusive_group()
     cold.add_argument("--measure-cold-home", action="store_true",
                       help="start a fresh accelerated API 35 profile and time a clean Home launch")
@@ -428,6 +501,7 @@ def trial(argv, *, baseline_sha256=None):
     require(not args.check_warm_return or not (args.upgrade or args.measure_cold_home),
             "Warm return requires a clean install separate from cold timing")
     fresh = args.measure_cold_home or args.check_opening_touch
+    require(not args.check_clock or not fresh, "Check the clock separately from cold launch and opening touch")
     if fresh:
         require(args.api == 35 and not args.upgrade, "Cold Home requires --api 35 and a clean install")
         home = Path(os.environ.get("VELOX_AVD_HOME", "")).expanduser()

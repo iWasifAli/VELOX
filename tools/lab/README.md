@@ -108,6 +108,21 @@ The check verifies installation and the initial cockpit, opens Android Settings 
 
 To check for a replay of the opening on an accelerated API 35 host, add `--check-warm-return` to the [first-tap command](#interrupt-the-opening-with-the-first-tap) instead. That command manages its own fresh guest. The same interrupted sweep must still be recorded on the same activity after a round trip. Only this combination reports `warm_opening_replay_checked` as true. The standalone check works without the new diagnostic. Run cold timing and upgrades separately.
 
+## Compare the dashboard clock with Android
+
+Start a clean hardware-accelerated API 29 or 35 guest with the default English layout. Use this command in place of the ordinary clean install. Allow about two extra minutes and leave the cockpit in front.
+
+```sh
+python3 -B tools/lab/smoke.py --api 29 --port 5580 --check-clock \
+  --folder "$PREVIEW" --tag "$TAG"
+```
+
+Add `--check-clock` to [warm return](#return-from-android-settings) to sample after returning from Android Settings, or to the [upgrade with retention](#check-a-drivers-settings-across-an-upgrade) to sample after the driver is selected again in the restarted process. Run cold timing and opening-touch checks separately. The clock check refuses software CPU emulation before installation because the guest clock can advance at a different rate.
+
+The lab reads Android's local date and time around one UI hierarchy dump in each of two consecutive minutes. It aims for 15 seconds past the minute. Each sample must start between 10 and 25 seconds past, finish in the same minute within 10 seconds, and stay within two seconds of the host's elapsed time. Both checks require the same preview process and focused window, the English dock and one matching 12- or 24-hour clock in the header. The lab leaves clock settings untouched.
+
+Success adds `dashboard_clock_checked: true` and `clock_samples: 2` to the report. The report omits times and screen contents. These two observations cannot establish continuous accuracy, exact rollover latency, handling of manual time changes or behavior on a physical panel. This optional check does not change the release gate.
+
 ## Check a driver's settings across an upgrade
 
 Use a clean disposable guest with the default English language, display size and keyboard. Install the earlier signed baseline with the first command above. Leave the cockpit open and run the following **in place of the plain upgrade command**.

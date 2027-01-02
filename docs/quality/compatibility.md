@@ -16,7 +16,19 @@ On 1–2 January 2027 UTC, the [2 GB lab](../../tools/lab/README.md#check-a-driv
 | Android 10 · API 29 · 1024×600 | Passed | Guest first, driver settings restored after selection | Guest first, selection required again |
 | Android 15 · API 35 · 1024×600 | Passed | Guest first, driver settings restored after selection | Guest first, selection required again |
 
-The test driver had no PIN. The lab checked the default Guest layout and all eight dock positions, then selected the driver and verified Elegant Day with the controls mirrored for a right-hand driver. The Android 10 capture showed a three-minute difference between the system and dashboard clocks. Recheck clock changes on an accelerated guest and the panel.
+The test driver had no PIN. The lab checked the default Guest layout and all eight dock positions, then selected the driver and verified Elegant Day with the controls mirrored for a right-hand driver. The Android 10 capture showed a three-minute difference between the system and dashboard clocks.
+
+### Clock observations on Android 10
+
+A separate clean installation of the same signed alpha.5 x86_64 companion on 2 January used a 2 GB software guest and kept the default cockpit open. Checks before and after each capture found the original process and focused window. The lab verified the installed bytes and checked for Android crashes and hangs.
+
+| Guest time around the UI read | Dashboard and system bar in the screenshot | Interpretation |
+|---|---|---|
+| 01:35:47–01:43:20 | 1:43 AM | Inconclusive. Guest time jumped by 453 seconds during the read. |
+| 01:44:45–01:44:48 | 1:44 AM | Both matched this minute. |
+| 01:45:49–01:45:52 | 1:45 AM | Both matched the next minute. |
+
+The clean install did not repeat the mismatch seen after the upgrade and driver switch. It also predates the local clock changes. Run the [two-minute check](../../tools/lab/README.md#compare-the-dashboard-clock-with-android) on accelerated Android 10 and 15 guests after a warm return and separately after an upgrade with driver reselection. Verify time changes and ignition on the panel.
 
 These runs exercise Android installation via ADB and sampled app screens. They cannot establish first-frame privacy, task snapshots, wall-clock accuracy, physical wake, real storage pressure, the in-app installer flow or the 2–4 second startup target. The local universal build and new lock and updater changes remain unsigned. Use the [parked evaluation procedure](parked-evaluation.md) before any physical qualification.
 
