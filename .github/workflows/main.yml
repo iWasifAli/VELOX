@@ -83,6 +83,8 @@ jobs:
 
   production:
     needs: [web, android]
+    outputs:
+      promoted: ${{ steps.promote.outputs.promoted }}
     if: github.ref == 'refs/heads/main' && !github.event.deleted
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -123,8 +125,16 @@ jobs:
           team: ${{ secrets.VERCEL_ORG_ID }}
           audience: https://github.com/iWasifAli
       - name: Build without assigning domains, then promote only current main
+        id: promote
         env:
           GH_TOKEN: ${{ github.token }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VERCEL_TELEMETRY_DISABLED: '1'
         run: PATH="$RUNNER_TEMP/velox-cli/node_modules/.bin:$PATH" bash tools/deploy-site site
+
+  download:
+    needs: [android, production]
+    if: needs.production.outputs.promoted == 'true'
+    uses: ./.github/workflows/verify-pages.yml
+    with:
+      verified-preview: ${{ needs.android.outputs.preview }}

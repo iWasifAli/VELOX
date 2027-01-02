@@ -2,6 +2,12 @@
 
 [Production](https://velox-sepia-pi.vercel.app/) serves both the [public site](../../web/site/README.md) and [passenger client](../../web/passenger/README.md). [Main checks](../../.github/workflows/main.yml) validate pushes to main, main pull requests and manual retries on main. Web runs specs, reader, tooling, development artwork, both web builds and Chromium including Pages. Android runs strict JVM tests, lint and unsigned compilation. Neither job receives deployment secrets. Every push to main, including a documentation change, also starts the [preview workflow](../../.github/workflows/preview.yml). It waits for successful website and API runs at the same commit before signing. It publishes a test prerelease, downloads and verifies the six public assets, then dispatches main checks again to refresh the website. A manual website retry does not publish another APK. Stable Android releases require [separate protected tags](../../tools/release/README.md).
 
+## Confirm the public download
+
+After a website promotion, the [anonymous Chromium check](../../.github/workflows/verify-pages.yml) runs in a separate job with read-only repository access. A superseded deployment skips this check. The browser opens [Download](https://velox-sepia-pi.vercel.app/download) without cache-busting parameters and compares the response from `/api/stable` with the preview that the Android job verified. A valid stable response takes priority. The browser checks the displayed offer, follows the link and compares the filename, size and SHA-256 of the downloaded file. This check does not install it.
+
+The check allows up to three minutes for old page metadata to expire. A failed download fails the job on the first attempt. A failure leaves the promoted site in place. Check the selected version, GitHub release availability, public function status and cache before retrying the website workflow on current main. For a bad release follow the [withdrawal steps](../../web/site/README.md#publish-a-stable-apk).
+
 ## First automatic preview rollout
 
 On 30 December 2026, [PR 2](https://github.com/iWasifAli/VELOX/pull/2) delivered [`16e16cb`](https://github.com/iWasifAli/VELOX/commit/16e16cb74b5e1d55dae9b8c6a1c3ee25c3dd5190). The following evidence belongs to that revision. To check today's release, compare the [preview tag](https://velox-sepia-pi.vercel.app/api/preview) with the output of `python3 tools/release/preview.py site` and verify the [anonymous download](https://velox-sepia-pi.vercel.app/download).

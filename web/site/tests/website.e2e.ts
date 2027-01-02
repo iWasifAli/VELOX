@@ -4,6 +4,7 @@ import { notice } from './releaseFixture'
 import metadata from '../src/parked-preview.json' with { type: 'json' }
 import { previewFor, previewNotice } from './previewFixture'
 import { parkedSteps, publishedPreview } from './parkedSteps'
+import { publicDownload } from './publicDownload'
 import { parkedPreview } from '../src/parkedPreview'
 import { limits } from './usageFixture'
 import { settings } from './settingsFixture'
@@ -183,6 +184,41 @@ async function previewManifest(page: Page, value: unknown) {
     contentType: 'application/javascript', body: 'export default ' + JSON.stringify(value),
   }))
 }
+
+test('the production check rejects a stale offer and damaged APKs, and follows stable priority', async ({ page }) => {
+  const body = 'fixture APK'
+  const sha = createHash('sha256').update(body).digest('hex')
+  const preview = { ...previewFor('0.1.0-alpha.6'), sizeBytes: body.length, sha256: sha }
+  await previewManifest(page, preview)
+  let response: unknown = { preview: previewFor('0.1.0-alpha.5') }
+  await page.route(baseURL + '/api/stable', route => route.fulfill({ json: response }))
+  let bytes = body
+  let downloads = 0
+  await page.route('**/*.apk', route => {
+    downloads++
+    const filename = new URL(route.request().url()).pathname.split('/').pop()
+    return route.fulfill({
+      headers: { 'content-disposition': 'attachment; filename="' + filename + '"' },
+      contentType: 'application/vnd.android.package-archive', body: bytes,
+    })
+  })
+  const check = async () => {
+    const download = await publicDownload(page, baseURL + '/download', preview, true)
+    await download!()
+  }
+  await expect(check()).rejects.toThrow(/reviewed preview/)
+  expect(downloads).toBe(0)
+  response = { preview }
+  await check()
+  bytes = body.slice(1)
+  await expect(check()).rejects.toThrow(/APK size/)
+  bytes = body.toUpperCase()
+  await expect(check()).rejects.toThrow(/APK checksum/)
+  bytes = body
+  response = { ...notice, apkSha256: sha, apkSizeBytes: body.length }
+  await check()
+  expect(downloads).toBe(4)
+})
 
 test('a panel without Array.at can navigate from Home to the verified preview', async ({ page }) => {
   const errors: string[] = []

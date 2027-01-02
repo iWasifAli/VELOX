@@ -111,7 +111,7 @@ On Vercel the release function first checks the stable channel if enabled. Befor
 
 Rebuild each site after changing the manifest. Pages and development builds have no live stable lookup. On Vercel the preview appears only when the endpoint returns a verified preview matching the bundled URL, size and digest. A withdrawn or replaced preview stops being offered on the next check even in older tabs. Checking, offline, failed and unverifiable states suppress downloads. A verified stable release takes precedence. When stable distribution starts, remove the preview manifest contents and rebuild Pages too. For urgent withdrawal, restrict the GitHub release first, restore `{}`, rebuild and purge cached deployments.
 
-The [Pages verification workflow](../../.github/workflows/verify-pages.yml) runs after a Pages build or a manual dispatch on main. It opens the public mobile page in a fresh Chromium profile. When a parked offer is active it downloads the real APK and checks its filename, byte count and SHA-256 against the reviewed manifest. Offline browser tests intercept the link and exercise a synthetic response.
+The [public download workflow](../../.github/workflows/verify-pages.yml) checks Pages after a Pages build or a manual dispatch on main. After promoting Vercel, main calls the same workflow with the Android job’s verified preview. A [fresh Chromium session](tests/download.public.ts) checks the public mobile page and [verifies the file](tests/publicDownload.ts) against the approved offer. The Vercel check respects stable priority. See [deployment recovery](../../docs/operations/deploy.md#confirm-the-public-download). Offline browser tests intercept the link and use synthetic files.
 
 ## Publish a stable APK
 
