@@ -30,7 +30,8 @@ def expected(folder, tag, prior=None):
     apk = prior["apk"] if prior else smoke.preview.APKS["arm64-v8a" if code > 5 else "x86_64"]
     return dict(tag=tag, version_code=code, apk=apk, apk_sha256=smoke.preview.digest(smoke.asset(folder, apk)),
                 previous_code=previous, previous_apk_sha256=prior["apk_sha256"] if prior else None,
-                foreground=smoke.COMPONENT, data_retention_checked=prior is not None,
+                foreground=smoke.COMPONENT, transfer_rejection_checked=prior is not None,
+                data_retention_checked=prior is not None,
                 driver_side_checked=prior is not None, profile_restart_checked=prior is not None)
 
 

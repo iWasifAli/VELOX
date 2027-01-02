@@ -45,6 +45,10 @@ def notice(tag, folder):
     return (json.dumps(doc, sort_keys=True, indent=2) + "\n").encode("ascii")
 
 
+class NoticeMismatch(ValueError):
+    """The local preview assets differ from the notice."""
+
+
 def check_notice(tag, folder, *, sign=False):
     doc = folder / "preview.json"
     expected = notice(tag, folder)
@@ -57,7 +61,8 @@ def check_notice(tag, folder, *, sign=False):
             key.write_bytes(base64.b64decode(required("PREVIEW_UPDATE_PRIVATE_KEY_B64"), validate=True))
             release.sign_manifest(doc, key, public)
         else:
-            require(doc.read_bytes() == expected, "Preview feed does not match both APKs")
+            if doc.read_bytes() != expected:
+                raise NoticeMismatch("Preview feed does not match both APKs")
             command("openssl", "dgst", "-sha256", "-verify", public, "-signature", folder / "preview.json.sig", doc)
 
 

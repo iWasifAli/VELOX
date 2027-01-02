@@ -46,6 +46,22 @@ def verified_copy(source, folder, tag):
     preview.check_notice(tag, folder)
 
 
+def reject_short_transfer(apk, tag):
+    # Only the selected APK differs from the already authenticated bundle.
+    # Never send the shortened copy to Android or touch the install candidate.
+    with TemporaryDirectory(dir=apk.parent) as tmp:
+        folder = Path(tmp)
+        for name in (*preview.APKS.values(), "preview.json", "preview.json.sig"):
+            shutil.copyfile(apk.parent / name, folder / name)
+        with (folder / apk.name).open("r+b") as short:
+            short.truncate(apk.stat().st_size - 1)
+        try:
+            preview.check_notice(tag, folder)
+        except preview.NoticeMismatch:
+            return
+        raise RuntimeError("Verifier accepted a truncated preview")
+
+
 def installed_version(query):
     dump = query("shell", "dumpsys", "package", PACKAGE)
     names = re.findall(r"^\s*versionName=(\S+)", dump, re.M)
@@ -434,9 +450,12 @@ def exercise(args, folder, code, baseline_sha256):
         if args.check_retention:
             cockpit = retention.Cockpit(query, PACKAGE, preview_window, typing_focus=focused)
             cockpit.prepare()
+            reject_short_transfer(folder / preview.APKS[slot], args.tag)
+            cockpit.verify()
+            preview.check_notice(args.tag, folder)
             check_guest_health(query)
             require(installed_version(query) == (tag, previous)
-                    and read_installed(query, folder, preview.digest) == previous_hash, "Baseline changed during setup")
+                    and read_installed(query, folder, preview.digest) == previous_hash, "Baseline changed before retry")
     else:
         require(not packages, "Use an empty lab profile or --upgrade for an existing preview")
         slot = "arm64-v8a" if code > 5 else "x86_64"
@@ -480,7 +499,7 @@ def exercise(args, folder, code, baseline_sha256):
         report.update(dashboard_clock_checked=True, clock_samples=2)
     return dict(report, apk=apk.name, apk_sha256=installed_hash, tag=args.tag, version_code=code,
                 previous_code=previous, previous_apk_sha256=previous_hash, foreground=COMPONENT,
-                frames=frames, data_retention_checked=args.check_retention,
+                frames=frames, transfer_rejection_checked=args.check_retention, data_retention_checked=args.check_retention,
                 driver_side_checked=args.check_retention, profile_restart_checked=args.check_retention)
 
 
@@ -499,7 +518,7 @@ def trial(argv, *, baseline_sha256=None):
     parser.add_argument("--tag", required=True, help="signed preview tag, v0.1.0-alpha.2 or later")
     parser.add_argument("--upgrade", action="store_true", help="replace an older lab preview in place")
     parser.add_argument("--check-retention", action="store_true",
-                        help="verify Guest and a synthetic driver's layout across an upgrade and process restart")
+                        help="verify a rejected transfer, driver preferences, upgrade and process restart")
     parser.add_argument("--check-warm-return", action="store_true",
                         help="open Android Settings and verify the original cockpit resumes and accepts input")
     parser.add_argument("--check-clock", action="store_true",

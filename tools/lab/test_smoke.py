@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import DEFAULT, Mock, patch
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
@@ -32,7 +32,9 @@ class SmokeTests(unittest.TestCase):
         for name in self.files:
             (self.root / name).write_text(name)
         self.verify = self.enterContext(patch.object(smoke.preview, "verify"))
-        self.notice = self.enterContext(patch.object(smoke.preview, "check_notice"))
+        # Exercise the real notice comparison with a simulated signature check.
+        self.enterContext(patch.object(smoke.preview, "command", return_value="Verified OK"))
+        self.notice = self.enterContext(patch.object(smoke.preview, "check_notice", wraps=smoke.preview.check_notice))
         self.enterContext(patch.object(subprocess, "run", side_effect=self.adb))
         self.commands = []
         self.installed = None
@@ -109,7 +111,11 @@ class SmokeTests(unittest.TestCase):
 
     def check(self, *flags, **kwargs):
         self.baseline_bytes = None
-        return smoke.run(["--tag", f"v0.1.0-alpha.{self.target}", "--folder", str(self.root),
+        tag = f"v0.1.0-alpha.{self.target}"
+        doc = self.root / "preview.json"
+        if not doc.is_symlink() and self.target > 1:
+            doc.write_bytes(smoke.preview.notice(tag, self.root))
+        return smoke.run(["--tag", tag, "--folder", str(self.root),
                           "--port", "5578", *flags], **kwargs)
 
     def test_clean_install_checks_both_apks_and_notice_then_launches_companion(self):
@@ -129,7 +135,8 @@ class SmokeTests(unittest.TestCase):
         self.assertEqual([(p.name, tag, abi) for (p, tag, abi), _ in self.verify.call_args_list],
                          [(name, "v0.1.0-alpha.5", abi) for abi, name in smoke.preview.APKS.items()])
         for name in self.files:
-            self.assertEqual((self.root / name).read_text(), name)
+            expected = smoke.preview.notice(result["tag"], self.root) if name == "preview.json" else name.encode()
+            self.assertEqual((self.root / name).read_bytes(), expected)
 
     def test_upgrade_requires_existing_lower_version_and_explicit_opt_in(self):
         with self.assertRaises(RuntimeError):
@@ -151,6 +158,7 @@ class SmokeTests(unittest.TestCase):
             self.assertFalse(result["data_retention_checked"])
             self.assertFalse(result["driver_side_checked"])
             self.assertFalse(result["profile_restart_checked"])
+            self.assertFalse(result["transfer_rejection_checked"])
             self.assertEqual(self.verify.call_args.args[1:], (f"v0.1.0-alpha.{self.target - 1}", "x86_64"))
 
     def test_universal_install_and_upgrade_on_an_x86_64_guest_use_the_primary_apk(self):
@@ -188,9 +196,11 @@ class SmokeTests(unittest.TestCase):
         with patch("retention.Cockpit") as cockpit:
             seen = []
             cockpit.return_value.prepare.side_effect = lambda: seen.append(self.installed)
+            cockpit.return_value.verify.side_effect = lambda: seen.append(self.installed)
             cockpit.return_value.restore.side_effect = lambda: seen.append(self.installed)
             result = self.check("--upgrade", "--check-retention")
-            self.assertEqual(seen, [4, 5, 5])
+            self.assertEqual(seen, [4, 4, 5, 5])
+            self.assertTrue(result["transfer_rejection_checked"])
             self.assertTrue(result["data_retention_checked"])
             self.assertTrue(result["driver_side_checked"])
             self.assertTrue(result["profile_restart_checked"])
@@ -201,6 +211,67 @@ class SmokeTests(unittest.TestCase):
             self.assertNotIn("4567", json.dumps(result))
             self.assertEqual(result["previous_apk_sha256"], hashlib.sha256(self.baseline_bytes).hexdigest())
             self.assertNotIn("LabPilot", json.dumps(result))
+
+    def test_short_copy_of_selected_apk_rejected_before_only_intact_install(self):
+        self.restarting_upgrade()
+        for abis, previous, name in [(("x86_64",), 4, "velox-preview-x86_64.apk"),
+                                     (smoke.native.UNIVERSAL, 6, "velox-preview.apk")]:
+            self.installed_abis = abis
+            self.installed, self.target = previous, previous + 1
+            self.commands.clear()
+            self.replies["shell pidof " + smoke.PACKAGE] = "2345"
+            checked = []
+
+            def record(tag, folder):
+                self.assertFalse(any(c.startswith("install ") for c in self.commands))
+                checked.append({n: (folder / n).read_bytes() for n in smoke.preview.APKS.values()})
+                return DEFAULT
+
+            with patch("retention.Cockpit") as ui:
+                self.notice.side_effect = record
+                ui.return_value.verify.side_effect = lambda: self.assertEqual(len(checked), 2)
+                self.check("--upgrade", "--check-retention")
+            intact = {n: n.encode() for n in smoke.preview.APKS.values()}
+            self.assertEqual(checked, [intact, {**intact, name: intact[name][:-1]}, intact])
+            self.assertEqual(self.installed_bytes, intact[name])
+            self.assertFalse(self.notice.call_args_list[-2].args[1].exists())
+
+    def test_unexpected_acceptance_tool_failure_or_changed_driver_blocks_retry(self):
+        self.restarting_upgrade()
+        for problem, message in [(None, "accepted"), (ValueError("invalid notice"), "invalid notice"),
+                                 (subprocess.CalledProcessError(1, "openssl"), "openssl"),
+                                 (OSError("disk failure"), "disk failure")]:
+            with patch("retention.Cockpit") as ui:
+                self.notice.side_effect = [None, problem]
+                with self.assertRaisesRegex(type(problem) if problem else RuntimeError, message):
+                    self.check("--upgrade", "--check-retention")
+                ui.return_value.verify.assert_not_called()
+        self.notice.side_effect = None
+        with patch("retention.Cockpit") as ui:
+            ui.return_value.verify.side_effect = RuntimeError("lost theme")
+            with self.assertRaisesRegex(RuntimeError, "lost theme"):
+                self.check("--upgrade", "--check-retention")
+        self.assertFalse(any(c.startswith("install ") for c in self.commands))
+
+    def test_changed_installation_or_retry_after_rejection_blocks_install(self):
+        self.restarting_upgrade()
+        with patch("retention.Cockpit") as ui:
+            ui.return_value.verify.side_effect = lambda: setattr(self, "baseline_bytes", b"other APK")
+            with self.assertRaisesRegex(RuntimeError, "Baseline"):
+                self.check("--upgrade", "--check-retention")
+            ui.return_value.verify.side_effect = lambda: setattr(self, "installed", 3)
+            with self.assertRaisesRegex(RuntimeError, "Baseline"):
+                self.check("--upgrade", "--check-retention")
+            self.installed = 4
+
+            def corrupt_intact_target():
+                folder = self.notice.call_args_list[-2].args[1]
+                (folder / smoke.preview.APKS["x86_64"]).write_bytes(b"broken")
+
+            ui.return_value.verify.side_effect = corrupt_intact_target
+            with self.assertRaises(smoke.preview.NoticeMismatch):
+                self.check("--upgrade", "--check-retention")
+        self.assertFalse(any(c.startswith("install ") for c in self.commands))
 
     def test_profile_restart_requires_a_new_process_before_second_selection(self):
         self.restarting_upgrade(new_pid="2345")
@@ -552,6 +623,7 @@ class SmokeTests(unittest.TestCase):
 
     def test_cold_series_verifies_ten_installs_and_distinguishes_identical_times(self):
         self.target = 6
+        (self.root / "preview.json").write_bytes(smoke.preview.notice("v0.1.0-alpha.6", self.root))
         run = self.owned_35()
         self.cold_ui(10)
         out = self.root / "timing"
@@ -577,6 +649,7 @@ class SmokeTests(unittest.TestCase):
             self.assertNotIn(f"{index:032x}", data)
 
     def test_cold_series_keeps_a_slow_sample_when_stop_itself_fails(self):
+        (self.root / "preview.json").write_bytes(smoke.preview.notice("v0.1.0-alpha.5", self.root))
         run = self.owned_35()
         boot = run.side_effect
         self.cold_ui(duration="4s1ms")
