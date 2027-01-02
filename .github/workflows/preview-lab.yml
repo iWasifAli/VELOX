@@ -1,0 +1,47 @@
+name: VELOX signed emulator rehearsal
+
+on:
+  push:
+    branches: [ci/preview-lab]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Prepare the accelerated 2 GB head units
+        run: |
+          test -c /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install platform-tools emulator \
+            'build-tools;35.0.0' 'system-images;android-29;default;x86_64' 'system-images;android-35;default;x86_64'
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+          python3 -B tools/lab/device.py doctor --api 29
+          python3 -B tools/lab/device.py doctor --api 35
+      - name: Verify the two published reference builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PYTHONPATH=tools/release python3 -B - <<'PY'
+          import os
+          from pathlib import Path
+          import preview
+          root = Path(os.environ["RUNNER_TEMP"])
+          preview.metadata("v0.1.0-alpha.4", keep=root / "baseline")
+          preview.metadata("v0.1.0-alpha.5", keep=root / "candidate")
+          PY
+      - name: Run clean installs and upgrades without signing or publishing
+        run: |
+          python3 -B tools/lab/gate.py --folder "$RUNNER_TEMP/candidate" --tag v0.1.0-alpha.5 \
+            --baseline "$RUNNER_TEMP/baseline" --previous v0.1.0-alpha.4

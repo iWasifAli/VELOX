@@ -162,3 +162,35 @@ class PreviewGateTests(unittest.TestCase):
             self.adb.return_value = listing
             with self.subTest(listing=listing), self.assertRaisesRegex(RuntimeError, "device list"):
                 gate.wait_for_exit("emulator-5582")
+
+
+class DiagnosticTests(unittest.TestCase):
+    def test_annotation_identifies_the_lab_call_without_guest_or_command_data(self):
+        try:
+            gate.device.require(False, "private-path\n::warning::do not print")
+        except RuntimeError as error:
+            line = gate.annotation(error)
+        self.assertIn("device.py:", line)
+        self.assertNotIn("private", line)
+        self.assertNotIn("warning", line)
+        self.assertEqual(len(line.splitlines()), 1)
+
+    def test_guest_health_classification_is_limited_to_reviewed_values(self):
+        for owner in ("VELOX preview", "other process", "unknown process", "untrusted"):
+            error = RuntimeError(f"Android reported a crash ({owner}). Recheck on a clean guest")
+            self.assertEqual(owner in gate.annotation(error), owner != "untrusted")
+
+    def test_command_failure_hides_arguments_and_subprocess_output(self):
+        error = gate.subprocess.CalledProcessError(1, ["adb", "private"], stderr="do not print")
+        self.assertEqual(gate.annotation(error), "::error::Signed emulator test failed (CalledProcessError)")
+
+    def test_real_stage_and_api_can_be_found_without_returning_the_exception_message(self):
+        with patch.object(gate.device, "run", side_effect=RuntimeError("private")), \
+                patch.object(gate.tempfile, "mkdtemp", return_value="/fake"), patch.dict(os.environ):
+            try:
+                gate.profiles([("private", {})])
+            except RuntimeError as error:
+                line = gate.annotation(error)
+        self.assertIn("API 29 clean", line)
+        self.assertIn("gate.py:", line)
+        self.assertNotIn("private", line)

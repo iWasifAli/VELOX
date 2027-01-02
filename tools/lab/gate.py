@@ -6,6 +6,7 @@ import os
 import subprocess
 import tempfile
 import time
+import traceback
 
 import device
 import smoke
@@ -78,6 +79,30 @@ def profiles(steps):
             wait_for_exit("emulator-" + port)
 
 
+def annotation(error):
+    # Only report reviewed labels and line numbers. Keep raw guest and command data private.
+    modules = {__name__: "gate.py", device.__name__: "device.py", smoke.__name__: "smoke.py",
+               smoke.retention.__name__: "retention.py"}
+    context = []
+    for frame, line in traceback.walk_tb(error.__traceback__):
+        module = frame.f_globals.get("__name__")
+        if frame.f_code is profiles.__code__:
+            api = frame.f_locals.get("api")
+            if api in ("29", "35"):
+                kind = "clean" if len(frame.f_locals["steps"]) == 1 else "upgrade"
+                context.append(f"API {api} {kind}")
+        if module in modules:
+            context.append(f"{modules[module]}:{line}")
+    if type(error) is RuntimeError:
+        for cause in ("a crash", "an unresponsive process"):
+            for owner in ("VELOX preview", "other process", "unknown process"):
+                if error.args == (f"Android reported {cause} ({owner}). Recheck on a clean guest",):
+                    context.append(f"{cause} ({owner})")
+    name = next((kind.__name__ for kind in (subprocess.CalledProcessError, subprocess.TimeoutExpired,
+                RuntimeError, ValueError, OSError) if isinstance(error, kind)), "Exception")
+    return " ".join([f"::error::Signed emulator test failed ({name})", *context])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--folder", required=True)
@@ -85,4 +110,10 @@ if __name__ == "__main__":
     parser.add_argument("--baseline", required=True)
     parser.add_argument("--previous", required=True)
     args = parser.parse_args()
-    check(args.folder, args.tag, args.baseline, args.previous)
+    try:
+        check(args.folder, args.tag, args.baseline, args.previous)
+    except Exception as error:
+        if os.environ.get("GITHUB_ACTIONS") != "true":
+            raise
+        print(annotation(error), flush=True)
+        raise SystemExit(1) from None
