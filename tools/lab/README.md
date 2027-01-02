@@ -26,6 +26,8 @@ python3 tools/lab/device.py info --api 29
 
 For API 35, change the API in each command. To run alongside the API 29 guest, pass `--port 5582` to start, info, smoke and stop. The default port is 5580. For interactive testing, pass `--window` to start. Without KVM, pass `--software` to doctor and start. In this diagnostic mode the guest clock advances by 2 ns per instruction on API 29 and 1 ns per instruction on API 35. The slower Android 15 clock gives system services more instructions to meet their boot deadlines. Event checks still reject any recorded hang or crash. Its results cannot measure startup, animations or audio latency. The boot timeout defaults to 240 seconds with acceleration and 2400 seconds in software mode. Set `--timeout` up to 3600 seconds on start.
 
+A diagnostic software guest may report boot completion before its package manager responds consistently. During profile verification, a timeout on either read-only package manager query triggers one more identity check and at most one repeat of that query. A failed identity check, unexpected answer or repeated timeout stops the run. This does not extend the boot deadline, retry an installation or change accelerated measurements.
+
 The tool checks the profile, serial, emulator name, QEMU status and launch ID. Keep the session file and log private. On a failed or interrupted run, check the guest's `emulator.log` locally. If session ownership cannot be verified, use the host's emulator manager to inspect the exact AVD. Leave unrelated devices and stale profiles alone. Recreate in a fresh directory when necessary.
 
 ## Check a signed parked preview

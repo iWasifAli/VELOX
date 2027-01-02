@@ -143,7 +143,16 @@ class Guest:
         self.identify(name, token)
 
         def check(expected, *args):
-            require(self.query("shell", *args) == expected, f"Unexpected guest {' '.join(args)}")
+            try:
+                value = self.query("shell", *args)
+            except subprocess.TimeoutExpired:
+                # On software guests the package service can stall just after boot.
+                # Only repeat these read-only probes, under the same boot deadline.
+                if acceleration != "software" or args[0] != "pm":
+                    raise
+                self.identify(name, token)
+                value = self.query("shell", *args)
+            require(value == expected, f"Unexpected guest {' '.join(args)}")
 
         check("1", "getprop", "sys.boot_completed")
         check(str(api), "getprop", "ro.build.version.sdk")

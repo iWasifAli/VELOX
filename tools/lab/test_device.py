@@ -46,6 +46,7 @@ class DeviceTests(unittest.TestCase):
         }
         self.commands = []
         self.timeouts = []
+        self.stalls = []
         self.enterContext(patch.object(subprocess, "run", side_effect=self.command))
         self.launch = self.enterContext(patch.object(subprocess, "Popen"))
         self.launch.return_value.poll.return_value = None
@@ -61,6 +62,9 @@ class DeviceTests(unittest.TestCase):
         self.timeouts.append(kwargs["timeout"])
         command = " ".join(args[3:])
         self.commands.append(command)
+        if self.stalls and self.stalls[0] == command:
+            self.stalls.pop(0)
+            raise subprocess.TimeoutExpired(args, kwargs["timeout"])
         if command == "emu avd id" and command not in self.guest:
             launch = self.launch.call_args.args[0]
             value = launch[launch.index("-id") + 1] + "\nOK"
@@ -213,6 +217,39 @@ class DeviceTests(unittest.TestCase):
             with self.subTest(key=key), patch.dict(self.guest, {key: value}):
                 with self.assertRaises(RuntimeError):
                     device.run(["info"])
+
+    def test_software_package_probe_rechecks_ownership_and_retries_once(self):
+        device.run(["create"])
+        query = "shell pm list packages -u com.android.vending"
+        self.stalls = [query]
+        self.assertFalse(device.run(["start", "--software"])["play_store"])
+        first = self.commands.index(query)
+        self.assertEqual(self.commands[first:first + 5], [
+            query, "emu avd name", "shell getprop ro.kernel.qemu", "emu avd id", query,
+        ])
+        self.stalls = [query, "emu avd id"]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            device.run(["info"])
+        self.assertEqual(self.commands.count(query), 3)
+        self.stalls = [query, query]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            device.run(["info"])
+        self.assertEqual(self.commands.count(query), 5)
+        self.stalls = [query]
+        self.guest[query] = "package:com.android.vending"
+        with self.assertRaisesRegex(RuntimeError, "Unexpected guest"):
+            device.run(["info"])
+
+    def test_other_profile_timeouts_still_stop_on_the_first_failure(self):
+        device.run(["create"])
+        for flags, command in (([], "shell pm list packages -u com.android.vending"),
+                               (["--software"], "shell wm size")):
+            with self.subTest(command=command), patch.object(os, "access", return_value=True):
+                self.stalls = [command]
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    device.run(["start", *flags])
+                self.assertEqual(self.commands.count(command), 1)
+                self.commands.clear()
 
     def test_software_deadline_caps_adb_and_terminates_only_spawned_process(self):
         device.run(["create"])
