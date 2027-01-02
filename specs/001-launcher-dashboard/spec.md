@@ -22,6 +22,7 @@ A driver can reach the cockpit before the phone connects, even when the car star
 3. **Given** Home is loading, **When** the factory camera takes over, **Then** no welcome scene, permission request or VELOX control covers it.
 4. **Given** an eligible release downloading on a hotspot, **When** a route starts while the panel wakes, **Then** the dock and guidance remain usable and no installer dialog appears.
 5. **Given** the startup meter is sweeping, **When** the driver taps Settings once, **Then** the opening ends, Settings opens on that tap and returning Home does not replay the opening. Use the [first-tap lab check](../../tools/lab/README.md#interrupt-the-opening-with-the-first-tap) alongside physical timing and takeover checks.
+6. **Given** the Guest dock is visible while the only unprotected driver loads, **When** a short Settings tap spans automatic driver selection, **Then** Settings opens once. Cancelled, expired or interrupted presses must never perform an action on the new profile.
 
 ### User Story 2 - Reach controls without hunting (Priority: P1)
 

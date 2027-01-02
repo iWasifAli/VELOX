@@ -58,6 +58,7 @@ internal fun Screen.interruptsOpening(guidance: Boolean, assistant: Boolean) =
 internal fun openingLight(
     openedAt: Long, screen: Screen, cockpit: Cockpit, assistant: Boolean, probe: OpeningTouch?, finish: () -> Unit
 ): OpeningLight? {
+    if (openedAt < 0L) return null
     if (screen.interruptsOpening(cockpit.navigation.active != null, assistant) ||
         cockpit.appReview != null || !cockpit.unlocked()) {
         SideEffect { finish() }

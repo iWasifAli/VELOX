@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
@@ -58,6 +59,19 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
     var cockpit by mutableStateOf(Cockpit(app, this, null))
         private set
     private var epoch = 0L
+    private var guestPress: CompletableDeferred<Unit>? = null
+
+    // A touch belongs to the cockpit that received it. Keep only a completion
+    // signal during initial loading, never a target, coordinates or an action.
+    internal fun beginGuestPress() {
+        if (busy && roster == null && guestPress == null) guestPress = CompletableDeferred()
+    }
+
+    internal fun endGuestPress() {
+        val pending = guestPress
+        guestPress = null
+        pending?.complete(Unit)
+    }
 
     internal fun takeGreeting(active: Cockpit) =
         !busy && active === cockpit && active.owner != null && startup.take(SystemClock.elapsedRealtime())
@@ -83,6 +97,7 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
     fun pause() {
         val active = cockpit
         if (active.unlocked() || !resetForLockOrWake(active)) active.pause()
+        endGuestPress()
     }
 
     private val screenEvents = object : BroadcastReceiver() {
@@ -154,13 +169,19 @@ internal class DriverHost(private val app: Application) : AndroidViewModel(app) 
                 val state = withContext(Dispatchers.IO) { store.cleanup(store.load()) }
                 roster = state
                 if (initial && start == epoch) state.onStart()?.let { driver ->
-                    replace(driver, cockpit.initialPage())
+                    // Finish a short tap before replacing the Guest tree. A long
+                    // press or lost UP must never block automatic selection.
+                    guestPress?.let { press -> withTimeoutOrNull(500L) { press.await() } }
+                    if (start == epoch) replace(driver, cockpit.initialPage())
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 message = "Private storage unavailable. Guest controls still work."
-            } finally { busy = false }
+            } finally {
+                guestPress = null
+                busy = false
+            }
             // Diagnostic expiry is independent of choosing the safe startup profile.
             withContext(Dispatchers.IO) {
                 runCatching { work.velox.launcher.diagnostics.DiagnosticStorage.pruneAll(app) }

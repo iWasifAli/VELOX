@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
     private val openingTouch = if (BuildConfig.PARKED_PREVIEW || BuildConfig.DEBUG) OpeningTouch() else null
     internal var focusEpoch = 0L
         private set
+    private var touchEpoch = -1L
     private val drivers by viewModels<work.velox.launcher.profile.DriverHost>()
     private val cockpit get() = drivers.cockpit
     private var diagnosticExportCockpit: Cockpit? = null
@@ -102,8 +103,9 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = screen.page != Page.Drive || screen.listening || online || selected.appReview != null) { selected.drive() }
                 Dashboard(
                     screen, selected,
-                    opening = if (openingAt < 0L) null else
-                        openingLight(openingAt, screen, selected, online, openingTouch) { openingAt = -1L },
+                    // Keep the same dashboard call when a DOWN interrupts startup.
+                    // Replacing its Compose group also cancels the pressed button.
+                    opening = openingLight(openingAt, screen, selected, online, openingTouch) { openingAt = -1L },
                     requestLocation = {
                         selected.requestLocation {
                             location.launch(arrayOf(
@@ -163,15 +165,26 @@ class MainActivity : ComponentActivity() {
         handleVoiceKey(event) || super.onKeyUp(keyCode, event)
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        val probe = openingTouch
-        if (probe == null || event.actionMasked != MotionEvent.ACTION_DOWN || openingAt < 0L) {
-            return super.dispatchTouchEvent(event)
+        val action = event.actionMasked
+        if (action != MotionEvent.ACTION_DOWN) {
+            // Focus can return before a release arrives. Even when the
+            // original Guest is still visible, that tap has expired.
+            if (action != MotionEvent.ACTION_CANCEL && touchEpoch != focusEpoch) {
+                val cancel = MotionEvent.obtain(event)
+                cancel.action = MotionEvent.ACTION_CANCEL
+                try { return super.dispatchTouchEvent(cancel) } finally { cancel.recycle() }
+            }
+            val handled = super.dispatchTouchEvent(event)
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) drivers.endGuestPress()
+            return handled
         }
-        val stamp = event.eventTime
-        val now = SystemClock.uptimeMillis()
+        val probe = openingTouch?.takeIf { openingAt >= 0L }
+        val now = if (probe != null) SystemClock.uptimeMillis() else 0L
         val focused = hasWindowFocus()
+        touchEpoch = if (focused) focusEpoch else -1L
         val handled = super.dispatchTouchEvent(event)
-        probe.down(stamp, now, focused && handled && openingAt < 0L)
+        if (handled && touchEpoch == focusEpoch) drivers.beginGuestPress()
+        probe?.down(event.eventTime, now, focused && handled && openingAt < 0L)
         return handled
     }
 

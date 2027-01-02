@@ -48,6 +48,7 @@ A regular build can replace the dashboard that Android opens after boot or when 
 - **Exit** beside the clock closes the cockpit and opens the single visible factory Home. With several factory launchers, choose one or cancel. Exit does not change the default, so the Home button can bring VELOX back.
 - If the manufacturer hides or blocks the launcher, use **Android Home settings** or **Close VELOX**. Closing alone may reopen VELOX if Android still uses it as Home. To switch permanently, use **Apps → Change Android Home** and select the original launcher.
 - The dock can be used during the 1.68-second sweep. The first touch skips the animation and performs its action. Reduced motion, detected travel, a call or active guidance suppress the effect. Speed stays unavailable until Android supplies a valid reading.
+- You can tap Settings while the local driver list loads. If the only driver has no PIN and the list arrives mid-tap, Guest keeps the press for up to 500 ms. A completed tap opens Settings for that driver. A cancelled or expired press is discarded. VELOX never sends the gesture to a different driver.
 - Measure from Android's handoff, excluding the time the head unit spends booting its OS. The dock target is 2 seconds cold and 500 ms on resume. Record launches over 4 seconds separately. See the [timing procedure](../docs/quality/performance.md). The animation length cannot establish launch time.
 
 ## First drive through the interface
@@ -123,7 +124,7 @@ The [main Android job](../.github/workflows/main.yml) runs the full debug and re
 ./gradlew --no-daemon --dependency-verification strict \
   :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
 ./gradlew --dependency-verification strict --max-workers=2 :app:testDebugUnitTest \
-  --tests '*DashboardJourneyTest' --tests '*InstallerRecoveryTest'
+  --tests '*DashboardJourneyTest' --tests '*StartupHandoffTest' --tests '*InstallerRecoveryTest'
 ```
 
 Each dashboard test body has a 60-second limit per API. If a run stalls, keep the failing SDK, assertion and stack trace from the debug report before rerunning. A repeat pass alone cannot rule out an intermittent failure.
