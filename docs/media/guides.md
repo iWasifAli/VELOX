@@ -24,7 +24,7 @@ The clip uses fixed-time frames of the native Android 10 dashboard in Robolectri
 | 0:00 | Original timing | The camera settles. All four wheels turn once, the front lights pulse twice and smoke lifts away from the tire. |
 | 0:03 | One-fifth speed replay | Watch the wheel hubs stay centered, the light follow the front housings and the grille badge remain visible after the effects fade. |
 
-This 920 × 544 study combines 52 poses computed by the Android app with the website’s Three.js studio lighting. It uses the split Android Civic X mesh, the development Honda badge mesh and the Android light and smoke overlay rendered at fixed times. The backdrop is a studio view. The clip checks placement and timing. Android’s Filament renderer and panel performance still need device testing.
+This 920 × 544 study combines 52 poses computed by the Android app with the website’s Three.js studio lighting. It uses the split Android Civic X mesh, the development Honda badge, a sample Punjab plate on the Android bumper mounts and the Android light and smoke overlay rendered at fixed times. The backdrop is a studio view. The clip checks placement and timing. Android’s Filament renderer and panel performance still need device testing.
 
 ## Check a saved APK
 

@@ -137,8 +137,10 @@ class CockpitDesignTest {
         // Compare both full pulses through the actual emblem and vehicle layers.
         fun lamp(ms: Long) = Bitmap.createBitmap(frame(ms), 52, 130, 14, 10)
         val firstPulse = lamp(960)
+        val gap = lamp(1_142)
         val secondPulse = lamp(1_320)
         val car = frame(1_680)
+        assertTrue(gap.sameAs(Bitmap.createBitmap(car, 52, 130, 14, 10)))
         assertFalse(secondPulse.sameAs(Bitmap.createBitmap(car, 52, 130, 14, 10)))
         assertTrue(firstPulse.sameAs(secondPulse))
         assertFalse(first.sameAs(shine))

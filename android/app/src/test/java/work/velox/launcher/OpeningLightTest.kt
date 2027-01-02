@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import work.velox.launcher.garage.headlightPower
+import work.velox.launcher.garage.startupTurns
 
 class OpeningLightTest {
     @Test(timeout = 5_000) fun aLateBadgeCannotHoldTheSweepOrReplaceTheFallback() = runBlocking {
@@ -70,12 +71,19 @@ class OpeningLightTest {
         }
     }
 
-    @Test fun theEmblemClearsTheCarBeforeBothHeadlightPeaks() {
+    @Test fun theCarRevealsMostOfOneWheelTurnAndTwoDistinctHeadlightPeaks() {
+        assertEquals(0f, .68f.headlightPower, 0f)
+        assertTrue(.56f.startupTurns < .5f)
         for (step in listOf(16L, 42L, 67L)) {
             val frames = (0L..OPENING_MS step step).map(::openingFraction)
+            val turns = frames.map { it.startupTurns }
+            assertEquals(0f, turns.first(), 0f)
+            assertEquals(1f, turns.last(), 0f)
+            assertTrue(turns.zipWithNext().all { (a, b) -> a <= b })
             val peaks = frames.filter { it.headlightPower == 1f }
             assertTrue(peaks.any { it < .68f })
             assertTrue(peaks.any { it > .68f })
+            assertTrue(frames.any { it in peaks.first()..peaks.last() && it.headlightPower == 0f })
             assertTrue(peaks.all { it.markLight == 0f && it.vehicleLight == 1f })
         }
     }

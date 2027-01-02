@@ -11,10 +11,12 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -29,13 +31,20 @@ import work.velox.launcher.OpeningLight
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29, 35], qualifiers = "w1024dp-h600dp-land-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@OptIn(ExperimentalTestApi::class)
 class IgnitionTest {
     @get:Rule(order = 0) internal val receiver = GrantReceiver()
-    @get:Rule(order = 1) val panel = createAndroidComposeRule<MainActivity>()
+    // Queue frames when the poster, emblem and plate finish decoding on different workers.
+    @get:Rule(order = 1) val panel = createAndroidComposeRule<MainActivity>(
+        effectContext = StandardTestDispatcher()
+    )
 
-    private fun frame(): Bitmap = panel.runOnIdle {
-        Bitmap.createBitmap(920, 543, Bitmap.Config.ARGB_8888).also {
-            panel.activity.findViewById<android.view.View>(android.R.id.content).draw(Canvas(it))
+    private fun frame(): Bitmap {
+        panel.mainClock.advanceTimeByFrame()
+        return panel.runOnIdle {
+            Bitmap.createBitmap(920, 543, Bitmap.Config.ARGB_8888).also {
+                panel.activity.findViewById<android.view.View>(android.R.id.content).draw(Canvas(it))
+            }
         }
     }
 
@@ -88,6 +97,12 @@ class IgnitionTest {
         val still = frame()
         assertFalse(bare.patch(110, 305, 38, 33).sameAs(still.patch(110, 305, 38, 33)))
         assertTrue(bare.patch(780, 10, 100, 70).sameAs(still.patch(780, 10, 100, 70)))
+        panel.runOnIdle { time.floatValue = .68f }
+        val gap = frame()
+        assertTrue(still.patch(110, 305, 38, 33).sameAs(gap.patch(110, 305, 38, 33)))
+        assertTrue(still.patch(192, 318, 26, 18).sameAs(gap.patch(192, 318, 26, 18)))
+        assertTrue(still.patch(75, 292, 21, 18).sameAs(gap.patch(75, 292, 21, 18)))
+        assertFalse(still.patch(465, 385, 45, 20).sameAs(gap.patch(465, 385, 45, 20)))
         panel.runOnIdle { time.floatValue = .75f }
         val lit = frame()
         fun changed(label: String, x: Int, y: Int, w: Int, h: Int) =

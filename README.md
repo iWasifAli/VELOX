@@ -15,9 +15,9 @@ Six dashboard themes · Eight one-touch controls · A 3D garage for cars on Paki
 
 [**Download preview**](https://velox-sepia-pi.vercel.app/download) · [**Watch demos**](#video-demos) · [Themes](#six-dashboard-themes-day-and-night) · [Garage](#pakistan-vehicle-catalog) · [Quick start](#quick-start) · [Spec Kit](#product-specifications) · [Handoff](handoff.md)
 
-<a href="docs/media/cockpit-opening.mp4"><img src="docs/media/android-cockpit.png" width="100%" alt="VELOX Modern Night on a simulated Android 10 screen with a Civic X reference image, an unavailable GPS speed and eight dock controls. Open the startup video."></a>
+<a href="docs/media/civic-plate.mp4"><img src="docs/media/android-cockpit.png" width="100%" alt="VELOX Modern Night on a simulated Android 10 screen with a Civic X, both headlights lit, the Honda badge on the grille and a sample Punjab plate. Open the startup video."></a>
 
-[**▶ Watch the cockpit open**](docs/media/cockpit-opening.mp4) · [**See the Civic in 3D**](docs/media/civic-ignition.mp4) · [**Take the full tour**](docs/media/velox-tour.mp4) · [**Visit VELOX**](https://velox-sepia-pi.vercel.app/)
+[**▶ Watch the cockpit open**](docs/media/civic-plate.mp4) · [**See the Civic in 3D**](docs/media/civic-ignition.mp4) · [**Take the full tour**](docs/media/velox-tour.mp4) · [**Visit VELOX**](https://velox-sepia-pi.vercel.app/)
 
 </div>
 
@@ -33,11 +33,11 @@ Open VELOX from Apps on the panel’s existing Android system. Start with a loca
 | [![Native Android settings with a new appearance available in Cloud backup](docs/media/settings-grid.png)](docs/media/panel-restore.mp4) | [![Android 15 emulator after upgrade and restart with the Elegant dial on the right and Voice at the right end of the dock](docs/media/upgrade-day.png)](docs/quality/compatibility.md#signed-upgrade-checks) |
 | **Settings** · A linked panel can flag a newer cloud copy without changing the dashboard. | **After an upgrade and restart** · Android 15 opened in Guest. Selecting the driver restored Elegant Day and all eight mirrored controls. |
 
-The main image shows the native Android 10 dashboard on a simulated 1280 × 720 panel. The Civic X uses its reference image. Compatible panels can render the selected car in 3D. The [cockpit walkthrough](docs/design/cockpit-flow.md) covers setup and the daily controls.
+The main image shows the native Android 10 dashboard on a simulated 1280 × 720 panel. The Civic X uses its animated reference image and development artwork. Public builds omit the bundled Honda emblem. In this development build, a saved driver can add a personal transparent PNG in **My garage**. Compatible panels can render the selected car in 3D. The [cockpit walkthrough](docs/design/cockpit-flow.md) covers setup and the daily controls.
 
 ## Video demos
 
-The dial sweeps to full scale as the chrome emblem catches the light. The emblem fades before the first headlight flash reaches full brightness, revealing the wheel spin, a short trail of tire smoke and the badge on the grille. A tap ends the opening and performs the selected action.
+The dial sweeps to full scale as the chrome emblem catches the light. The emblem fades before the first headlight flash reaches full brightness, leaving most of the wheel turn in view. Smoke lifts from the front tire as the headlights flash twice. The badge stays on the grille. A tap ends the opening and performs the selected action.
 
 | [▶ Civic X startup · 0:08](docs/media/civic-plate.mp4) | [▶ Civic X in 3D · 0:12](docs/media/civic-ignition.mp4) |
 |:---|:---|

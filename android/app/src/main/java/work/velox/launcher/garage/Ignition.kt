@@ -20,12 +20,13 @@ import work.velox.launcher.OpeningLight
 import work.velox.launcher.OPENING_MS
 import work.velox.launcher.phase
 
-// One complete revolution leaves the wheel at its actual pose. This distance is
+// Keep most of the revolution visible after the emblem clears. This distance is
 // never added to vehicle motion, the speedometer, navigation or trip recording.
-internal val Float.startupTurns get() = phase(.06f, .94f)
+internal val Float.startupTurns get() = phase(.20f, .96f)
+// Hold the lamps dark for 84 ms so even a 15 fps panel can show two pulses.
 internal val Float.headlightPower get() =
-    phase(.47f, .56f) * (1f - phase(.60f, .68f)) +
-        phase(.68f, .76f) * (1f - phase(.83f, .96f))
+    phase(.47f, .56f) * (1f - phase(.60f, .655f)) +
+        phase(.705f, .76f) * (1f - phase(.83f, .96f))
 
 private data class Rim(val x: Float, val y: Float, val rx: Float, val ry: Float)
 // Project the printed face along the slope of the blank bumper bracket.
@@ -102,16 +103,17 @@ private class IgnitionLight {
                 c.pool(roadX, front.y - 5*u, min(80*u, roadX), 10*u, beam, power * .33f)
             }
         }
-        // Staggered puffs expand and drift back from the front contact patch.
-        // All positions derive from elapsed time, with no particles to retain or recycle.
+        // Alternate a low trail with rising wisps. As each one lifts it slows
+        // down horizontally, leaving fresh smoke at the contact patch.
         for (i in 0..16) {
             val age = (t - .38f - .016f * i) / .35f
             if (age !in 0f..1f) continue
-            val alpha = age.phase(0f, .21f) * (1f - age.phase(.35f, 1f))
-            val x = front.x + unit * (age * (59 + 14 * (i % 5)) + (i % 3 - 1) * 7)
-            val y = front.y - unit * (age * age * (16 + 12 * (i % 4)) + 2 + i % 5)
-            val radius = unit * (6 + age * (23 + 4 * (i % 4)))
-            c.pool(x, y, radius, radius * (.52f + .12f * (i % 3)), mist, alpha * .37f)
+            val lift = i % 3
+            val alpha = age.phase(0f, .21f) * (1f - age.phase(.44f, 1f))
+            val x = front.x + unit * age * (92 + 14 * (i % 5) - age * (20 + 10 * lift))
+            val y = front.y - unit * (age * age * (12 + 33 * lift) + 2 + i % 5)
+            val radius = unit * (6 + age * (21 + 4 * (i % 4)))
+            c.pool(x, y, radius, radius * (.46f + .23f * lift), mist, alpha * .46f)
         }
     }
 }
