@@ -7,6 +7,19 @@
 | TS7 aftermarket panel | Photos show ARMv7, 1280×720 and reported 4 GB RAM. Owner reports Android 10+. The installer displayed a parsing error. | Actual API level and supported ABIs, NEON, free space, downloaded hash, exact install result, firmware behavior and factory handoffs | Awaiting physical qualification |
 | Launch regions | International scope, English interface | Country coverage, data rights, search quality, traffic, lane availability, region sizes | No verified coverage claims yet |
 
+## Signed upgrade checks
+
+On 1–2 January 2027 UTC, the [2 GB lab](../../tools/lab/README.md#check-a-drivers-settings-across-an-upgrade) ran the signed alpha.4 and alpha.5 x86_64 companions on two fresh AOSP software emulators. The [four reports](emulator-upgrades.json) record APK hashes, installed versions and guest profiles. The lab verified the installed bytes and foreground activity, checked Android for crashes and unresponsive windows, and shut down both guests.
+
+| Guest | Clean alpha.4 install | In-place upgrade to alpha.5 | New process after force-stop |
+|---|---|---|---|
+| Android 10 · API 29 · 1024×600 | Passed | Guest first, driver settings restored after selection | Guest first, selection required again |
+| Android 15 · API 35 · 1024×600 | Passed | Guest first, driver settings restored after selection | Guest first, selection required again |
+
+The test driver had no PIN. The lab checked the default Guest layout and all eight dock positions, then selected the driver and verified Elegant Day with the controls mirrored for a right-hand driver. The Android 10 capture showed a three-minute difference between the system and dashboard clocks. Recheck clock changes on an accelerated guest and the panel.
+
+These runs exercise Android installation via ADB and sampled app screens. They cannot establish first-frame privacy, task snapshots, wall-clock accuracy, physical wake, real storage pressure, the in-app installer flow or the 2–4 second startup target. The local universal build and new lock and updater changes remain unsigned. Use the [parked evaluation procedure](parked-evaluation.md) before any physical qualification.
+
 ## Android 10 feature baseline
 
 All product features must have a supported route on Android 10 (API 29) and newer, subject to the documented hardware, service and permission prerequisites. Preserve Android 9 install compatibility. An unavailable capability must have an honest fallback. Never use a privileged workaround to emulate a newer OS.

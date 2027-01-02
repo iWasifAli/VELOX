@@ -30,8 +30,8 @@ Open VELOX from Apps on the panel’s existing Android system. Start with a loca
 
 | Modern · Night | Elegant · Day |
 |:---|:---|
-| [![Native Android settings with a new appearance available in Cloud backup](docs/media/settings-grid.png)](docs/media/panel-restore.mp4) | [![Android 10 emulator after upgrade with the Elegant dial and Day palette still selected](docs/media/upgrade-day.png)](tools/lab/README.md) |
-| **Settings** · A linked panel can flag a newer cloud copy without changing the dashboard. | **After an upgrade** · A 2 GB Android 10 emulator retained the driver’s theme and lighting from alpha.4 to alpha.5. |
+| [![Native Android settings with a new appearance available in Cloud backup](docs/media/settings-grid.png)](docs/media/panel-restore.mp4) | [![Android 15 emulator after upgrade and restart with the Elegant dial on the right and Voice at the right end of the dock](docs/media/upgrade-day.png)](docs/quality/compatibility.md#signed-upgrade-checks) |
+| **Settings** · A linked panel can flag a newer cloud copy without changing the dashboard. | **After an upgrade and restart** · Android 15 opened in Guest. Selecting the driver restored Elegant Day and all eight mirrored controls. |
 
 The main image shows the native Android 10 dashboard on a simulated 1280 × 720 panel. The Civic X uses its reference image. Compatible panels can render the selected car in 3D. The [cockpit walkthrough](docs/design/cockpit-flow.md) covers setup and the daily controls.
 
@@ -217,6 +217,8 @@ Read the [system overview](docs/architecture/overview.md), [Android design](docs
 ## Build and verify
 
 Use the [2 GB emulator lab](tools/lab/README.md) for a reproducible aftermarket head-unit profile, signed APK installation and upgrade checks on Android 10 and 15. Run the host tests below before starting any device.
+
+The [signed upgrade reports](docs/quality/emulator-upgrades.json) cover the alpha.4 and alpha.5 x86_64 companions on two 2 GB software emulators. Both opened in Guest after upgrading and again after a process restart. The [test scope](docs/quality/compatibility.md#signed-upgrade-checks) explains which checks still require hardware.
 
 Start from the repository root. Follow the [Android guide](android/README.md) for JDK 17, SDK 35, Build Tools 35.0.0, Platform Tools and NDK 27.0.12077973. Set `ANDROID_HOME` to your SDK. The reader tests use Pandoc and Python’s lxml package.
 
