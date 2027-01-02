@@ -29,8 +29,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
-import java.time.Instant
-import kotlinx.coroutines.delay
 import work.velox.launcher.garage.GaragePage
 import work.velox.launcher.updates.UpdatePage
 import work.velox.launcher.audio.SoundPage
@@ -337,15 +335,7 @@ private fun StatusLine(message: String?, compact: Boolean, modifier: Modifier, o
 
 @Composable
 private fun Clock() {
-    val formats = panelFormats()
-    var current by remember(formats) { mutableStateOf(formats.clock(Instant.now())) }
-    LaunchedEffect(formats) {
-        while (true) {
-            delay(1000)
-            current = formats.clock(Instant.now())
-        }
-    }
-    Text(current, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    Text(panelClock(), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, maxLines = 1)
 }
 
 internal fun volumeLabel(s: Screen) = when {

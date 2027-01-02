@@ -1,18 +1,26 @@
 package work.velox.launcher
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.text.format.DateFormat
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.core.text.util.LocalePreferences
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import java.math.BigDecimal
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 // Keep distance independent of Android's clock and temperature preferences.
 internal data class PanelFormats(val locale: Locale, val fullDay: Boolean, val temperatureUnit: String) {
@@ -38,13 +46,48 @@ internal data class PanelFormats(val locale: Locale, val fullDay: Boolean, val t
     }
 }
 
+private fun Context.formats(locale: Locale) = PanelFormats(
+    locale, DateFormat.is24HourFormat(this), LocalePreferences.getTemperatureUnit(locale)
+)
+
 @Composable
 internal fun panelFormats(): PanelFormats {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    fun read() = PanelFormats(locale, DateFormat.is24HourFormat(context),
-        LocalePreferences.getTemperatureUnit(locale))
-    var formats by remember(context, locale) { mutableStateOf(read()) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { formats = read() }
+    var formats by remember(context, locale) { mutableStateOf(context.formats(locale)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { formats = context.formats(locale) }
     return formats
+}
+
+@Composable
+internal fun panelClock(): String {
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    fun read(now: Instant = Instant.now()) = context.formats(locale).clock(now)
+    var current by remember(context, locale) { mutableStateOf(read()) }
+    LaunchedEffect(context, locale, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) { current = read() }
+            }
+            val filter = IntentFilter(Intent.ACTION_TIME_TICK).apply {
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            try {
+                // Sample on every resume. Keep a minute boundary fallback for panels
+                // that suppress time broadcasts, without polling while in the background.
+                while (true) {
+                    val now = Instant.now()
+                    current = read(now)
+                    delay(60_000L - now.toEpochMilli() % 60_000L)
+                }
+            } finally {
+                context.unregisterReceiver(receiver)
+            }
+        }
+    }
+    return current
 }
