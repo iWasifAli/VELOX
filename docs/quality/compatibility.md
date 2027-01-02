@@ -18,6 +18,20 @@ On 1–2 January 2027 UTC, the [2 GB lab](../../tools/lab/README.md#check-a-driv
 
 The test driver had no PIN. The lab checked the default Guest layout and all eight dock positions, then selected the driver and verified Elegant Day with the controls mirrored for a right-hand driver. The Android 10 capture showed a three-minute difference between the system and dashboard clocks.
 
+### Short download and intact retry
+
+The [transfer reports](emulator-transfer-checks.json) keep each attempt separate from the earlier upgrade checks. The host shortened a private copy of the selected APK by one byte and required the signed notice verifier to reject it. The lab rechecked the original alpha.4 installation, active driver, Elegant Day and mirrored dock before sending only the intact alpha.5 APK to Android. Both versions were the signed x86_64 companion.
+
+| Fresh 2 GB software guest | Baseline | Short copy rejected and driver preserved | Intact upgrade and process restart |
+|---|---|---|---|
+| Android 10 | Passed | Passed | Guest first, driver restored after both selections |
+| Android 15, first attempt | Failed after launching alpha.4 | Unrun | Unrun |
+| Android 15, second attempt | Passed | Passed | Guest first, driver restored after both selections |
+
+The first Android 15 guest logged a crash or unresponsive process. The diagnostic available at the time did not identify the process. On a new guest the runner waited 90 seconds after boot before starting verification. The repeat passed. This does not explain the first failure or establish a required delay. The extra wait was outside the app and the automated release workflow.
+
+The [lab instructions](../../tools/lab/README.md#check-a-drivers-settings-across-an-upgrade) describe the procedure. ADB performs the replacement. Android's installation prompt, actual network interruption, the newer unsigned app, accelerated startup and physical ARMv7 panels still need separate checks.
+
 ### Clock observations on Android 10
 
 A separate clean installation of the same signed alpha.5 x86_64 companion on 2 January used a 2 GB software guest and kept the default cockpit open. Checks before and after each capture found the original process and focused window. The lab verified the installed bytes and checked for Android crashes and hangs.
