@@ -68,7 +68,8 @@ class ConnectedSettingsTest {
     // Keep the real activity, account checks, DataStore, screen and retry collector.
     // Only the registration, protected queue and server are simulated. No app hooks.
     private fun connect(remote: Panel, kind: Category, beforeWrite: (Cache) -> Unit = {}) {
-        awaitPanel { !host.busy && cockpit.owner != null && cockpit.screen.value.unlocked }
+        // Driver selection can finish before its foreground layout accepts input.
+        awaitPanel { panel.runOnUiThread { cockpit.retryAllowed() && cockpit.screen.value.layoutLoaded } }
         panel.runOnIdle {
             val owner = cockpit
             val vault = object : Vault {
@@ -124,14 +125,22 @@ class ConnectedSettingsTest {
         node.assertIsDisplayed().assertIsEnabled().performClick()
     }
 
-    private fun openSettings() {
-        tap("Settings")
-        // Advance Android's paused main looper as well as Compose while the
-        // dashboard collects the new page. Never send a second tap.
+    private fun displayed(matcher: SemanticsMatcher): SemanticsNodeInteraction {
+        val node = panel.onNode(matcher)
+        // Let the returning Home frame finish before sending the next input.
+        // Screen state can change before the paused Android and Compose frames.
         awaitPanel {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
-            panel.onNodeWithText("Done").isDisplayed()
+            panel.mainClock.advanceTimeByFrame()
+            node.isDisplayed()
         }
+        return node
+    }
+
+    private fun openSettings() {
+        // The page heading also says Settings. Only tap the actual Home button, once.
+        displayed(hasText("Settings") and hasClickAction()).assertIsEnabled().performClick()
+        displayed(hasText("Done"))
     }
 
     private fun settings(tool: String) {
@@ -231,7 +240,7 @@ class ConnectedSettingsTest {
     @Test(timeout = 90_000) fun approvedControlsMirrorTheDockAndPreserveLocalShortcutsWithoutSending() {
         val remote = approveIncomingControls()
         val pin = "test.player/.Music"
-        tap("Settings")
+        openSettings()
         panel.runOnIdle { cockpit.save { it.pin(pin, true) } }
         awaitPanel { pin in layout.pins && cockpit.pendingLayoutSaves == 0 }
         tap("Done")
@@ -239,9 +248,12 @@ class ConnectedSettingsTest {
         val expected = layout.copy(rightDriver = true, miles = true, order = order)
         remote.pull = { fullSetting(it, 4L, PortableSettings.controls(expected).value) }
         reconnect()
-        tap("Settings")
+        openSettings()
         awaitPanel { layout == expected && stored.agreed?.revision == 4L && visible("Settings updated") }
-        panel.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Speed in mph"))
+        // Find the same row throughout the change, then check its rendered value.
+        val speed = hasText("Speed in km/h") or hasText("Speed in mph")
+        panel.onNode(hasScrollToIndexAction()).performScrollToNode(speed)
+        displayed(hasText("Speed in mph"))
         panel.onNodeWithText("Driver on right").assertIsDisplayed()
         panel.onNodeWithText("Speed in mph").assertIsDisplayed()
         tap("Done")

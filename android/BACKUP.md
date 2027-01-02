@@ -71,6 +71,8 @@ From `android/`, run the [Compose journey](app/src/testDebug/java/work/velox/lau
 
 The eleven scenarios run on simulated Android 10 and 15 at 1024 × 600. They exercise the activity, driver switcher, local preferences, backup screen and Android network callback. The test supplies a temporary registration, an in-memory backup store and a simulated server. No real account or API origin is needed.
 
+Before connecting the simulated account, wait for the selected driver’s layout to load and the foreground panel to accept sync. For the mirrored dock check, tap the clickable **Settings** control once per visit. The screen also uses “Settings” as a heading. Wait for **Done** before acting on the page. The speed row may still show km/h while Compose draws the incoming layout. Locate the row under either label and require **Speed in mph** and **Driver on right** on screen together. Check all eight positions, the local shortcut and the upload count after returning to Home.
+
 For cases that interrupt a download, open Settings once and wait until Done is visible and the panel can receive settings before simulating a validated network. Wait for the server to receive the pull before interrupting it. A previously approved upload can already leave the queue empty, so an empty queue alone cannot establish that this download started.
 
 - Cancel incoming appearance once and then approve it. Apply a newer copy in Settings without echoing an upload.
@@ -86,6 +88,18 @@ For cases that interrupt a download, open Settings once and wait until Done is v
 - Review a theme and change it on the server before confirming. Repeat with a local edit during confirmation. Both attempts must keep local settings. Review again and check that an unchanged copy applies once without an upload.
 
 Reopening a driver creates a new cockpit and backup client in the same test process. Repeat process termination, power interruption, Android Keystore and real connectivity checks on hardware.
+
+### Repeat the control journeys
+
+For intermittent UI failures, run [SettingsReplay](../tools/lab/SettingsReplay.java) from `android/` on a Linux development host with JDK 17. Use the same Android SDK, Robolectric dependencies and permissions as for the debug test suite. The generated classpath stays on this machine.
+
+```sh
+./gradlew --dependency-verification strict --max-workers=2 :app:backupTestClasspath
+cd app
+java -Xmx1800m --class-path "$(cat build/backup-test.classpath)" ../../tools/lab/SettingsReplay.java
+```
+
+The replay runs 25 cycles of the mirrored dock and interrupted download scenarios on both simulated SDKs. Robolectric names API 29 with `[29]` and leaves API 35 unsuffixed. Each of the 100 attempts must run exactly one test. The process reports every failed cycle and exits unsuccessfully on a missing, skipped or failed test. Keep failures even if the next cycle passes. Record whether a second build was running alongside it. This is a host diagnostic and cannot establish panel performance.
 
 ## Run the two-panel backup test
 
