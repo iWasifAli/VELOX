@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Rule
@@ -75,7 +77,7 @@ class IgnitionTest {
         panel.runOnIdle {
             activity.setContent {
                 Image(car.asImageBitmap(), null, Modifier.size(920.dp, 543.dp)
-                    .posterDetails("civic-x", car, mark.value, opening.value))
+                    .posterDetails("civic-x", car, mark.value, opening.value, null))
             }
         }
         fun Bitmap.patch(x: Int, y: Int, width: Int, height: Int) =
@@ -101,5 +103,37 @@ class IgnitionTest {
         assertFalse(still.sameAs(frame()))
         panel.runOnIdle { opening.value = null }
         assertTrue(still.sameAs(frame()))
+    }
+
+    @Test fun homeKeepsThePlateOnTheBumperWithoutACornerDuplicate() {
+        fun read(name: String) = panel.activity.assets.open("garage/$name.json")
+            .bufferedReader().use { it.readText() }
+        val catalog = Catalog(read("pakistan"), read("artwork"))
+        val civic = catalog.civic()
+        val plate = mutableStateOf<NumberPlate?>(null)
+        panel.runOnIdle {
+            panel.activity.setContent {
+                HomeVehicle(civic.copy(plate = plate.value), catalog, Modifier.size(920.dp, 592.dp))
+            }
+        }
+
+        fun show(number: String?): Bitmap {
+            panel.runOnIdle { plate.value = number?.let { NumberPlate(it, PlateRegion.Punjab) } }
+            panel.waitUntil(10_000) {
+                panel.onAllNodesWithTag("poster-civic-x", useUnmergedTree = true).fetchSemanticsNodes().size == 1 &&
+                    panel.onAllNodesWithContentDescription(number ?: "number plate", substring = true,
+                        useUnmergedTree = true).fetchSemanticsNodes().size == (if (number == null) 0 else 1)
+            }
+            return frame()
+        }
+        // The Home title reserves 30 dp above the 920 × 543 reference.
+        fun Bitmap.bumper() = Bitmap.createBitmap(this, 110, 380, 38, 32)
+        fun Bitmap.corner() = Bitmap.createBitmap(this, 790, 520, 130, 23)
+        val first = show("ABC-123")
+        val second = show("XYZ-789")
+        assertFalse("Registration must change on the bumper", first.bumper().sameAs(second.bumper()))
+        val clear = show(null)
+        assertFalse(second.bumper().sameAs(clear.bumper()))
+        assertTrue("No detached plate on Home", first.corner().sameAs(clear.corner()))
     }
 }

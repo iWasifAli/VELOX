@@ -53,6 +53,8 @@ Launch requires **100% generic fallback coverage** across all seven body styles,
 
 [Regional styles](../../assets/vehicles/plate-styles.json) and [front and rear mounts](../../assets/vehicles/plates.json) are shared by both clients. Mounts use the original glTF metre coordinates with +Y up and −X forward. Use the same readable number on both sides. Keep personal text out of the asset, URLs, logs, telemetry, backup and public catalog. A plate is decorative and cannot establish registration or ownership. Android stores it with the individual local car. A website preview forgets it when changing vehicles or leaving the garage.
 
+For Android Home, [Ignition.kt](../../android/app/src/main/java/work/velox/launcher/garage/Ignition.kt) locates the front plate in half-resolution coordinates on each 920 × 543 reference image. Measure the bracket’s upper left corner, width, height and vertical drop from left to right. Check the grille, lamps and bumper with and without a sample plate. Verify replacement and removal during the [startup sequence](../media/civic-plate.mp4). Keep the enlarged inset in the editor only.
+
 Use the shared plate artwork and provenance in `assets/vehicles/README.md`. Preserve existing design IDs in saved profiles. The selected brand symbol sits on [individual front and rear mounts](../../assets/vehicles/badges.json) aligned with each body’s centreline and panel angle. Changes to the selected make must also update the emblem when two cars use the same generic body.
 
 ## Save and restore

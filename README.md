@@ -46,6 +46,8 @@ The dial sweeps to full scale. As it returns, the Civic X spins its wheels, thro
 
 Both demos show local work. The [recording notes](docs/media/guides.md#opening-the-cockpit) explain which renderer produced each view.
 
+[▶ Civic X with a custom Punjab plate · 0:08](docs/media/civic-plate.mp4) shows the Android 10 reference view with a sample registration. The plate stays on the bumper under the Honda emblem during both headlight pulses. The replay uses fixed animation times. It does not measure panel startup speed.
+
 **Home and Exit** · On [Home-capable builds](android/README.md#home-and-exit), choose **Settings → Use VELOX as Home** and approve the Android prompt once. Tap **Exit** beside the clock to open the factory dashboard for this session. **Apps → Change Android Home** restores your preferred default. The parked preview remains an ordinary app.
 
 The short guides use captured screens, chapter markers and on-screen instructions. Select a preview to open the MP4. [Read all steps and recording details](docs/media/guides.md).
@@ -146,7 +148,7 @@ Choose **3D view** in the browser garage. Drag to orbit, pinch or scroll to zoom
 
 ![Nine VELOX regional plate illustrations using the same fictional example](docs/media/plate-styles.png)
 
-The [plate illustrations](assets/vehicles/README.md#decorative-plate-art) vary by region and series. The development build places the brand’s chrome logo on the grille and rear. A separate optional text label can show the make or model. Public builds omit marks without distribution approval.
+The [plate illustrations](assets/vehicles/README.md#decorative-plate-art) vary by region and series. On Android, Home shows the plate on the car while 3D loads. The garage keeps a larger preview for checking the number. The development build places the brand’s chrome logo on the grille and rear. A separate optional text label can show the make or model. Public builds omit marks without distribution approval.
 
 The [browser preview](web/site/README.md#customize-a-parked-preview) stays in that browser. Choose your primary vehicle separately in the Android garage, where Filament renders the model.
 

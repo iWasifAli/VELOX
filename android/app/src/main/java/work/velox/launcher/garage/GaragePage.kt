@@ -1,6 +1,7 @@
 package work.velox.launcher.garage
 
 import android.app.ActivityManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.BitmapCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import work.velox.launcher.Cockpit
@@ -44,10 +46,12 @@ import work.velox.launcher.Screen
 import java.io.IOException
 
 @Composable
-private fun Poster(model: Preview, car: Choice, small: Boolean = false, opening: OpeningLight? = null) {
+private fun Poster(
+    model: Preview, car: Choice, small: Boolean = false, opening: OpeningLight? = null, home: Boolean = false
+) {
     val app = LocalContext.current.applicationContext
     val make = car.series.make
-    val badge by produceState<android.graphics.Bitmap?>(null, make) {
+    val badge by produceState<Bitmap?>(null, make) {
         value = null
         value = withContext(Dispatchers.IO) {
             try { app.brandBadgeImage(make)?.grilleMark() }
@@ -55,7 +59,7 @@ private fun Poster(model: Preview, car: Choice, small: Boolean = false, opening:
         }
     }
     var failed by remember(model.asset, small) { mutableStateOf(false) }
-    val bitmap by produceState<android.graphics.Bitmap?>(null, model.asset, small) {
+    val bitmap by produceState<Bitmap?>(null, model.asset, small) {
         value = null
         value = withContext(Dispatchers.IO) {
             try {
@@ -73,12 +77,35 @@ private fun Poster(model: Preview, car: Choice, small: Boolean = false, opening:
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (failed) Text("Preview unavailable")
-        bitmap?.let {
-            Image(it.asImageBitmap(), model.label, Modifier.fillMaxSize().testTag("poster-" + model.asset)
-                .posterDetails(model.asset, it, badge, opening), contentScale = ContentScale.Fit)
-            PlateInset(car)
+        bitmap?.let { photo ->
+            val plate = car.plate
+            val image = plate?.let { posterPlate(it, home) }
+            val description = if (plate != null && image != null)
+                "${plate.region.title} number plate · ${plate.value}" else null
+            val label = if (home && description != null) "${model.label}. $description" else model.label
+            Image(photo.asImageBitmap(), label, Modifier.fillMaxSize().testTag("poster-" + model.asset)
+                .posterDetails(model.asset, photo, badge, opening, if (home) image else null), contentScale = ContentScale.Fit)
+            if (!home && image != null) Image(image.asImageBitmap(), description,
+                Modifier.align(Alignment.BottomEnd).padding(6.dp).width(116.dp).aspectRatio(512f / 170))
         }
     }
+}
+
+// The editor keeps its enlarged proof. Home only needs a filtered bumper texture.
+// Drop the previous driver's image immediately, even while the next plate decodes.
+@Composable
+private fun posterPlate(plate: NumberPlate, home: Boolean): Bitmap? = key(plate, home) {
+    val app = LocalContext.current.applicationContext
+    val image by produceState<Bitmap?>(null) {
+        value = withContext(Dispatchers.Default) {
+            runCatching {
+                val full = app.plateImage(plate)
+                if (home && full.colorSpace != null) BitmapCompat.createScaledBitmap(full, 80, 40, null, true)
+                else full
+            }.getOrNull()
+        }
+    }
+    image
 }
 
 // A separate text plate, never a logo or part of the modeled vehicle.
@@ -91,20 +118,6 @@ internal fun BoxScope.TextBadge(car: Choice) {
         .clearAndSetSemantics { contentDescription = "Text badge · $name" },
         maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White,
         fontSize = 12.sp, fontWeight = FontWeight.Bold)
-}
-
-@Composable
-private fun BoxScope.PlateInset(car: Choice) {
-    val plate = car.plate ?: return
-    val context = LocalContext.current
-    val bitmap by produceState<android.graphics.Bitmap?>(null, plate) {
-        value = null
-        value = withContext(Dispatchers.Default) { runCatching { context.plateImage(plate) }.getOrNull() }
-    }
-    bitmap?.let {
-        Image(it.asImageBitmap(), "${plate.region.title} number plate · ${plate.value}",
-            Modifier.align(Alignment.BottomEnd).padding(6.dp).width(116.dp).aspectRatio(512f / 170))
-    }
 }
 
 @Composable
@@ -140,7 +153,7 @@ internal fun HomeVehicle(
                 }
                 Box(Modifier.fillMaxSize().then(reveal)) {
                     if (live) HomeStudio(model, car, speedMps, opening, onFailure = onFailure) { surface = it }
-                    if (!ready) Poster(model, car, this@BoxWithConstraints.maxWidth < 360.dp, opening)
+                    if (!ready) Poster(model, car, this@BoxWithConstraints.maxWidth < 360.dp, opening, home = true)
                     else if (opening != null) Spacer(Modifier.fillMaxSize()
                         .liveIgnition(model.asset, surface?.optics, opening))
                     TextBadge(car)
