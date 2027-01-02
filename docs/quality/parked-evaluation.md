@@ -38,7 +38,7 @@ From the repository root, use Python 3.12, JDK 17, Android SDK Platform Tools, B
 python3 tools/release/panel_check.py --serial "$PANEL_SERIAL" --tag v0.1.0-alpha.5 --apk ./velox-preview.apk
 ```
 
-The [check](../../tools/release/panel_check.py) verifies the preview identity, signing certificate, alignment and packaged libraries before it queries the target. It only reads the API level, supported ABIs and, when needed, CPU features. It never installs, uninstalls, changes settings or includes the serial or raw CPU information in its JSON report. Compare `apkSha256` with the download page.
+The [check](../../tools/release/panel_check.py) verifies the preview identity, signing certificate, alignment and packaged libraries before it queries the target. By default it reads the API level, supported ABIs and, when needed, CPU features. It never installs, uninstalls, changes settings or includes the serial or raw CPU information in its JSON report. Compare `apkSha256` with the download page.
 
 | Result | What to do |
 |---|---|
@@ -46,7 +46,24 @@ The [check](../../tools/release/panel_check.py) verifies the preview identity, s
 | `check-panel` or `check-neon` | Verify the Android API, architecture or ARMv7 NEON support independently. |
 | `api-abi-match` | Continue the parked checks above. This result covers API and processor support only. Storage, firmware policy, installed signer and safe operation still need separate evidence. |
 
-Only `api-abi-match` returns exit code 0. An incompatible or uncertain configuration returns 1. A file, verification or tool failure returns 2.
+### Check the copy saved on the panel
+
+If the installer reports a parsing problem, the computer and the panel may have different copies. To compare the saved file with the verified computer copy, add **`--check-download`** to the same command. Wait for the download to finish first.
+
+```sh
+python3 tools/release/panel_check.py --serial "$PANEL_SERIAL" --tag v0.1.0-alpha.5 --apk ./velox-preview.apk --check-download
+```
+
+This optional step reads only `/sdcard/Download/velox-preview.apk` as seen by the Android shell, usually for user 0. It compares file size and SHA-256 on the panel without copying the APK back or listing other downloads. It omits the panel file’s digest and filesystem details from the report. For another user, removable storage, a work profile or a browser-renamed copy, use **Check downloaded APK** on the website and select the exact file you intend to open.
+
+| `download` | What to do |
+|---|---|
+| `match` | The bytes matched at check time. Read the separate API and ABI result. An intact alpha.5 APK still cannot run on an ARMv7-only installation. |
+| `wrong-size` or `checksum-mismatch` | Do not install that file. Confirm the version, download it again and repeat the check. |
+| `changed` | File details changed during the read. Wait for the transfer to finish and recheck. |
+| `unconfirmed` | The file or a required Android command was unavailable or returned an unexpected response. Use the website file check. Keep existing Android permissions intact. |
+
+Exit code 0 requires `api-abi-match` and, when requested, a matching download. A mismatch or uncertain result returns 1. A failed local verification, capability query or tool setup returns 2. Neither check installs the APK or predicts Android’s installer decision.
 
 ## Try the cockpit
 
