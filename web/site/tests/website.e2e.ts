@@ -184,6 +184,24 @@ async function previewManifest(page: Page, value: unknown) {
   }))
 }
 
+test('a panel without Array.at can navigate from Home to the verified preview', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.addInitScript(() => { Reflect.deleteProperty(Array.prototype, 'at') })
+  const preview = previewFor('0.1.0-alpha.6')
+  await previewManifest(page, preview)
+  await page.route(baseURL + '/api/stable', route => route.fulfill({ json: { preview } }))
+  const download = await parkedSteps(page, parkedPreview(preview)!)
+  await page.goto('/')
+  const themes = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Themes' })
+  await themes.click()
+  await expect(themes).toHaveAttribute('aria-current', 'location')
+  await page.getByRole('link', { name: 'Download APK', exact: true }).first().click()
+  await download()
+  expect(errors).toEqual([])
+})
+
 test('parked evaluation is opt-in and yields to stable or failed verification', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   if (!publishedPreview) await previewManifest(page, previewNotice)
@@ -326,6 +344,9 @@ test('a multi-ABI preview warns ARMv7 panels about NEON without claiming hardwar
   await expect(page.getByText('ARM or x86', { exact: true })).toBeVisible()
   await page.locator('summary').click()
   await page.getByLabel('Android API level').fill('29')
+  await page.getByLabel('Supported ABIs').fill('unknown,arm64-v8a')
+  await expect(page.getByRole('status', { name: 'Panel compatibility' })).toContainText('Compatibility unknown')
+  await expect(page.locator('a[download]')).toHaveAttribute('href', preview.url)
   await page.getByLabel('Supported ABIs').fill('armeabi-v7a,armeabi')
   await expect(page.getByRole('status', { name: 'Panel compatibility' })).toContainText('Check NEON support')
   await expect(page.locator('a[download]')).toHaveAttribute('href', preview.url)
@@ -810,7 +831,8 @@ const dockLabels = ['Home', 'Voice', 'Maps', 'Quieter', 'Louder', 'Mute', 'Play'
 async function openSettings(page: Page) {
   await page.goto('/account')
   const toggle = page.getByRole('button', { name: 'Cockpit settings' })
-  await expect(page.getByLabel('Email address')).toBeVisible()
+  // The account route loads after the shell. Wait for the signed-out form before checking access.
+  await page.getByLabel('Email address').waitFor()
   await expect(toggle).toHaveCount(0)
   await requestCode(page)
   await verifyCode(page)

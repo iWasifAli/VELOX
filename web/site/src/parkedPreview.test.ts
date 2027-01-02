@@ -42,6 +42,11 @@ it('leaves incomplete, malformed or CPU-only panel information unknown', () => {
   for (const abis of ['', 'ARM64', 'aarch64', 'arm64-v8a-extra', 'unknown,armeabi-v7a']) {
     expect(previewCompatibility(alpha5, '29', abis)).toBe('unknown')
   }
+  for (const offer of [alpha5, parkedPreview(previewFor('0.1.0-alpha.6'))!]) {
+    for (const abis of ['unknown,arm64-v8a', 'arm64-v8a,', 'arm64-v8a,invalid', 'arm64-v8a,,armeabi-v7a']) {
+      expect(previewCompatibility(offer, '29', abis)).toBe('unknown')
+    }
+  }
 })
 
 it('ships either an empty preview manifest or one complete approved preview shape', () => {

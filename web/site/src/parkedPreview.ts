@@ -13,9 +13,10 @@ export function previewCompatibility(offer: Preview, apiLevel: string, supported
   const api = /^[1-9]\d{0,2}$/.test(apiLevel.trim()) ? Number(apiLevel) : null
   if (api !== null && api < 29) return 'unsupported-api'
   const abis = supportedAbis.toLowerCase().split(',').map(abi => abi.trim())
+  if (abis.some(abi => !knownAbis.includes(abi))) return 'unknown'
   const packaged = offer.universal ? universalAbis : ['arm64-v8a']
   const match = abis.find(abi => packaged.includes(abi))
-  if (!match) return abis.every(abi => knownAbis.includes(abi)) ? 'unsupported-abi' : 'unknown'
+  if (!match) return 'unsupported-abi'
   if (api === null) return 'unknown'
   return match === 'armeabi-v7a' ? 'check-neon' : 'match'
 }

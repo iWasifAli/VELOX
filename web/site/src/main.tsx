@@ -40,7 +40,7 @@ function Header() {
         const top = document.getElementById(name.toLowerCase())?.getBoundingClientRect().top
         return top !== undefined && top <= window.innerHeight * 0.4
       })
-      setActive((current.at(-1) || 'Overview').toLowerCase())
+      setActive((current[current.length - 1] || 'Overview').toLowerCase())
     }
     highlight()
     window.addEventListener('scroll', highlight, { passive: true })
