@@ -37,16 +37,16 @@ The main image shows the native Android 10 dashboard on a simulated 1280 × 720 
 
 ## Video demos
 
-The dial sweeps to full scale. As it returns, the Civic X spins its wheels, throws a wisp of tire smoke and flashes both headlights. The controls stay live. A tap ends the opening and performs the selected action.
+The dial sweeps to full scale as the chrome emblem catches the light. The emblem fades before the first headlight flash reaches full brightness, revealing the wheel spin, a short trail of tire smoke and the badge on the grille. A tap ends the opening and performs the selected action.
 
-| [▶ Android cockpit · 0:11](docs/media/cockpit-opening.mp4) | [▶ Civic X in 3D · 0:12](docs/media/civic-ignition.mp4) |
+| [▶ Civic X startup · 0:08](docs/media/civic-plate.mp4) | [▶ Civic X in 3D · 0:12](docs/media/civic-ignition.mp4) |
 |:---|:---|
-| [![Illuminated dial at the end of its sweep alongside the VELOX mark](docs/media/cockpit-opening.webp)](docs/media/cockpit-opening.mp4) | [![Civic X model with the Honda badge on its grille and both headlights illuminated](docs/media/civic-ignition.webp)](docs/media/civic-ignition.mp4) |
-| **Android 10 simulation** · Watch the 1.68-second sweep and the animated reference image at normal speed and in slow motion. | **Three.js study** · Inspect the Android mesh, wheel movement and lighting overlay at one-fifth speed. The Honda emblem is development artwork. |
+| [![Android cockpit with the Civic’s first headlight flash, Honda grille badge and Punjab plate](docs/media/civic-plate.webp)](docs/media/civic-plate.mp4) | [![Civic X model with the Honda badge on its grille and both headlights illuminated](docs/media/civic-ignition.webp)](docs/media/civic-ignition.mp4) |
+| **Android 10 simulation** · Watch the 1.68-second sweep at full speed, then inspect the animated reference image at one-third speed. | **Three.js study** · Inspect the Android mesh, wheel movement and lighting overlay at one-fifth speed. The Honda emblem is development artwork. |
 
 Both demos show local work. The [recording notes](docs/media/guides.md#opening-the-cockpit) explain which renderer produced each view.
 
-[▶ Civic X with a custom Punjab plate · 0:08](docs/media/civic-plate.mp4) shows the Android 10 reference view with a sample registration. The plate stays on the bumper under the Honda emblem during both headlight pulses. The replay uses fixed animation times. It does not measure panel startup speed.
+The [earlier cockpit demo](docs/media/cockpit-opening.mp4) shows the default VELOX welcome. The new driver demo uses a sample Punjab plate and a local Honda emblem study. Public APKs omit unapproved artwork. The videos use fixed animation times and cannot measure panel startup speed.
 
 **Home and Exit** · On [Home-capable builds](android/README.md#home-and-exit), choose **Settings → Use VELOX as Home** and approve the Android prompt once. Tap **Exit** beside the clock to open the factory dashboard for this session. **Apps → Change Android Home** restores your preferred default. The parked preview remains an ordinary app.
 

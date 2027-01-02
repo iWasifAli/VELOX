@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModelProvider
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -33,6 +34,7 @@ import work.velox.launcher.profile.Drivers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29, 31, 35], qualifiers = "w1024dp-h600dp-land-mdpi", shadows = [StartupHandoffTest.SlowRead::class])
+@OptIn(ExperimentalTestApi::class)
 class StartupHandoffTest {
     // Hold only the initial local roster read on its IO worker. The activity,
     // both cockpits, real driver store and input dispatch stay in the test.
@@ -72,7 +74,9 @@ class StartupHandoffTest {
             ReflectionHelpers.setStaticField(MainActivity::class.java, "cold", previous)
         }
     }
-    @get:Rule(order = 2) val panel = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 2) val panel = createAndroidComposeRule<MainActivity>(
+        effectContext = StandardTestDispatcher()
+    )
     private val host by lazy { panel.runOnIdle { ViewModelProvider(panel.activity)[DriverHost::class.java] } }
     private val settings get() = panel.onNode(hasText("Settings") and hasClickAction())
     private var started = 0L
@@ -103,13 +107,19 @@ class StartupHandoffTest {
         assertEquals(Page.Drive, host.cockpit.screen.value.page)
     }
 
-    private fun settled(page: Page) {
+    private fun settled(page: Page, guest: Boolean = false) {
+        // The roster completes on IO. Require the new driver's rendered control
+        // in the same wait as the page change before sending another input.
+        val target = if (page == Page.Settings) panel.onNodeWithText("Done") else settings
         panel.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+            panel.mainClock.advanceTimeByFrame()
             panel.waitForIdle()
-            !host.busy && host.cockpit.owner == "local" && host.cockpit.screen.value.page == page
+            val expectedOwner = if (guest) null else "local"
+            host.busy == guest && host.cockpit.owner == expectedOwner &&
+                host.cockpit.screen.value.page == page && target.isDisplayed()
         }
-        if (page == Page.Settings) panel.onNodeWithText("Done").assertIsDisplayed()
-        else settings.assertIsDisplayed()
+        target.assertIsDisplayed()
     }
 
     @Test(timeout = 60_000)
@@ -119,14 +129,14 @@ class StartupHandoffTest {
         assertTrue(dispatch(MotionEvent.ACTION_UP))
         settled(Page.Settings)
         panel.onNodeWithText("Done").performClick()
-        settings.assertIsDisplayed()
+        settled(Page.Drive)
     }
 
     @Test(timeout = 60_000)
     fun completedNavigationSurvivesALateRosterRead() {
         down()
         assertTrue(dispatch(MotionEvent.ACTION_UP))
-        panel.onNodeWithText("Done").assertIsDisplayed()
+        settled(Page.Settings, guest = true)
         assertNull(host.cockpit.owner)
         release.countDown()
         settled(Page.Settings)

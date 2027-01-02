@@ -30,6 +30,11 @@ import work.velox.launcher.voice.OrbFrame
 // Reserve the real vehicle for its unlocked driver. The first-run example is never saved.
 internal val Screen.displayCar get() = if (unlocked) garage.main else null
 
+// Keep the reference visible during the initial Guest handoff. Starting a
+// disposable 3D engine here competes with the selected driver's first frame.
+internal fun Screen.renderHomeCar(driverBusy: Boolean) =
+    liveHome && unlocked && layoutLoaded && !driverBusy && !layout.reducedMotion && !listening && !audioBusy
+
 @Composable
 internal fun Screen.stageCar() = if (!unlocked) null else displayCar ?: remember(catalog) { catalog?.civic() }
 
@@ -128,7 +133,7 @@ internal fun Instruments(s: Screen, cockpit: Cockpit, orb: OrbFrame?, opening: O
                             orb != null -> orb.Draw(Modifier.weight(1f).fillMaxWidth())
                             car != null && s.catalog != null && vehicleFits ->
                                 HomeVehicle(car, s.catalog, Modifier.weight(1f),
-                                    live = s.liveHome && !s.layout.reducedMotion && !s.listening && !s.audioBusy,
+                                    live = s.renderHomeCar(cockpit.drivers.busy),
                                     speedMps = roll, example = s.displayCar == null, opening = opening,
                                     onFailure = cockpit::recordPerformanceFailure)
                             s.unlocked -> {

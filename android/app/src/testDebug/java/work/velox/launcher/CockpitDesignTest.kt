@@ -133,7 +133,14 @@ class CockpitDesignTest {
         }
         val first = frame(180)
         val shine = frame(480)
+        // The near projector sits at (570, 285) in this 1024 × 600 reference.
+        // Compare both full pulses through the actual emblem and vehicle layers.
+        fun lamp(ms: Long) = Bitmap.createBitmap(frame(ms), 52, 130, 14, 10)
+        val firstPulse = lamp(960)
+        val secondPulse = lamp(1_320)
         val car = frame(1_680)
+        assertFalse(secondPulse.sameAs(Bitmap.createBitmap(car, 52, 130, 14, 10)))
+        assertTrue(firstPulse.sameAs(secondPulse))
         assertFalse(first.sameAs(shine))
         assertFalse(shine.sameAs(car))
         panel.runOnIdle { fraction.floatValue = .24f }

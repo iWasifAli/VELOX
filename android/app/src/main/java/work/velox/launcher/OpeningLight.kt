@@ -15,14 +15,33 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import work.velox.launcher.garage.RenderTier
 import work.velox.launcher.garage.brandBadgeImage
 import work.velox.launcher.garage.homeResourcesAvailable
 
 internal const val OPENING_MS = 1_680L
+private const val LATEST_OPENING_MS = 1_500L
+
+// Allow up to one compact frame for optional artwork and reserve one for
+// presenting Home. The IO job belongs to the opening, outside the timeout,
+// so a blocking decode cannot hold up the sweep or replace a mark mid-fade.
+internal suspend fun <T> Deferred<T>.openingArtwork(ageMs: Long): T? {
+    val frame = RenderTier.Compact.intervalMs
+    val budget = minOf(frame, LATEST_OPENING_MS - ageMs - frame)
+    return try {
+        if (isCompleted) await() else withTimeoutOrNull(budget) { await() }
+    } finally {
+        cancel()
+    }
+}
 
 // Only draw and layer callbacks and the render worker sample the fraction. The dashboard,
 // controls and AndroidView keep their normal update cadence.
@@ -43,8 +62,11 @@ internal fun Float.phase(from: Float, to: Float): Float {
 }
 
 // Start and end on a fully visible car, even when the poster loads before the emblem.
-internal val Float.markLight get() = phase(0f, .17f) * (1f - phase(.41f, .65f))
-internal val Float.vehicleLight get() = 1f - .84f * phase(0f, .17f) * (1f - phase(.44f, .79f))
+// Clear the central mark just before the first headlight crest. Keep the
+// grille, spinning spokes and smoke at full contrast through both pulses.
+private val Float.markExit get() = phase(.30f, .54f)
+internal val Float.markLight get() = phase(0f, .17f) * (1f - markExit)
+internal val Float.vehicleLight get() = 1f - .84f * markLight
 
 // Hold full scale for 134 ms so even a low-frame-rate panel can show the end stop.
 internal val Float.meterSweep get() = phase(0f, .44f) * (1f - phase(.52f, .98f))
@@ -72,17 +94,19 @@ internal fun openingLight(
     LaunchedEffect(car?.id, car?.series?.make, car?.emblem) {
         try {
             val app = cockpit.getApplication<android.app.Application>()
-            if (SystemClock.elapsedRealtime() - openedAt !in 0L..1_500L) return@LaunchedEffect
+            if (SystemClock.elapsedRealtime() - openedAt !in 0L..LATEST_OPENING_MS) return@LaunchedEffect
             if (!withContext(Dispatchers.IO) { app.homeResourcesAvailable() }) return@LaunchedEffect
             val emblem = car?.let {
-                withContext(Dispatchers.IO) {
+                async(Dispatchers.IO) {
                     try { app.brandBadgeImage(it.series.make, it.emblem)?.asImageBitmap() }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: RuntimeException) { null }
                     catch (_: OutOfMemoryError) { null }
-                }
+                }.openingArtwork(SystemClock.elapsedRealtime() - openedAt)
             }
             // Let Home present a usable frame. A slow disk or late unlock skips the scene.
             val start = withFrameMillis { it }
-            if (SystemClock.elapsedRealtime() - openedAt !in 0L..1_500L) return@LaunchedEffect
+            if (SystemClock.elapsedRealtime() - openedAt !in 0L..LATEST_OPENING_MS) return@LaunchedEffect
             val progress = mutableFloatStateOf(0f)
             light = OpeningLight(progress, emblem, probe?.let {
                 { it.drawn(start, SystemClock.uptimeMillis()) }
@@ -146,9 +170,9 @@ internal fun BoxScope.OpeningMark(light: OpeningLight) {
     Spacer(Modifier.align(Alignment.Center).fillMaxHeight(.61f).aspectRatio(1.5f)
         .graphicsLayer {
             val t = light.fraction.value
-            val exit = t.phase(.41f, .65f)
+            val exit = t.markExit
             alpha = t.markLight
-            scaleX = 1.05f - .05f * t.phase(0f, .46f) - .13f * exit
+            scaleX = 1.05f - .05f * t.phase(0f, .36f) - .13f * exit
             scaleY = scaleX
             compositingStrategy = CompositingStrategy.Offscreen
         }.drawWithCache {
@@ -181,7 +205,7 @@ internal fun BoxScope.OpeningMark(light: OpeningLight) {
                         }
                     }
                 }
-                translate(w * (-.55f + 1.62f * light.fraction.value.phase(.02f, .53f))) {
+                translate(w * (-.55f + 1.62f * light.fraction.value.phase(.02f, .42f))) {
                     drawRect(reflection, size = Size(w * .55f, h), blendMode = BlendMode.SrcAtop)
                 }
             }

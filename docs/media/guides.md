@@ -6,14 +6,14 @@ These silent walkthroughs use screens captured at each step. Chapter names and t
 
 ## Opening the cockpit
 
-[Watch the cold start](cockpit-opening.mp4) · 11 seconds
+[Watch the Civic X startup](civic-plate.mp4) · 8 seconds
 
 | Time | Chapter | What happens |
 |---|---|---|
-| 0:00 | Opening at normal speed | The dial sweeps to full scale. The Civic rolls its wheels once as tire smoke rises and the headlights pulse twice. |
-| 0:04 | One-third speed replay | Watch the spokes stop in their original position. The Honda badge stays on the grille. The dial reads “—” throughout because GPS speed is unavailable. |
+| 0:00 | Opening at normal speed | The chrome Honda mark fades before the first headlight peak. The dial sweeps to full scale, the wheels turn once and the headlights pulse twice. |
+| 0:02.5 | One-third speed replay | Follow the smoke from the front tire. The grille badge stays above the sample Punjab registration. A dash on the dial means there’s no reliable GPS speed. |
 
-The clip uses fixed-time frames of the native Android 10 dashboard in Robolectric with the animated Civic X reference image. The 1280 × 720 capture and timing strip form a 1280 × 800 H.264 video at 30 fps. It demonstrates the 1.68-second animation separately from startup eligibility, audio, 3D rendering and hardware performance. The development build uses the selected make’s emblem when available to the unlocked driver. This example shows the default VELOX welcome and a development Honda grille badge. Public builds omit the unapproved emblem studies.
+The clip uses fixed-time frames of the native Android 10 dashboard in Robolectric with the animated Civic X reference image. The 1280 × 720 capture and timing strip form a 1280 × 800 H.264 video at 30 fps. It demonstrates the 1.68-second animation separately from startup eligibility, audio, 3D rendering and hardware performance. The [earlier cockpit recording](cockpit-opening.mp4) shows the default VELOX welcome and the previous reveal timing. Public builds omit the unapproved emblem studies.
 
 ## Civic X in 3D
 

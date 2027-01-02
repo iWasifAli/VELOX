@@ -53,6 +53,8 @@ The [warm return check](../../tools/lab/README.md#return-from-android-settings) 
 
 Record **Settings → Appearance → Startup animation** with every cold sample. For the first-tap test, keep it on and disable Reduce motion. Separately, turn the animation off, apply, and cold-start offline with the same driver. Check that the logo pass, gauge sweep, spinning wheels, smoke and headlight pulses are absent. The selected car and dock must still appear. Verify the greeting follows its own preference. Re-enable the animation with Reduce motion on and confirm the scene stays suppressed. Repeat with a second driver to check isolation.
 
+On a 2 GB panel, compare the animated reference and the first live 3D frame with a saved local emblem and a sample plate. Check that the large emblem clears before the first headlight peak. Both flashes should reach the same brightness. The second view should join the wheel turn and smoke in progress without restarting the sequence. When the welcome image is late, expect the VELOX mark for this opening. Confirm that a later grille badge does not change the welcome or delay a tap. Record the factory camera and guidance response during each flash.
+
 ## Proposed reproducible test method
 
 1. Use an optimized release build with baseline profiles. Record hardware, firmware, available memory, storage, power, temperature, light mode, driver side, theme, graphics tier, permissions and dataset editions. Include a 2 GB physical panel and a higher-capability comparison.
