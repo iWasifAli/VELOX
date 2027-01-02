@@ -99,7 +99,9 @@ cd app
 java -Xmx1800m --class-path "$(cat build/backup-test.classpath)" ../../tools/lab/SettingsReplay.java
 ```
 
-The replay runs 25 cycles of the mirrored dock and interrupted download scenarios on both simulated SDKs. Robolectric names API 29 with `[29]` and leaves API 35 unsuffixed. Each of the 100 attempts must run exactly one test. The process reports every failed cycle and exits unsuccessfully on a missing, skipped or failed test. Keep failures even if the next cycle passes. Record whether a second build was running alongside it. This is a host diagnostic and cannot establish panel performance.
+The replay runs 25 cycles of four scenarios covering the mirrored dock, a local edit during download, focus loss and a network switch on both simulated SDKs. Robolectric names API 29 with `[29]` and leaves API 35 unsuffixed. Each of the 200 attempts must run exactly one test. The process reports every failed cycle and exits unsuccessfully on a missing, skipped or failed test. Keep failures even if the next cycle passes. Record whether a second build was running alongside it. This is a host diagnostic and cannot establish panel performance.
+
+The test queues Compose work on its clock so an IO callback cannot start a competing test frame. Each tap is sent once. Scrolling advances one overlapping page at a time within the existing ten-second wait. The network-switch test gives the panel a frame to process the loss of validation before the old response returns. The real app still uses its normal dispatchers.
 
 ## Run the two-panel backup test
 

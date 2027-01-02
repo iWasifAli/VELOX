@@ -3,6 +3,7 @@ package work.velox.launcher.sync
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Looper
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -13,6 +14,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -37,10 +39,15 @@ import work.velox.launcher.profile.DriverHost
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29, 35], qualifiers = "w1024dp-h600dp-land-mdpi")
+@OptIn(ExperimentalTestApi::class)
 class ConnectedSettingsTest {
     @get:Rule(order = 0) internal val receiver = GrantReceiver()
     @get:Rule(order = 1) internal val driverData = IsolatedDriverPreferences()
-    @get:Rule(order = 2) val panel = createAndroidComposeRule<MainActivity>()
+    // Queue Compose work on the test clock. An unconfined IO completion can
+    // otherwise run a second measure pass while the panel is laying out.
+    @get:Rule(order = 2) val panel = createAndroidComposeRule<MainActivity>(
+        effectContext = StandardTestDispatcher()
+    )
 
     private val host by lazy { panel.runOnIdle { ViewModelProvider(panel.activity)[DriverHost::class.java] } }
     private val cockpit get() = host.cockpit
@@ -106,12 +113,29 @@ class ConnectedSettingsTest {
         }
     }
 
+    private fun scrollTo(matcher: SemanticsMatcher) {
+        // performScrollToNode can search the same viewport indefinitely with
+        // queued effects. Yield a frame per overlapping page under the usual bound.
+        val list = panel.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(0)
+        val page = list.fetchSemanticsNode().boundsInRoot.height * .65f
+        awaitPanel {
+            panel.mainClock.advanceTimeByFrame()
+            if (panel.onNode(matcher).isDisplayed()) true else {
+                list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, page) }
+                false
+            }
+        }
+    }
+
     private fun tap(text: String) {
         val node = panel.onNodeWithText(text)
         if (!node.isDisplayed() && panel.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().size == 1) {
-            panel.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text))
+            scrollTo(hasText(text))
         }
         node.assertIsDisplayed().assertIsEnabled().performClick()
+        panel.mainClock.advanceTimeByFrame()
+        panel.waitForIdle()
     }
 
     private fun displayed(matcher: SemanticsMatcher): SemanticsNodeInteraction {
@@ -241,7 +265,7 @@ class ConnectedSettingsTest {
         awaitPanel { layout == expected && stored.agreed?.revision == 4L && visible("Settings updated") }
         // Find the same row throughout the change, then check its rendered value.
         val speed = hasText("Speed in km/h") or hasText("Speed in mph")
-        panel.onNode(hasScrollToIndexAction()).performScrollToNode(speed)
+        scrollTo(speed)
         displayed(hasText("Speed in mph"))
         panel.onNodeWithText("Driver on right").assertIsDisplayed()
         panel.onNodeWithText("Speed in mph").assertIsDisplayed()
@@ -375,6 +399,8 @@ class ConnectedSettingsTest {
         val replacement = ShadowNetwork.newInstance(78)
         val before = interruptIncoming(remote) {
             (network.networkCallbacks - existing).single().onAvailable(replacement)
+            // Deliver the loss of validation before releasing the old response.
+            panel.mainClock.advanceTimeByFrame()
             panel.waitForIdle()
         }
         val fresh = before.copy(theme = Theme.Elegant)
