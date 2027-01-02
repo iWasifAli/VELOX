@@ -26,6 +26,7 @@ sealed interface UpdateStatus {
     data object Disabled : UpdateStatus
     data object UpToDate : UpdateStatus
     data object Incompatible : UpdateStatus
+    data object PackageConflict : UpdateStatus
     data object Unavailable : UpdateStatus
     data object Rejected : UpdateStatus
     data class StorageLow(val offer: UpdateOffer) : UpdateStatus

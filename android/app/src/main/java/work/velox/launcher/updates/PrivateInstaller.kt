@@ -7,11 +7,13 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageInstaller
 import android.os.Build
+import java.io.FileNotFoundException
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.withContext
 
 internal fun canSubmit(approved: Boolean, focused: Boolean, authorized: Boolean, permitted: Boolean, guiding: Boolean) =
@@ -22,7 +24,7 @@ internal class PrivateInstaller(
     private val client: PanelUpdates,
     private val prefs: SharedPreferences,
     private val report: (String) -> Unit,
-    private val storageLow: (Long) -> Unit,
+    private val ui: MutableStateFlow<UpdateUi>,
     private val allowUnattended: Boolean
 ) {
     private val installer get() = app.packageManager.packageInstaller
@@ -75,6 +77,18 @@ internal class PrivateInstaller(
         message?.let(report)
     }
 
+    private fun notReady(offer: UpdateOffer, result: UpdateStatus) {
+        val ready = UpdateStatus.Downloaded(offer)
+        val reason = when (result) {
+            is UpdateStatus.Downloaded -> UpdateStatus.OfferChanged
+            is UpdateStatus.Available -> if (result.offer == offer) result else UpdateStatus.OfferChanged
+            is UpdateStatus.StorageLow -> if (result.offer == offer) result else UpdateStatus.OfferChanged
+            else -> result
+        }
+        val previous = ui.getAndUpdate { if (it.result == ready) it.copy(result = reason) else it }
+        if (previous.result == ready) report(reason.description())
+    }
+
     suspend fun submit(offer: UpdateOffer, allowed: () -> Boolean) {
         if (busy || !allowed()) return
         submitting.value = true
@@ -84,17 +98,13 @@ internal class PrivateInstaller(
             report("Verifying staged package…")
             val checked = client.check()
             if (checked != UpdateStatus.Downloaded(offer)) {
-                if (checked is UpdateStatus.StorageLow) {
-                    storageLow(offer.versionCode)
-                    report(STORAGE_LOW_MESSAGE)
-                } else report("Update no longer ready. Check again before installing.")
+                notReady(offer, checked)
                 return
             }
             withContext(Dispatchers.IO) {
                 val file = app.cacheDir.resolve("updates/velox.apk")
                 if (!offer.hasInstallSpace(file.parentFile!!.usableSpace)) {
-                    storageLow(offer.versionCode)
-                    report(STORAGE_LOW_MESSAGE)
+                    notReady(offer, UpdateStatus.StorageLow(offer))
                     return@withContext
                 }
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
@@ -110,15 +120,27 @@ internal class PrivateInstaller(
                 }
                 installer.openSession(id).use { session ->
                     session.openWrite("base.apk", 0, offer.apkSizeBytes).use { target ->
-                        require(file.verifiedCopy(offer) { bytes, count ->
-                            ensureActive()
-                            target.write(bytes, 0, count)
-                        })
+                        // Cache eviction or replacement can race the earlier signed check.
+                        val verified = try {
+                            file.verifiedCopy(offer) { bytes, count ->
+                                ensureActive()
+                                target.write(bytes, 0, count)
+                            }
+                        } catch (_: FileNotFoundException) {
+                            false
+                        } catch (_: IllegalArgumentException) {
+                            false // The source exceeded the advertised size.
+                        }
+                        if (!verified) {
+                            notReady(offer, UpdateStatus.Rejected)
+                            return@withContext
+                        }
                         session.fsync(target)
                     }
                     // Never commit on stale eligibility, even if every byte was valid.
-                    if (client.latest() != UpdateStatus.Available(offer)) {
-                        report("Could not reconfirm the release. Check again.")
+                    val latest = client.latest()
+                    if (latest != UpdateStatus.Available(offer)) {
+                        notReady(offer, latest)
                         return@withContext
                     }
                     val target = Intent(app, InstallReceiver::class.java).setAction(action)
@@ -146,8 +168,7 @@ internal class PrivateInstaller(
             throw cancelled
         } catch (failure: IOException) {
             if (failure.outOfSpace()) {
-                storageLow(offer.versionCode)
-                report(STORAGE_LOW_MESSAGE)
+                notReady(offer, UpdateStatus.StorageLow(offer))
             } else report("Could not prepare the package. Check storage and retry.")
         } catch (_: RuntimeException) {
             report("Android could not accept the package. Check again.")
@@ -171,11 +192,22 @@ internal class PrivateInstaller(
             }
             PackageInstaller.STATUS_SUCCESS -> "Android finished. Check the installed version on restart."
             PackageInstaller.STATUS_FAILURE_ABORTED -> "Installation cancelled."
-            PackageInstaller.STATUS_FAILURE_STORAGE -> {
-                storageLow(prefs.getLong("submittedVersion", -1L))
-                STORAGE_LOW_MESSAGE
+            PackageInstaller.STATUS_FAILURE_STORAGE, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE,
+            PackageInstaller.STATUS_FAILURE_INVALID, PackageInstaller.STATUS_FAILURE_CONFLICT -> {
+                val rejection = when (status) {
+                    PackageInstaller.STATUS_FAILURE_INVALID -> UpdateStatus.Rejected
+                    PackageInstaller.STATUS_FAILURE_CONFLICT -> UpdateStatus.PackageConflict
+                    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> UpdateStatus.Incompatible
+                    else -> null // StorageLow also needs the matching offer.
+                }
+                val current = ui.value.result
+                val offer = (current as? UpdateStatus.Downloaded)?.offer
+                if (offer != null && offer.versionCode == prefs.getLong("submittedVersion", -1L)) {
+                    notReady(offer, rejection ?: UpdateStatus.StorageLow(offer))
+                }
+                // After a process restart there may only be a persisted session.
+                if (current == null) rejection?.description() ?: STORAGE_LOW_MESSAGE else null
             }
-            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> UpdateStatus.Incompatible.description()
             else -> "Android declined the update. Check permissions and retry."
         }
         finished(message, status == PackageInstaller.STATUS_SUCCESS)

@@ -132,9 +132,48 @@ class InstallerRecoveryTest {
         assertFalse(prefs.contains("session"))
     }
 
+    private val packageFailures = mapOf(
+        PackageInstaller.STATUS_FAILURE_INCOMPATIBLE to UpdateStatus.Incompatible,
+        PackageInstaller.STATUS_FAILURE_INVALID to UpdateStatus.Rejected,
+        PackageInstaller.STATUS_FAILURE_CONFLICT to UpdateStatus.PackageConflict
+    )
+
+    @Test fun androidPackageRejectionRevokesOnlyTheMatchingSubmission() {
+        val offer = UpdateOffer("fixture", 999999L, 1L, "", "", "", 29)
+        val ready = UpdateStatus.Downloaded(offer)
+        for ((status, reason) in packageFailures) {
+            val id = pendingPrompt(app.packageName)
+            val controller = UpdateController(app)
+            controller.ui.value = controller.ui.value.copy(result = ready)
+            controller.installer.receive(result(id + 1, status))
+            assertEquals(ready, controller.ui.value.result)
+            assertTrue(controller.installer.busy)
+            controller.installer.receive(result(id, status))
+            assertEquals(reason, controller.ui.value.result)
+            assertEquals(reason.description(), controller.ui.value.message)
+            assertFalse(controller.installer.busy)
+            assertFalse(prefs.contains("submittedVersion"))
+        }
+    }
+
+    @Test fun anOlderInstallationCannotRevokeANewerOffer() {
+        val offer = UpdateOffer("new", 1_000_000L, 1L, "", "", "", 29)
+        for (status in packageFailures.keys) {
+            for (newer in listOf(UpdateStatus.Downloaded(offer), UpdateStatus.Available(offer))) {
+                val id = pendingPrompt(app.packageName)
+                val controller = UpdateController(app)
+                controller.ui.value = controller.ui.value.copy(result = newer, message = newer.description())
+                controller.installer.receive(result(id, status))
+                assertEquals(newer, controller.ui.value.result)
+                assertEquals(newer.description(), controller.ui.value.message)
+                assertFalse(controller.installer.busy)
+            }
+        }
+    }
+
     @Test fun lowSpaceDuringInstallerRecheckClearsTheReadyStateBeforeCopying() = runBlocking {
         val controller = UpdateController(app)
-        val (installer, offer) = stagedUpdate(controller::storageLow) { UpdateStatus.StorageLow(it) }
+        val (installer, offer) = stagedUpdate(controller) { UpdateStatus.StorageLow(it) }
         controller.ui.value = controller.ui.value.copy(result = UpdateStatus.Downloaded(offer))
         installer.submit(offer) { true }
         assertEquals(UpdateStatus.StorageLow(offer), controller.ui.value.result)
@@ -143,8 +182,62 @@ class InstallerRecoveryTest {
         assertArrayEquals(payload, app.cacheDir.resolve("updates/velox.apk").readBytes())
     }
 
+    @Test fun missingCacheOffersADownloadInsteadOfAnotherInstallation() = runBlocking {
+        val controller = UpdateController(app)
+        val (installer, offer) = stagedUpdate(controller) { UpdateStatus.Available(it) }
+        controller.ui.value = controller.ui.value.copy(result = UpdateStatus.Downloaded(offer))
+        assertTrue(app.cacheDir.resolve("updates/velox.apk").delete())
+        installer.submit(offer) { true }
+        assertEquals(UpdateStatus.Available(offer), controller.ui.value.result)
+        assertFalse(installer.busy)
+        assertTrue(packages.mySessions.isEmpty())
+    }
+
+    @Test fun failedRechecksRevokeApprovalAndLeaveRetryableBytesIntact() = runBlocking {
+        val controller = UpdateController(app)
+        for (failure in listOf(UpdateStatus.Rejected, UpdateStatus.Unavailable, UpdateStatus.OfferChanged)) {
+            var checks = 0
+            val (installer, offer) = stagedUpdate(controller) { current ->
+                when {
+                    failure == UpdateStatus.Rejected -> failure
+                    ++checks == 1 -> UpdateStatus.Available(current)
+                    failure == UpdateStatus.OfferChanged -> UpdateStatus.Available(current.copy(versionCode = 1_000_000L))
+                    else -> failure
+                }
+            }
+            controller.ui.value = controller.ui.value.copy(result = UpdateStatus.Downloaded(offer))
+            installer.submit(offer) { true }
+            assertEquals(failure, controller.ui.value.result)
+            assertFalse(installer.busy)
+            assertFalse(prefs.contains("submittedVersion"))
+            assertTrue(packages.mySessions.isEmpty())
+            assertArrayEquals(payload, app.cacheDir.resolve("updates/velox.apk").readBytes())
+        }
+    }
+
+    @Test fun cacheLossOrSubstitutionDuringTheInstallerCopyRequiresAFreshCheck() = runBlocking {
+        val controller = UpdateController(app)
+        for (evicted in listOf(true, false)) {
+            var checks = 0
+            val (installer, offer) = stagedUpdate(controller, afterHash = { file ->
+                if (evicted) assertTrue(file.delete()) else file.writeBytes(ByteArray(payload.size))
+            }) {
+                checks++
+                UpdateStatus.Available(it)
+            }
+            controller.ui.value = controller.ui.value.copy(result = UpdateStatus.Downloaded(offer))
+            installer.submit(offer) { true }
+            assertEquals(1, checks)
+            assertEquals(UpdateStatus.Rejected, controller.ui.value.result)
+            assertFalse(installer.busy)
+            assertFalse(prefs.contains("submittedVersion"))
+            assertTrue(packages.mySessions.isEmpty())
+        }
+    }
+
     private fun stagedUpdate(
-        storageLow: (Long) -> Unit = {},
+        controller: UpdateController = UpdateController(app),
+        afterHash: (java.io.File) -> Unit = {},
         answer: suspend (UpdateOffer) -> UpdateStatus
     ): Pair<PrivateInstaller, UpdateOffer> {
         val directory = app.cacheDir.resolve("updates").apply { mkdirs() }
@@ -155,8 +248,8 @@ class InstallerRecoveryTest {
             override fun matches(offer: UpdateOffer, apk: AppIdentity?) = true
             override suspend fun check(assets: Assets, onCurrent: (UpdateOffer) -> Unit) = answer(offer)
         }
-        val client = PanelUpdates({ feed }, { directory }, { null })
-        return PrivateInstaller(app, client, prefs, {}, storageLow, allowUnattended = false) to offer
+        val client = PanelUpdates({ feed }, { directory }, { afterHash(it); null })
+        return PrivateInstaller(app, client, prefs, {}, controller.ui, allowUnattended = false) to offer
     }
 
     @Test
@@ -186,7 +279,8 @@ class InstallerRecoveryTest {
     @Test fun cancellationDuringRecheckKeepsTheStagedFileForManualRetry() = runBlocking {
         val rechecking = CompletableDeferred<Int>()
         var checks = 0
-        val (installer, offer) = stagedUpdate { current ->
+        val controller = UpdateController(app)
+        val (installer, offer) = stagedUpdate(controller) { current ->
             when (++checks) {
                 1, 3 -> UpdateStatus.Available(current)
                 2 -> {
@@ -196,6 +290,7 @@ class InstallerRecoveryTest {
                 else -> UpdateStatus.Unavailable
             }
         }
+        controller.ui.value = controller.ui.value.copy(result = UpdateStatus.Downloaded(offer))
         val job = launch { installer.submit(offer) { true } }
         val id = withTimeout(10_000) { rechecking.await() }
         assertNotNull(packages.getSessionInfo(id))
@@ -210,6 +305,7 @@ class InstallerRecoveryTest {
         assertFalse(installer.busy)
         assertFalse(installer.waiting.value)
         assertArrayEquals(payload, app.cacheDir.resolve("updates/velox.apk").readBytes())
+        assertEquals(UpdateStatus.Downloaded(offer), controller.ui.value.result)
         assertEquals(2, checks)
         installer.submit(offer) { true }
         assertEquals(4, checks)
