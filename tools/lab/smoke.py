@@ -101,14 +101,23 @@ def focused(windows):
         r"^\s*mFocusedApp=.*ActivityRecord\{\S+ u0 " + re.escape(COMPONENT) + r"\s", windows, re.M))
 
 
-def await_render(query):
+def await_render(query, opening_window_id=None):
+    def in_front():
+        windows = query("shell", "dumpsys", "window", timeout=90)
+        if not focused(windows):
+            return False
+        if opening_window_id:
+            require((preview_window(windows), focused_activity(windows)) == opening_window_id,
+                    "Opening window changed while reading frames")
+        return True
+
     # A focused window can still show the blank launch surface.
     deadline = time.monotonic() + 300
     while time.monotonic() < deadline:
-        if focused(query("shell", "dumpsys", "window", timeout=90)):
+        if in_front():
             stats = query("shell", "dumpsys", "gfxinfo", PACKAGE, timeout=90)
             frames = re.search(r"^\s*Total frames rendered:\s*([1-9]\d*)\s*$", stats, re.M)
-            if frames and focused(query("shell", "dumpsys", "window", timeout=90)):
+            if frames and in_front():
                 pid = query("shell", "pidof", PACKAGE)
                 require(re.fullmatch("[1-9][0-9]*", pid), "Preview process not running")
                 return int(frames[1]), pid
@@ -218,13 +227,12 @@ def opening_control(cockpit, label, companion):
     raise RuntimeError("Unavailable opening control: " + label)
 
 
-def check_opening_touch(query):
+def check_opening_touch(query, previous):
     # UI Automator waits for idle. Calibrate using the fresh install, then launch
     # the same preview in a new process without clearing any app or system data.
     cockpit = retention.Cockpit(query, PACKAGE, focused)
     target = opening_control(cockpit, "Settings", "Apps")
-    previous = query("shell", "pidof", PACKAGE)
-    require(re.fullmatch("[1-9][0-9]*", previous), "Expected a single preview process")
+    require(query("shell", "pidof", PACKAGE) == previous, "Preview process changed during calibration")
     opening_window(query)
     query("shell", "am", "force-stop", "--user", "0", PACKAGE)
     start_cold(query)
@@ -244,13 +252,17 @@ def check_opening_touch(query):
     # The activity checks both the event timestamp and dispatch time, before
     # accepting the cancellation. A pre-tap snapshot alone cannot prove this.
     touch = re.fullmatch(r"interrupted ([1-9][0-9]{0,3})", state)
-    require(record == activity and touch and int(touch[1]) < 1680, "Opening was not interrupted by the first touch")
+    # OpeningLight.kt ends the sweep at 98% of 1,680 ms, before the scene finishes.
+    require(record == activity and touch and int(touch[1]) <= 1646, "Opening was not interrupted by the first touch")
     require(opening_window(query, activity) == window, "Settings window changed")
     query("shell", "input", "tap", *done)
     require(opening_control(cockpit, "Settings", "Apps") == target, "Home controls changed on return")
-    require(opening_window(query, activity) == window and opening_state(query, pid) == (activity, state),
-            "Opening replayed or the preview changed on return")
-    return dict(opening_touch_ms=int(touch[1]), opening_interruption_checked=True)
+
+    require(opening_window(query, activity) == window, "Preview window changed on return")
+    frames, rendered = await_render(query, (window, activity))
+    require(rendered == pid, "Preview process changed after opening touch")
+    require(opening_state(query, pid) == (activity, state), "Opening replayed or the preview changed on return")
+    return frames, int(touch[1]), (pid, window, activity, state)
 
 
 def start_preview(query):
@@ -258,17 +270,16 @@ def start_preview(query):
     require("Starting:" in started and "Error:" not in started, "Could not start the preview")
 
 
-def warm_return(query, opening_touch_ms):
+def warm_return(query, opening):
     # Switch away without selecting a new Home, changing a system setting or
     # simulating ignition. Do not send any input to the Android Settings window.
     pid = query("shell", "pidof", PACKAGE)
     require(re.fullmatch("[1-9][0-9]*", pid), "Expected a single preview process")
-    prior = opening_state(query, pid) if opening_touch_ms is not None else None
-    if prior:
-        require(prior[1] == f"interrupted {opening_touch_ms}", "Opening interruption changed before departure")
+    prior = opening_state(query, pid) if opening else None
     first = query("shell", "dumpsys", "window", timeout=90)
     window = preview_window(first)
     if prior:
+        require((pid, window, *prior) == opening, "Opening interruption changed before departure")
         require(focused_activity(first) == prior[0], "Unexpected focused activity before departure")
 
     def original(windows):
@@ -292,7 +303,7 @@ def warm_return(query, opening_touch_ms):
         raise RuntimeError("Android Settings did not take focus")
     require(query("shell", "pidof", PACKAGE) == pid, "Preview process changed in the background")
     start_preview(query)
-    frames, resumed = await_render(query)
+    frames, resumed = await_render(query, (window, prior[0]) if prior else None)
     require(resumed == pid, "Preview process changed on return")
     require(original(query("shell", "dumpsys", "window", timeout=90)), "Preview window changed on return")
     cockpit.tap("Settings", "Apps")
@@ -450,12 +461,13 @@ def exercise(args, folder, code, baseline_sha256):
         # exporting the private launch token used for ADB ownership checks.
         report["launch_id"] = hashlib.sha256(("velox-cold-home:" + state["token"]).encode()).hexdigest()
         check_guest_health(query)
+    opening = None
     if args.check_opening_touch:
-        report.update(check_opening_touch(query))
-        frames, _ = await_render(query)
+        frames, age, opening = check_opening_touch(query, pid)
+        report.update(opening_touch_ms=age, opening_interruption_checked=True)
         check_guest_health(query)
     if args.check_warm_return:
-        frames = warm_return(query, report.get("opening_touch_ms"))
+        frames = warm_return(query, opening)
         check_guest_health(query)
         report.update(warm_return_checked=True, warm_opening_replay_checked=args.check_opening_touch)
     if args.check_retention:

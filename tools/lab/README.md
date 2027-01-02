@@ -93,7 +93,9 @@ VELOX_AVD_HOME="$(mktemp -d)" python3 -B tools/lab/smoke.py --api 35 --check-ope
 
 The first launch locates the enabled Settings control while UI Automator waits for idle. The lab force-stops only the freshly installed preview on its disposable guest, starts it cold in a new process and waits for a drawn meter sweep. It checks the focused window before tapping Settings once. The preview must handle that first touch during the sweep, cancel the opening, show Settings and return via Done without replaying the opening. A missed animation, changed activity, ambiguous control or late touch fails the check. Shutdown is requested even on failure.
 
-On success `opening_interruption_checked` is true. `opening_touch_ms` is the touch event's age relative to the start of the animation. It excludes earlier startup work and cannot measure input latency. The lab omits coordinates, raw dumps and process identifiers from the report. Run this separately from upgrades and `--measure-cold-home`. It leaves the release gate unchanged. Check physical response times and factory camera priority on the panel.
+The original process must survive calibration. The lab checks the new process, activity and focused window through the final frame count and any optional warm return. The sweep ends 98% of the way through the 1,680 ms animation, so the last eligible whole millisecond is 1,646.
+
+On success `opening_interruption_checked` is true. `opening_touch_ms` is the touch event's age relative to the start of the animation. It excludes earlier startup work and cannot measure input latency. The sweep starts after the initial driver selection settles. This check cannot establish whether a tap during the Guest transition would work. The lab omits coordinates, raw dumps and process identifiers from the report. Run this separately from upgrades and `--measure-cold-home`. It leaves the release gate unchanged. Check physical response times and factory camera priority on the panel.
 
 ## Return from Android Settings
 

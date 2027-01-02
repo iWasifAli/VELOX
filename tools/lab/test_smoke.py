@@ -716,6 +716,40 @@ class SmokeTests(unittest.TestCase):
             self.check("--api", "35", "--check-opening-touch")
         self.assertNotIn(self.drive_tap, self.commands)
 
+    def test_calibration_rejects_a_replacement_before_force_stop(self):
+        self.opening_trial()
+        self.replies["shell pidof " + smoke.PACKAGE][1] = "3456"
+        with self.assertRaisesRegex(RuntimeError, "process"):
+            self.check("--api", "35", "--check-opening-touch")
+        self.assertNotIn(self.stop_preview, self.commands)
+
+    def test_opening_rejects_final_frames_from_another_process(self):
+        self.opening_trial()
+        self.replies["shell pidof " + smoke.PACKAGE][-1] = "5678"
+        with self.assertRaisesRegex(RuntimeError, "process"):
+            self.check("--api", "35", "--check-opening-touch")
+
+    def test_opening_rejects_a_changed_window_during_final_render(self):
+        self.opening_trial()
+        windows = [self.windows] * 8
+        windows[6] = self.windows.replace("123a", "123b")
+        self.replies["shell dumpsys window"] = windows
+        with self.assertRaisesRegex(RuntimeError, "window"):
+            self.check("--api", "35", "--check-opening-touch")
+
+    def test_touch_after_the_meter_returns_cannot_interrupt_the_sweep(self):
+        self.opening_trial()
+        self.replies[self.opening_dump][-2:] = [self.marker("interrupted 1647")] * 2
+        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+            self.check("--api", "35", "--check-opening-touch")
+        self.assertNotIn(self.done_tap, self.commands)
+
+    def test_touch_in_the_last_millisecond_of_the_sweep_can_interrupt_it(self):
+        self.opening_trial()
+        self.replies[self.opening_dump][-2:] = [self.marker("interrupted 1646")] * 2
+        result = self.check("--api", "35", "--check-opening-touch")
+        self.assertEqual(result["opening_touch_ms"], 1646)
+
     def test_broken_calibration_aborts_before_stopping_the_preview(self):
         run = self.opening_trial()
         frames = self.replies["shell -tt uiautomator dump /dev/tty"]
@@ -738,7 +772,7 @@ class SmokeTests(unittest.TestCase):
                 query = Mock(side_effect=["123", self.windows, "", self.cold_start, "4567",
                                           self.marker("active"), self.windows, "", self.marker(response)])
                 with patch.object(smoke, "opening_control", return_value=("900", "32")):
-                    smoke.check_opening_touch(query)
+                    smoke.check_opening_touch(query, "123")
 
     system_settings = "shell am start -W --user 0 -a android.settings.SETTINGS -p com.android.settings"
     system_window = "mCurrentFocus=Window{f00 u0 com.android.settings/.Settings}"
@@ -947,6 +981,22 @@ class SmokeTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "interruption"):
             self.check("--api", "35", "--check-opening-touch", "--check-warm-return")
         self.assertNotIn(self.system_settings, self.commands)
+
+    def test_warm_return_rejects_another_activity_with_the_same_interruption_age(self):
+        self.warm_opening()
+        for key, start in [("shell dumpsys window", 8), (self.opening_dump, 4)]:
+            values = self.replies[key]
+            values[start:] = [value.replace("42ab", "42ac") for value in values[start:]]
+        with self.assertRaisesRegex(RuntimeError, "interruption|activity"):
+            self.check("--api", "35", "--check-opening-touch", "--check-warm-return")
+        self.assertNotIn(self.system_settings, self.commands)
+
+    def test_combined_warm_return_rejects_a_changed_window_during_render(self):
+        self.warm_opening()
+        self.replies["shell dumpsys window"][11] = self.windows.replace("123a", "123b")
+        with self.assertRaisesRegex(RuntimeError, "window"):
+            self.check("--api", "35", "--check-opening-touch", "--check-warm-return")
+        self.assertEqual(self.commands.count(self.drive_tap), 1)
 
     def test_combined_warm_return_checks_the_marker_and_stops_the_guest(self):
         run = self.warm_opening()
