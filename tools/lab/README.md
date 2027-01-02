@@ -145,7 +145,7 @@ UI Automator reads accessible controls through the guest terminal. The test leav
 
 ## Release evidence
 
-The smoke test checks the guest event buffer for Android crashes and unresponsive processes before installation and after launch. It also rejects a focused Android hang dialog. On an interactive guest you can inspect the issue and select **Wait** to diagnose recovery. Record any manual intervention separately. Repeat the check on a fresh accelerated guest before release.
+The smoke test checks the guest event buffer for Android crashes and unresponsive processes before installation and after launch. Any recorded event fails the check. The first matching event distinguishes a crash from an unresponsive process. The message labels the affected process as VELOX preview, other or unknown. A mention of the app in the reason alone cannot identify the affected process. Never include raw event text, process names or IDs in a report. The lab also rejects a focused Android hang dialog. On an interactive guest you can inspect the issue and select **Wait** to diagnose recovery. Record any manual intervention separately. Repeat the check on a fresh accelerated guest before release.
 
 [Preview CI](../../.github/workflows/preview.yml) checks KVM, SDK availability and the latest public prerelease before signing. The [release verifier](../release/preview.py) checks all six public files and keeps a separate baseline directory. The previous release must have a signed notice and a lower version code. A legacy or missing baseline blocks publication.
 

@@ -145,8 +145,18 @@ def check_guest_health(query):
     # Boot-time failures can leave a system dialog covering the first launch.
     # Keep the filtered event messages private to this process.
     events = query("shell", "logcat", "-d", "-b", "events", "-s", "am_anr", "am_crash")
-    require(not re.search(r"\b(?:am_anr|am_crash)\b", events),
-            "Android recorded a crash or unresponsive process. Recheck on a clean guest")
+    event = re.search(r"\b(am_anr|am_crash)\b", events)
+    if not event:
+        return
+    # Both AOSP records put the process name after two numeric fields.
+    # A message mentioning the app elsewhere must never identify the process.
+    owner = "unknown process"
+    record = re.match(r"(?:[ \t]*\([ \t]*\d+\))?[ \t]*:[ \t]*\[\d+,\d+,([\w.-]+)(?::[\w.-]+)?,",
+                      events[event.end():], re.ASCII)
+    if record and record[1] != "unknown":
+        owner = "VELOX preview" if record[1] == PACKAGE else "other process"
+    cause = "a crash" if event[1] == "am_crash" else "an unresponsive process"
+    raise RuntimeError(f"Android reported {cause} ({owner}). Recheck on a clean guest")
 
 
 def drawn_events(query):

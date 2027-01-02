@@ -476,11 +476,28 @@ class SmokeTests(unittest.TestCase):
         self.assertFalse(smoke.focused("mCurrentFocus=Window{aaa u0 " + smoke.COMPONENT + "Other}"))
         self.assertFalse(smoke.focused("mCurrentFocus=Window{aaa u10 " + smoke.COMPONENT + "}"))
 
+    def test_first_guest_event_identifies_only_kind_and_process_group(self):
+        base = smoke.PACKAGE
+        for header, detail in [
+            (f"I am_crash: [4567,0,{base},0", "a crash (VELOX preview)"),
+            (f"I/am_anr  (  111): [0,4567,{base}:worker,0", "an unresponsive process (VELOX preview)"),
+            (f"I am_crash: [4567,0,{base}other,0", "a crash (other process)"),
+            ("I/am_anr(  111): [0,4567,system_server,0", "an unresponsive process (other process)"),
+            ("I am_crash: [4567,0,unknown,-1", "a crash (unknown process)")
+        ]:
+            # The message mentions VELOX even if the failing process is unrelated.
+            line = f"{header},private details {base}]"
+            second = f"I am_anr : [0,6789,{base},0,secret]"
+            with self.subTest(header=header):
+                with self.assertRaises(RuntimeError) as failure:
+                    smoke.check_guest_health(Mock(return_value=line + "\n" + second))
+                self.assertEqual(str(failure.exception), f"Android reported {detail}. Recheck on a clean guest")
+
     def test_crashes_and_anrs_block_the_run_without_disclosing_event_data(self):
         events = "shell logcat -d -b events -s am_anr am_crash"
         for tag in ("am_crash", "am_anr"):
             with patch.dict(self.replies, {events: f"I {tag}  : [private details]"}):
-                with self.assertRaisesRegex(RuntimeError, "unresponsive") as failure:
+                with self.assertRaisesRegex(RuntimeError, "unknown process") as failure:
                     self.check()
                 self.assertNotIn("private details", str(failure.exception))
                 self.assertIsNone(self.installed)
