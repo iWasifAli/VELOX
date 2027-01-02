@@ -231,7 +231,7 @@ class BackupTest {
             val panel = Panel(kind)
             val client = panel.connected()
             val original = Layout(theme = Theme.Clean, pins = listOf("local.app"))
-            val next = original.copy(theme = Theme.Elegant, miles = true)
+            val next = original.copy(theme = Theme.Elegant, miles = true, startupAnimation = false)
             fun item(layout: Layout) = if (kind == target) PortableSettings.appearance(layout) else PortableSettings.controls(layout)
             client.upload(kind, listOf(item(original)))
             client.enableAutomatic(kind)
@@ -258,7 +258,8 @@ class BackupTest {
             fresh.detach()
             panel.pull = pull
             assertTrue(receive())
-            assertEquals(if (kind == target) original.copy(theme = Theme.Elegant) else original.copy(miles = true), local)
+            assertEquals(if (kind == target) original.copy(theme = Theme.Elegant, startupAnimation = false)
+                else original.copy(miles = true), local)
             val cache = panel.saved(kind)
             assertEquals(4L, cache.agreed?.revision)
             assertEquals(4L, cache.records["default"]?.revision)
@@ -581,6 +582,30 @@ class BackupTest {
         val value = remote.changes.single().getJSONObject("value")
         assertEquals(setOf("theme", "light"), value.keys().asSequence().toSet())
         assertEquals("Elegant", value.getString("theme"))
+    }
+
+    @Test fun onlyAnApprovedStartupEditSurvivesOfflineAndUploadsOnReconnect() = runBlocking {
+        val panel = Panel()
+        val client = panel.connected()
+        val initial = Layout(reducedMotion = true)
+        val skipped = initial.copy(startupAnimation = false)
+        client.detach()
+        client.edited(panel, initial, skipped)
+        assertEquals(0, client.refresh(panel.device).category().pending)
+        assertTrue(client.enableAutomatic(target).category().automatic)
+        client.detach()
+        panel.offline = true
+        val calls = panel.visits
+        client.edited(panel, skipped, initial)
+        client.edited(panel, initial, skipped)
+        assertEquals(calls, panel.visits)
+        assertEquals(1, panel.saved(target).pendingCount)
+        panel.offline = false
+        panel.client().reconnect(panel.device, panel)
+        val value = panel.changes.single().getJSONObject("value")
+        assertEquals(setOf("theme", "light", "skipStartupAnimation"), value.keys().asSequence().toSet())
+        assertTrue(value.getBoolean("skipStartupAnimation"))
+        assertEquals(0, panel.saved(target).pendingCount)
     }
 
     @Test fun offlineControlsCoalesceAcrossRestartsAndKeepTheOriginalBaseAfterReview() = runBlocking {

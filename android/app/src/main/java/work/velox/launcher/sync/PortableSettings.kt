@@ -72,7 +72,8 @@ internal fun validate(category: Category, id: String, value: JSONObject?) {
     with(value) {
         when (category) {
             Category.Appearance -> {
-                fields("theme", "light", "brightness")
+                fields("theme", "light", "brightness", "skipStartupAnimation")
+                if (has("skipStartupAnimation")) require(flag("skipStartupAnimation"))
                 Theme.valueOf(text("theme"))
                 LightMode.valueOf(text("light"))
                 brightness()
@@ -129,7 +130,9 @@ private fun checked(category: Category, id: String, json: JSONObject): Portable 
 
 object PortableSettings {
     fun appearance(layout: Layout) = checked(Category.Appearance, "default", JSONObject()
-        .put("theme", layout.theme.name).put("light", layout.light.name).put("brightness", layout.brightness))
+        .put("theme", layout.theme.name).put("light", layout.light.name).put("brightness", layout.brightness)
+        // Omit the default so existing approvals and offline queues still match.
+        .apply { if (!layout.startupAnimation) put("skipStartupAnimation", true) })
 
     fun controls(layout: Layout) = checked(Category.Controls, "default", JSONObject()
         .put("rightDriver", layout.rightDriver).put("miles", layout.miles)
@@ -158,7 +161,7 @@ object PortableSettings {
 
     internal fun unchanged(category: Category, reviewed: Layout, current: Layout) = when (category) {
         Category.Appearance -> reviewed.theme == current.theme && reviewed.light == current.light &&
-            reviewed.brightness == current.brightness
+            reviewed.brightness == current.brightness && reviewed.startupAnimation == current.startupAnimation
         Category.Controls -> reviewed.miles == current.miles && reviewed.rightDriver == current.rightDriver &&
             reviewed.order == current.order
         else -> false
@@ -170,7 +173,8 @@ object PortableSettings {
             Category.Appearance -> current.copy(
                 theme = value?.text("theme")?.let(Theme::valueOf) ?: Theme.Modern,
                 light = value?.text("light")?.let(LightMode::valueOf) ?: LightMode.System,
-                brightness = value?.brightness()
+                brightness = value?.brightness(),
+                startupAnimation = value?.has("skipStartupAnimation") != true
             )
             Category.Controls -> current.copy(
                 rightDriver = value?.flag("rightDriver") ?: false,

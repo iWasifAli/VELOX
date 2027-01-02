@@ -19,6 +19,19 @@ it('keeps exact cloud revisions, retained copies and up to four competing versio
   expect(cockpitSettings.parse(response)).toEqual(response)
 })
 
+it('keeps legacy appearance bytes and accepts only true to skip the startup animation', () => {
+  expect(JSON.stringify(cockpitSettings.parse(settings))).toBe(JSON.stringify(settings))
+  const { appearance } = settings
+  for (const skipStartupAnimation of [true, false, null, 1, 'true']) {
+    const value = { ...appearance.value, skipStartupAnimation }
+    for (const patch of [{ value }, { alternatives: [value] }]) {
+      const record = { ...settings, appearance: { ...appearance, ...patch } }
+      if (skipStartupAnimation === true) expect(cockpitSettings.parse(record)).toEqual(record)
+      else expect(cockpitSettings.safeParse(record).success).toBe(false)
+    }
+  }
+})
+
 it('rejects impossible copies, unknown fields, invalid revisions and incorrect dock layouts', () => {
   const { appearance, controls } = settings
   for (const patch of [

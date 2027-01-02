@@ -18,9 +18,10 @@ data class Layout(
     val pins: List<String> = emptyList(),
     val navigator: String? = null,
     val brightness: Int? = null,
-    val reducedMotion: Boolean = false
+    val reducedMotion: Boolean = false,
+    val startupAnimation: Boolean = true
 ) {
-    internal val appearance get() = Appearance(theme, light, brightness, reducedMotion)
+    internal val appearance get() = Appearance(theme, light, brightness, reducedMotion, startupAnimation)
 
     fun displayedDock(rows: Int = 1): List<Dock> =
         if (rightDriver) order.chunked(order.size / rows).flatMap { it.reversed() } else order
@@ -52,12 +53,14 @@ data class Layout(
 
 // A preview never owns the live controls, units or shortcuts.
 internal data class Appearance(
-    val theme: Theme, val light: LightMode, val brightness: Int?, val reducedMotion: Boolean
+    val theme: Theme, val light: LightMode, val brightness: Int?, val reducedMotion: Boolean,
+    val startupAnimation: Boolean
 ) {
     fun applyTo(current: Layout) = current.copy(
-        theme = theme, light = light, brightness = brightness, reducedMotion = reducedMotion
+        theme = theme, light = light, brightness = brightness, reducedMotion = reducedMotion,
+        startupAnimation = startupAnimation
     )
-    fun reset() = Layout(reducedMotion = reducedMotion).appearance
+    fun reset() = Layout(reducedMotion = reducedMotion, startupAnimation = startupAnimation).appearance
 }
 
 data class Fix(

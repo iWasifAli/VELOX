@@ -968,7 +968,9 @@ async function openEditor(page: Page, name: string) {
 const openAppearance = (page: Page) => openEditor(page, 'Edit appearance')
 const openControls = (page: Page) => openEditor(page, 'Edit driving controls')
 
-const competingLook = { ...savedLook, alternatives: [{ theme: 'Sport', light: 'System' }, null] }
+const competingLook = {
+  ...savedLook, alternatives: [{ theme: 'Sport', light: 'System', skipStartupAnimation: true }, null],
+}
 
 test('resolve a cloud conflict by explicitly keeping a competing theme after review', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 })
@@ -990,11 +992,13 @@ test('resolve a cloud conflict by explicitly keeping a competing theme after rev
   await expect(dialog.getByRole('radio', { checked: true })).toHaveCount(0)
   const review = dialog.getByRole('button', { name: 'Review choice' })
   await expect(review).toBeDisabled()
-  await dialog.getByRole('radio', { name: /Competing version 1.*Sport/ }).click()
+  await expect(dialog.getByRole('radio', { name: /Latest copy.*Startup animation on/ })).toBeVisible()
+  await dialog.getByRole('radio', { name: /Competing version 1.*Sport.*Startup animation off/ }).click()
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await review.click()
   await expect(dialog.getByRole('heading')).toBeFocused()
   await expect(dialog).toContainText('Sport')
+  await expect(dialog).toContainText('Startup animation off')
   await expect(dialog).toContainText(/other cloud copies/i)
   await expect(dialog).toContainText('while Settings is open')
   await dialog.getByRole('button', { name: 'Back' }).click()
@@ -1274,6 +1278,49 @@ test('appearance editor reviews one exact cloud change on a narrow screen', asyn
   }])
 })
 
+for (const enabled of [true, false]) {
+  test('appearance editor saves startup animation ' + (enabled ? 'on' : 'off') + ' after review', async ({ page }) => {
+    const off = { ...savedLook.value, skipStartupAnimation: true }
+    const original = enabled ? off : savedLook.value
+    const value = enabled ? savedLook.value : off
+    const writes: unknown[] = []
+    await page.route(settingsUrl, route => route.fulfill({ headers, json: {
+      ...settings, appearance: writes.length
+        ? { ...savedLook, value, revision: nextRevision } : { ...savedLook, value: original },
+    } }))
+    await page.route(editUrl, route => {
+      writes.push(route.request().postDataJSON())
+      return route.fulfill({ headers, json: { revision: nextRevision } })
+    })
+    const { area, dialog, review, save } = await openAppearance(page)
+    const toggle = dialog.getByRole('switch', { name: 'Startup animation', exact: true })
+    await expect(toggle).toBeChecked({ checked: !enabled })
+    await expect(toggle).toHaveAccessibleDescription(/reduced motion.*panel.*spoken greeting/i)
+    await expect(review).toBeDisabled()
+    await toggle.press('Space')
+    await expect(toggle).toBeChecked({ checked: enabled })
+    const proposed = 'Startup animation ' + (enabled ? 'on' : 'off')
+    await expect(dialog).toContainText(proposed)
+    await review.click()
+    await expect(dialog.getByRole('switch')).toHaveCount(0)
+    await expect(dialog).toContainText(proposed)
+    await expect(dialog).toContainText('Startup animation ' + (enabled ? 'off' : 'on'))
+    await dialog.getByRole('button', { name: 'Back' }).click()
+    await toggle.click()
+    await expect(review).toBeDisabled()
+    await toggle.click()
+    await review.click()
+    expect(writes).toHaveLength(0)
+    await save.click()
+    await expect(area).toContainText('Saved to cloud')
+    await expect(area.getByRole('group', { name: 'Appearance' })).toContainText(proposed)
+    expect(writes).toEqual([{
+      expectedAccountId: settings.accountId, category: 'appearance', revision: savedLook.revision,
+      resolve: false, value,
+    }])
+  })
+}
+
 test('appearance editor fits all options on a short panel and supports keyboard changes', async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 320 })
   await page.route(settingsUrl, route => route.fulfill({ headers, json: { ...settings, appearance: savedLook } }))
@@ -1332,10 +1379,15 @@ test('appearance editor blocks a stale confirmation after polling without rebasi
   await page.route(settingsUrl, route => route.fulfill({ headers, json: {
     ...settings, appearance: ++reads === 1 ? savedLook : { ...savedLook, revision: nextRevision, value: nextLook },
   } }))
-  const { dialog } = await reviewAppearance(page)
+  const { dialog, radio, review, save } = await openAppearance(page)
+  await radio('Sport').click()
+  await dialog.getByRole('switch', { name: 'Startup animation' }).click()
+  await review.click()
+  await expect(save).toBeEnabled()
   await page.clock.fastForward(15_100)
   await expect(dialog).toContainText(/changed/i)
   await expect(dialog).toContainText('Sport')
+  await expect(dialog).toContainText('Startup animation off')
   await expect(dialog.getByRole('button', { name: 'Save to cloud', disabled: false })).toHaveCount(0)
 })
 

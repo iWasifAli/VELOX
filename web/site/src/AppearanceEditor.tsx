@@ -1,8 +1,8 @@
-import { useState, type CSSProperties } from 'react'
+import { useId, useState, type CSSProperties } from 'react'
 import { Monitor, Moon, Sun } from 'lucide-react'
 import { SettingsDialog, type EditorProps } from './SettingsDialog'
 import { Scale, themes } from './CockpitDial'
-import { appearance, brightnessLevels, type Appearance } from './settings'
+import { appearance, brightnessLevels, startupAnimation, type Appearance } from './settings'
 
 function description(value: Appearance) {
   return [value.theme, value.light, value.brightness ? value.brightness + '%' : 'Panel brightness'].join(' · ')
@@ -12,8 +12,10 @@ const lights = { System: Monitor, Day: Sun, Night: Moon }
 
 export function AppearanceEditor({ original, save, ...props }: EditorProps<Appearance>) {
   const [value, setValue] = useState(original)
+  const hint = useId()
+  const { skipStartupAnimation, ...enabled } = value
   const changed = value.theme !== original.theme || value.light !== original.light ||
-    value.brightness !== original.brightness
+    value.brightness !== original.brightness || skipStartupAnimation !== original.skipStartupAnimation
   const day = value.light === 'Day' || (value.light === 'System' && matchMedia('(prefers-color-scheme: light)').matches)
   const [name, , nightAccent, dayAccent, nightBase, dayBase] = themes.find(([theme]) => theme === value.theme)!
   const tone = day ? dayAccent : nightAccent
@@ -29,8 +31,22 @@ export function AppearanceEditor({ original, save, ...props }: EditorProps<Appea
       </div>
     </div>
   )
+  const summary = (
+    <>
+      {preview}
+      <label className="startup-option">
+        {startupAnimation(value)}
+        <input type="checkbox" role="switch" aria-label="Startup animation" aria-describedby={hint}
+          checked={!skipStartupAnimation}
+          onChange={event => setValue(event.target.checked ? enabled : { ...enabled, skipStartupAnimation: true })} />
+        <small id={hint}>Reduced motion on the panel skips it. Spoken greetings are separate.</small>
+      </label>
+    </>
+  )
   return (
-    <SettingsDialog {...props} title="appearance" summary={preview} before={<b>{description(original)}</b>}
+    <SettingsDialog {...props} title="appearance" summary={summary}
+      proposed={<>{preview}<b>{startupAnimation(value)}</b></>}
+      before={<b>{description(original)}<br />{startupAnimation(original)}</b>}
       changed={changed} save={() => save(value)}>
       <fieldset>
         <legend>Theme</legend>

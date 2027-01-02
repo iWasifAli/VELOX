@@ -5,6 +5,7 @@ export const appearance = z.strictObject({
   theme: z.enum(['Modern', 'Clean', 'Futuristic', 'Elegant', 'Simple', 'Sport']),
   light: z.enum(['System', 'Day', 'Night']),
   brightness: z.literal(brightnessLevels).optional(),
+  skipStartupAnimation: z.literal(true).optional(),
 })
 
 const dock = z.enum(['Voice', 'Home', 'Maps', 'Softer', 'Louder', 'Mute', 'Play', 'Next'])
@@ -37,3 +38,7 @@ export type CockpitSettings = z.infer<typeof cockpitSettings>
 export type Appearance = z.infer<typeof appearance>
 export type Controls = z.infer<typeof controls>
 export const editReceipt = z.strictObject({ revision })
+
+export function startupAnimation(value: Appearance) {
+  return value.skipStartupAnimation ? 'Startup animation off' : 'Startup animation on'
+}

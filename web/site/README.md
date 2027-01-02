@@ -71,7 +71,7 @@ The scanner decodes frames or PNG, JPEG and WebP uploads locally. A pasted link 
 ### Edit a saved appearance
 
 1. On the linked panel, allow **Appearance** in **Cloud backup** and upload a copy. On a trusted browser, sign in with the same account and open **Cockpit settings → Edit appearance**. Editing requires a saved appearance, an active permission and no competing versions.
-2. Select a theme, lighting and brightness. **Panel** leaves brightness to the device. The sample dial illustrates the theme. Its speed is fixed and **System** uses the browser's light preference for the preview.
+2. Select a theme, lighting and brightness. **Panel** leaves brightness to the device. The sample dial illustrates the theme. Its speed is fixed and **System** uses the browser's light preference for the preview. **Startup animation** defaults to on for older copies. Turn it off to skip the animation. Reduced motion on the panel always skips it. The spoken greeting has its own setting.
 3. Choose **Review changes** to compare with the current backup. **Back** returns to the draft. **Cancel** discards it. **Save to cloud** sends the reviewed version once. A successful change counts against the shared write limit. Allow authenticated JSON POSTs to [the edit endpoint](../../backend/SYNC.md#edit-a-saved-setting).
 4. In manual mode on Android, review the new copy and select **Restore on this panel** to apply it. If you already enabled automatic appearance updates on the panel, open **Settings** there to check for the change. Resolve competing copies on Android or [on this website](#choose-between-cloud-copies).
 

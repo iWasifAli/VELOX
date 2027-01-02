@@ -17,7 +17,8 @@ import java.time.Duration
 @Config(sdk = [29, 30, 31, 32, 33, 34, 35], qualifiers = "w1024dp-h600dp-land-mdpi")
 class DashboardJourneyTest {
     @get:Rule(order = 0) internal val receiver = GrantReceiver()
-    @get:Rule(order = 1) val panel = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) internal val driverData = IsolatedDriverPreferences()
+    @get:Rule(order = 2) val panel = createAndroidComposeRule<MainActivity>()
 
     // Bound Espresso's interruptible idle wait on each Robolectric SDK main thread.
     @Test(timeout = 60_000) fun firstLaunchKeepsTheDockAndOpensSettingsAndAppsWithoutGps() {
@@ -35,8 +36,12 @@ class DashboardJourneyTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
         panel.onNodeWithText("Done").assertIsDisplayed()
         panel.onNodeWithText("Done").performClick()
-        panel.onNodeWithText("Settings").assertIsDisplayed()
-        panel.onNodeWithText("Apps").performClick()
+        // Settings is also the outgoing title. Finish the Home layout before
+        // Espresso looks up the next touch target on the paused Android looper.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        panel.mainClock.advanceTimeByFrame()
+        panel.onNode(hasText("Settings") and hasClickAction()).assertIsDisplayed()
+        panel.onNode(hasText("Apps") and hasClickAction()).assertIsDisplayed().performClick()
         // The drive shortcut and the app grid heading have the same text.
         // Wait for the destination frame before checking its close control.
         val heading = panel.onNode(hasText("Apps") and !hasClickAction())
@@ -48,11 +53,11 @@ class DashboardJourneyTest {
     }
 
     @Test(timeout = 60_000) fun lockTransitionClosesSettingsAndBlocksNewEditors() {
+        panel.showSavedDesign()
         val keyguard = panel.activity.getSystemService(KeyguardManager::class.java)!!
         val shadow = shadowOf(keyguard)
         panel.onNodeWithText("Settings").performClick()
-        // The initial driver load can replace the Guest subtree between the tap and
-        // the Settings frame. Start the lock test once the editor is visible.
+        // Apply the lock only once the editor is visible.
         val done = panel.onNodeWithText("Done")
         panel.waitUntil(2_000) { done.isDisplayed() }
         panel.runOnUiThread { shadow.setIsDeviceLocked(true) }

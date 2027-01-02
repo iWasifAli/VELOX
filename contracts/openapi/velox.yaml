@@ -355,6 +355,10 @@ components:
           enum: [System, Day, Night]
         brightness:
           enum: [50, 70, 85, 100]
+        skipStartupAnimation:
+          description: Omit to keep the startup animation enabled. Send true to skip it.
+          type: boolean
+          const: true
     DrivingControls:
       type: [object, 'null']
       additionalProperties: false

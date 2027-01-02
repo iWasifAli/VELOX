@@ -177,6 +177,56 @@ async fn panel_revisions_expose_only_permitted_settings_and_never_enroll(db: PgP
 }
 
 #[sqlx::test(migrations = false)]
+async fn startup_animation_round_trips_and_distinguishes_offline_copies(db: PgPool) {
+    let (api, driver, jwt) = account(&db).await;
+    let (_, key) = panel(&db, driver).await;
+    budget(&db).await;
+    let grant = allow(&api, &key, "appearance").await;
+    let mut upload = appearance(grant, 0, "Modern");
+    let legacy = upload["value"].clone();
+    upload["value"]["skipStartupAnimation"] = json!(true);
+    let first = write(&api, &key, upload.clone()).await;
+    assert_eq!(first.status, 200);
+    let send = |body| request(&api, "POST", EDIT_SETTINGS, &jwt, body);
+    let mut edit = json!({"expectedAccountId":driver,"category":"appearance",
+        "revision":first.body["revision"].to_string(),"resolve":false,"value":upload["value"]});
+    let unchanged = send(edit.clone()).await;
+    assert_eq!(unchanged.status, 200);
+    assert_eq!(unchanged.body["revision"], edit["revision"]);
+    upload["baseRevision"] = first.body["revision"].clone();
+    upload["mutationId"] = json!(Uuid::new_v4());
+    for invalid in [json!(false), Value::Null, json!("true")] {
+        let mut bad = upload.clone();
+        bad["value"]["skipStartupAnimation"] = invalid;
+        let mut bad_edit = edit.clone();
+        bad_edit["value"] = bad["value"].clone();
+        assert_eq!(write(&api, &key, bad).await.status, 400);
+        assert_eq!(send(bad_edit).await.status, 400);
+    }
+    edit["value"] = legacy.clone();
+    let enabled = send(edit.clone()).await;
+    assert_eq!(enabled.status, 200);
+    assert_eq!(send(edit.clone()).await.status, 409);
+    let state = info(&api, &key).await;
+    assert_eq!(state["dailyWrites"]["used"], 2);
+    assert_eq!(state["usedBytes"], legacy.to_string().len());
+
+    let late = write(&api, &key, upload.clone()).await;
+    assert_eq!(late.body["status"], "conflict");
+    let saved = request(&api, "GET", "/v1/account/settings", &jwt, Value::Null).await;
+    let copies = &saved.body["appearance"];
+    assert_eq!(copies["value"], legacy);
+    assert_eq!(copies["alternatives"], json!([upload["value"]]));
+    edit["revision"] = copies["revision"].clone();
+    edit["resolve"] = json!(true);
+    edit["value"] = upload["value"].clone();
+    assert_eq!(send(edit).await.status, 200);
+    let restored = pull(&api, &key, "appearance", grant, 0).await;
+    assert_eq!(restored.body["records"][0]["value"], upload["value"]);
+    assert_eq!(restored.body["records"][0]["alternatives"], json!([]));
+}
+
+#[sqlx::test(migrations = false)]
 async fn web_edit_serializes_retries_and_preserves_offline_alternatives(db: PgPool) {
     let (_, driver, _) = account(&db).await;
     let (role, pool) =

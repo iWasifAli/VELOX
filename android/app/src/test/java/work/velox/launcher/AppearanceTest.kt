@@ -10,6 +10,28 @@ import work.velox.launcher.sync.Category
 import work.velox.launcher.sync.PortableSettings
 
 class AppearanceTest {
+    @Test fun anAppearanceOptOutRoundTripsAndOnlyStopsTheOpening() {
+        val original = Layout(miles = true, pins = listOf("local/player"))
+        val legacy = PortableSettings.appearance(original).value!!
+        assertFalse(legacy.has("skipStartupAnimation"))
+        val disabled = PortableSettings.appearance(original).value!!.put("skipStartupAnimation", true)
+        fun restore(current: Layout, value: org.json.JSONObject?) =
+            PortableSettings.restoreLayout(Category.Appearance, current, value)
+        val saved = restore(original, disabled)
+        assertTrue(Screen(layout = saved).interruptsOpening(guidance = false, assistant = false))
+        assertFalse(saved.reducedMotion)
+        assertTrue(PortableSettings.appearance(saved).value!!.getBoolean("skipStartupAnimation"))
+        assertFalse(PortableSettings.unchanged(Category.Appearance, original, saved))
+        assertTrue(PortableSettings.unchanged(Category.Controls, original, saved))
+        assertEquals(original, restore(saved, legacy))
+        assertEquals(original.copy(light = LightMode.System), restore(saved, null))
+        for (invalid in listOf(false, "true", 1, org.json.JSONObject.NULL)) {
+            assertThrows(IllegalArgumentException::class.java) {
+                restore(original, disabled.put("skipStartupAnimation", invalid))
+            }
+        }
+    }
+
     @Test fun lockedDashboardNeverRendersTheSavedCarOrPlate() {
         val car = Choice(
             Series("Toyota", "Corolla", "X", "local", 2011, 2011, emptyList(), emptyList(), "sedan"),

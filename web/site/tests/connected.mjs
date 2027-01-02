@@ -154,12 +154,16 @@ try {
   assert.ok((await appearance.innerText()).includes('Revision ' + saved.revision))
   await controls.getByText('No panels enabled').waitFor()
 
-  stage = 'reviewing and saving a theme in the signed-in browser'
+  stage = 'reviewing and saving the theme and startup animation in the signed-in browser'
   const edit = button(settings, 'Edit appearance')
   await edit.click()
   const dialog = driver.getByRole('dialog')
+  const startup = dialog.getByRole('switch', { name: 'Startup animation', exact: true })
+  assert.ok(await startup.isChecked())
+  await startup.click()
   await dialog.getByRole('radio', { name: 'Clean', exact: true }).click()
   await button(dialog, 'Review changes').click()
+  await dialog.getByText('Startup animation off', { exact: true }).waitFor()
   const before = (await panel('sync', 200)).dailyWrites
   await button(dialog, 'Save to cloud').click()
   await settings.getByText(/Saved to cloud/).waitFor()
@@ -173,7 +177,7 @@ try {
     category: change.category, version: grant.version, cursor: saved.revision,
   })
   assert.deepEqual(updated.records, [{
-    recordId: change.recordId, revision, value: { ...change.value, theme: 'Clean' }, alternatives: [],
+    recordId: change.recordId, revision, value: { ...change.value, theme: 'Clean', skipStartupAnimation: true }, alternatives: [],
   }])
   checkOneWrite(before, (await panel('sync', 200)).dailyWrites)
 
@@ -230,8 +234,12 @@ try {
     child.stdin.on('error', () => child.kill('SIGKILL'))
     const confirmed = 'restored appearance and controls\n'
 
-    async function save(editor, group, choice, lighting) {
+    async function save(editor, group, choice, lighting, enableStartup = false) {
       await editor.click()
+      if (enableStartup) {
+        assert.ok(!await startup.isChecked())
+        await startup.click()
+      }
       await dialog.getByRole('radio', { name: choice, exact: true }).click()
       if (lighting) await dialog.getByRole('radio', { name: lighting, exact: true }).click()
       await button(dialog, 'Review changes').click()
@@ -253,7 +261,7 @@ try {
       child.stdin.write('inspect\n')
       assert.ok((await lines.next()).value === 'seen')
       stage = 'superseding the advertised appearance before the panel applies it'
-      await save(edit, appearance, 'Clean', 'Day')
+      await save(edit, appearance, 'Clean', 'Day', true)
       child.stdin.end('apply\n')
     }
 

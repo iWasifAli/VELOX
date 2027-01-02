@@ -107,6 +107,7 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
     }
 
     private val motion = stringPreferencesKey("reduced-motion")
+    private val skipOpening = stringPreferencesKey("skip-startup-animation")
     private val brightness = stringPreferencesKey("window-brightness")
     private val theme = stringPreferencesKey("theme")
     private val light = stringPreferencesKey("light")
@@ -119,6 +120,7 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
         theme = Theme.entries.firstOrNull { it.name == data[theme] } ?: Theme.Modern,
         light = LightMode.entries.firstOrNull { it.name == data[light] } ?: LightMode.Night,
         reducedMotion = data[motion] == "reduced",
+        startupAnimation = data[skipOpening] != "yes",
         brightness = data[brightness]?.toIntOrNull()?.takeIf { it in brightnessChoices },
         rightDriver = data[side] == "right",
         miles = data[unit] == "mph",
@@ -139,6 +141,7 @@ class Preferences(private val store: DataStore<StoredPreferences>) {
             val layout = update(previous)
             change = LayoutChange(previous, layout)
             if (layout.reducedMotion) it[motion] = "reduced" else it.remove(motion)
+            if (layout.startupAnimation) it.remove(skipOpening) else it[skipOpening] = "yes"
             it[brightness] = layout.brightness?.toString().orEmpty()
             val maps = layout.navigator
             if (maps == null) it.remove(navigator) else it[navigator] = maps

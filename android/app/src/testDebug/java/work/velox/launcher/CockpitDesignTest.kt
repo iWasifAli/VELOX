@@ -40,7 +40,8 @@ class CockpitDesignTest {
             shadowOf(app.getSystemService(PowerManager::class.java)).setIsPowerSaveMode(true)
         }
     }
-    @get:Rule(order = 2) val panel = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 2) internal val driverData = IsolatedDriverPreferences()
+    @get:Rule(order = 3) val panel = createAndroidComposeRule<MainActivity>()
 
     private fun capture(page: String): Bitmap {
         if (page != "settings") {
@@ -138,6 +139,39 @@ class CockpitDesignTest {
         panel.runOnIdle { fraction.floatValue = .24f }
         panel.onNodeWithText("Settings").performClick()
         panel.onNodeWithText("Done").assertIsDisplayed()
+    }
+
+    @Test(timeout = 90_000)
+    @Config(sdk = [29, 35])
+    fun startupAnimationIsADraftUntilAppliedAndIndependentOfReducedMotion() {
+        val host = panel.showSavedDesign()
+        fun edit() {
+            panel.onNodeWithText("Clean").assertIsDisplayed().performClick()
+            panel.onNodeWithText("Cockpit design").assertIsDisplayed()
+        }
+        val opening = panel.onNodeWithText("Startup animation")
+        val reduce = panel.onNodeWithText("Reduce motion")
+        edit()
+        opening.performScrollTo().assertHeightIsAtLeast(48.dp).assertIsOn().performClick()
+        reduce.performScrollTo().assertIsOff().performClick()
+        panel.onNodeWithText("Reset").performClick()
+        panel.onNodeWithText("Preview · Modern").assertIsDisplayed()
+        opening.performScrollTo().assertIsOff()
+        reduce.performScrollTo().assertIsOn()
+        panel.onNodeWithText("Cancel").performClick()
+        edit()
+        reduce.performScrollTo().assertIsOff()
+        opening.performScrollTo().assertIsOn().performClick()
+        panel.onNodeWithText("Apply").performClick()
+        panel.waitUntil(10_000) {
+            // The DataStore collector resumes on Android's paused main looper.
+            panel.waitForIdle()
+            !host.cockpit.screen.value.layout.startupAnimation && host.cockpit.pendingLayoutSaves == 0
+        }
+        edit()
+        opening.performScrollTo().assertIsOff()
+        reduce.performScrollTo().assertIsOff()
+        panel.onNodeWithText("Cancel").performClick()
     }
 
     @Test fun homeHasDirectDesignAndGarageShortcutsWithoutADeviceLocation() {

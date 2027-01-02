@@ -26,7 +26,7 @@ import work.velox.launcher.link.LinkFailure
 private val Category.usesJournal get() = this == Category.Summaries || this == Category.Places || this == Category.Tracks
 
 private fun Category.disclosure() = when (this) {
-    Category.Appearance -> "Theme, day or night mode and brightness."
+    Category.Appearance -> "Theme, light mode, brightness and startup animation. Reduced motion and spoken greetings stay here."
     Category.Controls -> "Button order, driver side and distance units. App shortcuts stay here."
     Category.Scenes -> "Custom scene names, colors, brightness, trip start and suggested hour. Check names for private details. App and sound links stay here."
     Category.Summaries -> "Trip date, duration, distance, completeness and favorites. No parking location or route coordinates."
@@ -39,7 +39,8 @@ private fun Category.preview(value: JSONObject?): String {
         "Deleted · restore defaults" else "Deleted · remove the matching item"
     return when (this) {
         Category.Appearance -> listOf(value.getString("theme"), value.getString("light"),
-            value.opt("brightness")?.let { "$it%" } ?: "Panel brightness").joinToString(" · ")
+            value.opt("brightness")?.let { "$it%" } ?: "Panel brightness",
+            if (value.has("skipStartupAnimation")) "Startup off" else "Startup on").joinToString(" · ")
         Category.Controls -> {
             val order = value.getJSONArray("order")
             (if (value.getBoolean("rightDriver")) "Right" else "Left") +

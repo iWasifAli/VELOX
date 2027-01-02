@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { Monitor, Moon, Sun } from 'lucide-react'
 import { ControlsSummary } from './ControlsEditor'
 import { SettingsDialog, type DialogState } from './SettingsDialog'
-import type { CockpitSettings } from './settings'
+import { startupAnimation, type CockpitSettings } from './settings'
 
 type CategoryName = 'appearance' | 'controls'
 type Copy = CockpitSettings[CategoryName]
@@ -43,6 +43,7 @@ function Values({ value, choice = false }: { value: Copy['value']; choice?: bool
         <div>
           <b>{value.theme}</b> · {value.light} mode
           <div>{value.brightness ? value.brightness + '% brightness' : 'Panel brightness'}</div>
+          <div>{startupAnimation(value)}</div>
         </div>
       </div>
     )

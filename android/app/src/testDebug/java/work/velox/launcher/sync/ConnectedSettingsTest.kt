@@ -29,28 +29,17 @@ import org.robolectric.util.ReflectionHelpers
 import work.velox.launcher.Dock
 import work.velox.launcher.GrantReceiver
 import work.velox.launcher.Layout
+import work.velox.launcher.IsolatedDriverPreferences
 import work.velox.launcher.MainActivity
 import work.velox.launcher.Theme
 import work.velox.launcher.link.*
 import work.velox.launcher.profile.DriverHost
-import work.velox.launcher.profile.driverPreferences
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29, 35], qualifiers = "w1024dp-h600dp-land-mdpi")
 class ConnectedSettingsTest {
     @get:Rule(order = 0) internal val receiver = GrantReceiver()
-    // DriverStore caches DataStores by owner for the life of the process.
-    // Keep real persistence across driver switches, but isolate each journey.
-    @get:Rule(order = 1) val driverData = object : org.junit.rules.ExternalResource() {
-        private fun reset() {
-            val app = org.robolectric.RuntimeEnvironment.getApplication()
-            kotlinx.coroutines.runBlocking {
-                app.driverPreferences("local").updateData { androidx.datastore.preferences.core.emptyPreferences() }
-            }
-        }
-        override fun before() = reset()
-        override fun after() = reset()
-    }
+    @get:Rule(order = 1) internal val driverData = IsolatedDriverPreferences()
     @get:Rule(order = 2) val panel = createAndroidComposeRule<MainActivity>()
 
     private val host by lazy { panel.runOnIdle { ViewModelProvider(panel.activity)[DriverHost::class.java] } }
@@ -569,7 +558,7 @@ class ConnectedSettingsTest {
         tap("Appearance · Blocked")
         tap("Review cloud copies")
         awaitPanel { stored.cursor == 5L && visible("Review cloud copies") }
-        tap("Keep current · Elegant · Night · Panel brightness")
+        tap("Keep current · Elegant · Night · Panel brightness · Startup on")
         remote.mutation = { SyncReply(200, JSONObject().put("status", "complete").put("revision", 6L)) }
         tap("Confirm")
         awaitPanel { stored.pendingCount == 0 && visible("Review cloud copies") }

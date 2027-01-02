@@ -50,7 +50,8 @@ internal val Float.vehicleLight get() = 1f - .84f * phase(0f, .17f) * (1f - phas
 internal val Float.meterSweep get() = phase(0f, .44f) * (1f - phase(.52f, .98f))
 
 internal fun Screen.interruptsOpening(guidance: Boolean, assistant: Boolean) =
-    page != Page.Drive || guidance || assistant || audioBusy || listening || layout.reducedMotion ||
+    page != Page.Drive || guidance || assistant || audioBusy || listening ||
+        !layout.startupAnimation || layout.reducedMotion ||
         catalogFailed || (motion.speedMps ?: 0f) > MotionWindow.STILL_MPS
 
 @Composable

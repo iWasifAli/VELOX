@@ -59,15 +59,18 @@ internal fun AppearanceEditor(s: Screen, cockpit: Cockpit) {
                     )
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-                    value = draft.reducedMotion, role = Role.Switch,
-                    onValueChange = { draft = draft.copy(reducedMotion = it) }
-                ), verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Reduce motion", Modifier.weight(1f))
-                Switch(checked = draft.reducedMotion, onCheckedChange = null)
+            MotionChoice("Startup animation", draft.startupAnimation) {
+                draft = draft.copy(startupAnimation = it)
             }
+            MotionChoice("Reduce motion", draft.reducedMotion) {
+                draft = draft.copy(reducedMotion = it)
+            }
+            Text(
+                if (draft.reducedMotion && draft.startupAnimation)
+                    "Reduce motion pauses the startup animation. Your greeting stays separate."
+                else "The meter sweep and car effects play on startup when enabled. Your greeting stays separate.",
+                style = MaterialTheme.typography.bodyMedium
+            )
             Text("Display brightness", fontWeight = FontWeight.Bold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 (listOf(null) + brightnessChoices).forEach { level ->
@@ -77,7 +80,7 @@ internal fun AppearanceEditor(s: Screen, cockpit: Cockpit) {
                     )
                 }
             }
-            Text("Reset previews the default design and brightness. Your motion preference stays the same.")
+            Text("Reset keeps both motion choices and previews the default design and brightness.")
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().padding(8.dp)) {
@@ -96,6 +99,18 @@ internal fun AppearanceEditor(s: Screen, cockpit: Cockpit) {
                 actions()
             }
         }
+    }
+}
+
+@Composable
+private fun MotionChoice(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+            value = checked, role = Role.Switch, onValueChange = change
+        ), verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

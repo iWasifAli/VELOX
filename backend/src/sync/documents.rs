@@ -81,10 +81,11 @@ fn points(v: &Value) -> bool {
 fn portable(category: &str, v: &Value) -> bool {
     match category {
         "appearance" => {
-            fields(v, &["theme", "light", "brightness"])
+            fields(v, &["theme", "light", "brightness", "skipStartupAnimation"])
                 && theme(&v["theme"])
                 && light(&v["light"])
                 && optional(v, "brightness", brightness)
+                && optional(v, "skipStartupAnimation", |x| x == true)
         }
         "controls" => {
             fields(v, &["miles", "rightDriver", "order"])
@@ -191,6 +192,12 @@ mod tests {
             ),
         ] {
             assert!(validate(kind, record, &value).is_ok());
+            let mut skipped = value.clone();
+            skipped["skipStartupAnimation"] = json!(true);
+            assert_eq!(
+                validate(kind, record, &skipped).is_ok(),
+                kind == "appearance"
+            );
             for key in [
                 "pin",
                 "apiKey",
@@ -218,6 +225,25 @@ mod tests {
             validate("places", "default", &Value::Null),
             Err(Failure::Invalid)
         );
+    }
+
+    #[test]
+    fn startup_animation_accepts_only_omission_or_true() {
+        let mut value = json!({"theme":"Clean","light":"Day"});
+        assert!(portable("appearance", &value));
+        value["skipStartupAnimation"] = json!(true);
+        assert!(portable("appearance", &value));
+        for invalid in [
+            json!(false),
+            Value::Null,
+            json!(1),
+            json!("true"),
+            json!([]),
+            json!({}),
+        ] {
+            value["skipStartupAnimation"] = invalid;
+            assert!(!portable("appearance", &value));
+        }
     }
 
     #[test]

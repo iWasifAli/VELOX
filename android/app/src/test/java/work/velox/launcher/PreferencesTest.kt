@@ -77,6 +77,31 @@ class PreferencesTest {
         } finally { job.cancelAndJoin() }
     }
 
+    @Test fun theStartupChoiceSurvivesReopeningWithoutEditingGreetingOrMotion() = runBlocking {
+        val job = SupervisorJob()
+        fun store(name: String) = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + job)
+        ) { temp.root.resolve("$name.preferences_pb") }
+        val driver = store("driver")
+        val legacy = Preferences(driver)
+        try {
+            val greeting = GreetingChoice(true, "Driver")
+            assertTrue(legacy.saveGreeting(greeting) { true })
+            legacy.save { it.copy(theme = Theme.Clean) }
+            val original = legacy.layouts.first()
+            assertTrue(original.startupAnimation)
+            val draft = original.appearance.copy(startupAnimation = false)
+            assertFalse(draft.reset().startupAnimation)
+            legacy.save(draft::applyTo)
+            val reopened = Preferences(driver)
+            assertEquals(original.copy(startupAnimation = false), reopened.layouts.first())
+            assertEquals(greeting to null, reopened.greeting())
+            assertTrue(Preferences(store("other")).layouts.first().startupAnimation)
+            reopened.save { it.copy(reducedMotion = true, startupAnimation = true) }
+            assertEquals(original.copy(reducedMotion = true), legacy.layouts.first())
+        } finally { job.cancelAndJoin() }
+    }
+
     @Test fun reducedMotionIsLocalToEachDriverAndSurvivesReopening() = runBlocking {
         val job = SupervisorJob()
         fun store(name: String) = PreferenceDataStoreFactory.create(

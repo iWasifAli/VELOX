@@ -26,7 +26,7 @@ The API accepts an explicit online `POST /v1/account/settings/edit` from the con
   "category": "appearance",
   "revision": "11",
   "resolve": false,
-  "value": { "theme": "Elegant", "light": "Night", "brightness": 85 }
+  "value": { "theme": "Elegant", "light": "Night", "brightness": 85, "skipStartupAnimation": true }
 }
 ```
 
@@ -108,12 +108,16 @@ A value is a complete object of at most 24 KiB, or a tombstone. All listed field
 
 | Category | Portable value |
 |---|---|
-| `appearance` | `theme` (Modern, Clean, Futuristic, Elegant, Simple or Sport), `light` (System, Day or Night), optional `brightness` (50, 70, 85 or 100) |
+| `appearance` | `theme` (Modern, Clean, Futuristic, Elegant, Simple or Sport), `light` (System, Day or Night), optional `brightness` (50, 70, 85 or 100), optional `skipStartupAnimation` (only `true`) |
 | `controls` | Boolean `rightDriver`, boolean `miles`, `order` containing Voice, Home, Maps, Softer, Louder, Mute, Play and Next exactly once each |
 | `scenes` | `name` up to 36 characters and boolean `startTrip`. Optional `theme`, `light`, `brightness` and `suggestHour` (0–23). At least one portable action is required |
 | `places` | `name` up to 80 characters, `lat`, `lon` and `at` |
 | `summaries` | `startedAt`, `elapsed` in milliseconds (up to 366 days), `meters` from 0 to 1 billion, boolean `partial` and `favorite` |
 | `tracks` | `points` with 1–256 samples of `lat`, `lon` and `at`, ordered by non-decreasing time. Use one UUID per chunk and separate explicit exact-track consent |
+
+For both panel uploads and website edits, omit `skipStartupAnimation` to keep the animation enabled or turn it back on. Existing copies with the field omitted remain unchanged. To skip the animation, send the JSON boolean `true` in `appearance` only. The service rejects `false`, `null` and non-boolean values for this field. Preserve the choice when editing other appearance fields. Reduced motion and spoken greetings are independent.
+
+Older panels and browsers that check every field reject an appearance copy or alternative containing `skipStartupAnimation`. Update the service and clients before sharing an opt-out across devices.
 
 Timestamps are Unix milliseconds. Latitude ranges from −90 to 90 and longitude from −180 to 180. Labels must be trimmed, contain at least one letter and use letters, numbers, spaces or `-'(),.#`. Scene names can also use `&/%_`. Credential markers are checked at the start of a word, so ordinary names such as `Spin Class` and `Task-1` remain available. Validation rejects unfamiliar fields, URLs and common credential patterns. A label can still contain private words. Preview names before sharing. Exclude access tokens, PINs, phone pairings, local app identifiers, credentials, contact records, media paths and permissions from all client projections. Restoring a scene never authorizes executing it.
 

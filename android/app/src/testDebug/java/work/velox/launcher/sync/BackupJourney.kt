@@ -176,7 +176,8 @@ object BrowserRestore {
         )
         check(panel.client.verifySetting(category, copy).loaded == category)
         val applied = PortableSettings.restoreLayout(category, local, checkNotNull(copy.value))
-        check(applied == local.copy(theme = Theme.Clean, light = LightMode.Night, brightness = 85))
+        check(applied == local.copy(theme = Theme.Clean, light = LightMode.Night, brightness = 85,
+            startupAnimation = false))
         panel.recordRestore(category, copy, applied)
 
         panel.enable(Category.Controls)
@@ -231,7 +232,7 @@ object BrowserRestore {
                 true
             })
         }
-        check(received == atWrite.copy(light = LightMode.Day))
+        check(received == atWrite.copy(light = LightMode.Day, startupAnimation = true))
         check(panel.checkNewer(setOf(Category.Controls)) == mapOf(Category.Controls to units))
         val binding = requireNotNull(panel.binding(panel.device))
         val look = Cache.read(category, panel.read(binding, category))

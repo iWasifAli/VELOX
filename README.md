@@ -124,7 +124,20 @@ The Android dashboard and website share **Modern**, **Clean**, **Futuristic**, *
 
 </details>
 
-The gallery shows the website, with night on the left and day on the right. In Android’s **Settings → Appearance**, preview a style, adjust brightness or reduce motion, then choose **Apply** or **Cancel**. The dock keeps its assigned order. The dashboard clock and route arrival times follow Android’s 12- or 24-hour clock. The departure brief uses the panel’s regional temperature unit. Set distance units separately.
+The gallery shows the website, with night on the left and day on the right. In Android’s **Settings → Appearance**, preview a style, adjust brightness and choose **Apply** or **Cancel**. **Startup animation** is on by default. Turn it off to skip the logo, dial sweep and car effects while keeping your greeting. **Reduce motion** takes priority on that panel. Drivers who share Appearance can also change the startup choice in the web dashboard. The dock keeps its assigned order. The dashboard clock and route arrival times follow Android’s 12- or 24-hour clock. The departure brief uses the panel’s regional temperature unit. Set distance units separately.
+
+<details>
+<summary><strong>See the startup controls on Android and the web</strong></summary>
+
+![Android cockpit design showing independent switches for Startup animation and Reduce motion beside a live instrument preview](docs/media/startup-android.png)
+
+| Edit the shared appearance | Review before saving |
+|:---|:---|
+| ![Web dashboard with Elegant at night and the startup animation on](docs/media/startup-setting.png) | ![Cloud review turning off the animation while keeping the same theme, lighting and brightness](docs/media/startup-review.png) |
+
+The Android screenshot uses a simulated 1024 × 600 panel. The browser screenshots use a test account. The [backup guide](android/BACKUP.md) explains how to choose which panels receive updates.
+
+</details>
 
 ## Pakistan vehicle catalog
 
